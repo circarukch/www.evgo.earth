@@ -166,13 +166,13 @@
             <div class="impact" id="impact" data-start="2026-11-28T14:00:00Z">
               <p class="impact-title"><span class="live-dot" aria-hidden="true"></span>Why we do it, live</p>
               <div class="meters">
-                <div class="meter" data-base="62000" data-per-hour="20" data-decimals="2">
+                <div class="meter" data-base="61200" data-per-hour="20" data-decimals="2">
                   <span class="meter-label">CO<sub>2</sub> emissions avoided</span>
-                  <span class="meter-value"><span class="meter-num">62,000.00</span> <span class="meter-unit">kg</span></span>
+                  <span class="meter-value"><span class="meter-num">61,200.00</span> <span class="meter-unit">kg</span></span>
                 </div>
-                <div class="meter" data-base="31000" data-per-hour="10" data-decimals="0">
+                <div class="meter" data-base="61200" data-per-hour="20" data-per="22" data-decimals="0">
                   <span class="meter-label">Equivalent to</span>
-                  <span class="meter-value"><span class="meter-num">31,000</span> <span class="meter-unit">trees</span></span>
+                  <span class="meter-value"><span class="meter-num">2,781</span> <span class="meter-unit">trees</span></span>
                 </div>
               </div>
             </div>
@@ -545,9 +545,9 @@
       var meters = Array.prototype.map.call(box.querySelectorAll('.meter'), function (m) {
         var d = Number(m.getAttribute('data-decimals'));
         return { el: m.querySelector('.meter-num'), base: Number(m.getAttribute('data-base')), rate: Number(m.getAttribute('data-per-hour')) / 3600000,
-          fmt: new Intl.NumberFormat('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d }), d: d };
+          per: Number(m.getAttribute('data-per')) || 1, fmt: new Intl.NumberFormat('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d }), d: d };
       });
-      function target(m, now) { return m.base + Math.max(0, now - start) * m.rate; }
+      function target(m, now) { return (m.base + Math.max(0, now - start) * m.rate) / m.per; }
       function show(m, v) { var f = Math.pow(10, m.d); m.el.textContent = m.fmt.format(Math.floor(v * f) / f); }
       var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       function tick() { var now = Date.now(); meters.forEach(function (m) { show(m, target(m, now)); }); }
