@@ -32,3 +32,8 @@ select created_at, division, topic, full_name, email, phone, company,
 from public.enquiries
 order by created_at desc;
 revoke all on public.enquiry_log from anon, authenticated;
+
+-- The Edge Function writes with the service role. Needed on projects where new
+-- tables are not exposed to the Data API automatically.
+grant usage on schema public to service_role;
+grant select, insert, update on public.enquiries to service_role;
