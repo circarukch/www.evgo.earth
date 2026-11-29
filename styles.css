@@ -408,3 +408,11 @@ a.pillar p { flex: 1; }
   .file-row { flex-wrap: wrap; }
   .file-row .btn { width: 100%; }
 }
+.file-actions-top { display: flex; justify-content: flex-end; margin-top: 12px; }
+.select-all { margin: 0; font-weight: 600; color: var(--navy); }
+.file-row { padding: 0; }
+.file-label { display: flex; align-items: center; gap: 14px; padding: 14px 10px; margin: 0 -10px; border-radius: 12px; cursor: pointer; transition: background 0.15s; }
+.file-label:hover { background: var(--tint); }
+.file-row.is-selected .file-label { background: rgba(18, 160, 138, 0.08); }
+.file-check { flex: none; width: 20px; height: 20px; accent-color: var(--teal); cursor: pointer; }
+#btn-download { margin-top: 18px; }

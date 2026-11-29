@@ -139,49 +139,97 @@
     return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
   }
 
+  function fmtDate(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d)) return '';
+    return 'Uploaded ' + d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  var currentUser = null;
+  function selectedBoxes() { return Array.prototype.slice.call(document.querySelectorAll('.file-check:checked')); }
+  function refreshSelection() {
+    var all = document.querySelectorAll('.file-check');
+    var n = selectedBoxes().length;
+    var btn = $('btn-download');
+    btn.disabled = n === 0;
+    btn.textContent = n === 0 ? 'Select files to download' : 'Download ' + n + ' file' + (n > 1 ? 's' : '');
+    var sa = $('select-all');
+    sa.checked = all.length > 0 && n === all.length;
+    sa.indeterminate = n > 0 && n < all.length;
+    Array.prototype.forEach.call(all, function (c) { c.closest('.file-row').classList.toggle('is-selected', c.checked); });
+  }
+
   function loadFiles(user) {
+    currentUser = user;
     show('files');
     var nm = user.user_metadata && user.user_metadata.full_name;
     $('hello').textContent = 'Signed in as ' + (nm ? nm + ' (' + user.email + ')' : user.email) + '.';
     var list = $('file-list');
     list.innerHTML = '<li class="file-empty">Loading documents…</li>';
+    $('file-actions').hidden = true; $('btn-download').hidden = true;
     err('err-files');
-    sb.storage.from(bucket).list('', { limit: 100, sortBy: { column: 'name', order: 'asc' } }).then(function (res) {
+    sb.storage.from(bucket).list('', { limit: 100, sortBy: { column: 'created_at', order: 'desc' } }).then(function (res) {
       if (res.error) { list.innerHTML = ''; return err('err-files', 'Could not load documents. Please refresh the page.'); }
       var files = (res.data || []).filter(function (f) { return f.id && f.name.charAt(0) !== '.'; });
+      files.sort(function (a, b) { return String(b.created_at || '').localeCompare(String(a.created_at || '')); });
       list.innerHTML = '';
       if (!files.length) { list.innerHTML = '<li class="file-empty">Documents will appear here shortly.</li>'; return; }
-      files.forEach(function (f) {
+      files.forEach(function (f, i) {
         var li = document.createElement('li');
         li.className = 'file-row';
+        var label = document.createElement('label');
+        label.className = 'file-label';
+        var cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.className = 'file-check'; cb.value = f.name; cb.id = 'file-' + i;
+        cb.addEventListener('change', refreshSelection);
         var badge = document.createElement('span');
         badge.className = 'file-badge'; badge.textContent = ext(f.name);
-        var info = document.createElement('div');
+        var info = document.createElement('span');
         info.className = 'file-info';
         var t = document.createElement('strong'); t.textContent = prettyName(f.name);
-        var s = document.createElement('span'); s.textContent = [ext(f.name), size(f.metadata && f.metadata.size)].filter(Boolean).join(' · ');
+        var s = document.createElement('span');
+        s.textContent = [ext(f.name), size(f.metadata && f.metadata.size), fmtDate(f.created_at)].filter(Boolean).join(' · ');
         info.appendChild(t); info.appendChild(s);
-        var b = document.createElement('button');
-        b.type = 'button'; b.className = 'btn btn-small'; b.textContent = 'Download';
-        b.addEventListener('click', function () { download(f.name, b, user); });
-        li.appendChild(badge); li.appendChild(info); li.appendChild(b);
+        label.appendChild(cb); label.appendChild(badge); label.appendChild(info);
+        li.appendChild(label);
         list.appendChild(li);
       });
+      $('file-actions').hidden = false; $('btn-download').hidden = false;
+      refreshSelection();
     });
   }
 
-  function download(name, btn, user) {
+  $('select-all').addEventListener('change', function () {
+    var on = this.checked;
+    Array.prototype.forEach.call(document.querySelectorAll('.file-check'), function (c) { c.checked = on; });
+    refreshSelection();
+  });
+
+  $('btn-download').addEventListener('click', function () {
+    var names = selectedBoxes().map(function (c) { return c.value; });
+    if (!names.length) return;
+    var btn = this;
     err('err-files');
-    busy(btn, true, 'Preparing…');
-    sb.storage.from(bucket).createSignedUrl(name, 120, { download: name }).then(function (res) {
-      busy(btn, false);
-      if (res.error || !res.data) return err('err-files', 'Could not prepare that file. Please try again.');
-      sb.from('document_downloads').insert({ user_id: user.id, file_name: name }).then(function () {}, function () {});
-      var a = document.createElement('a');
-      a.href = res.data.signedUrl; a.rel = 'noopener';
-      document.body.appendChild(a); a.click(); a.remove();
-    }, function () { busy(btn, false); err('err-files', 'Network problem. Please try again.'); });
-  }
+    busy(btn, true, 'Preparing ' + names.length + ' file' + (names.length > 1 ? 's' : '') + '…');
+    var i = 0, failed = 0;
+    (function next() {
+      if (i >= names.length) {
+        busy(btn, false); refreshSelection();
+        if (failed) err('err-files', failed + ' file' + (failed > 1 ? 's' : '') + ' could not be prepared. Please try again.');
+        return;
+      }
+      var name = names[i++];
+      sb.storage.from(bucket).createSignedUrl(name, 120, { download: name }).then(function (res) {
+        if (res.error || !res.data) { failed++; return setTimeout(next, 100); }
+        sb.from('document_downloads').insert({ user_id: currentUser.id, file_name: name }).then(function () {}, function () {});
+        var a = document.createElement('a');
+        a.href = res.data.signedUrl; a.rel = 'noopener';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(next, 900); // space downloads so browsers accept each one
+      }, function () { failed++; setTimeout(next, 100); });
+    })();
+  });
 
   $('btn-signout').addEventListener('click', function () {
     sb.auth.signOut().then(function () {
@@ -210,10 +258,10 @@
       from: function () { return { upsert: function () { return ok({}); }, insert: function () { return ok({}); } }; },
       storage: { from: function () { return {
         list: function () { return ok([
-          { id: 1, name: '01-EVGO-Company-Presentation.pdf', metadata: { size: 6815744 } },
-          { id: 2, name: '02-EVGO-Financial-Summary-FY26.pdf', metadata: { size: 1258291 } },
-          { id: 3, name: '03-EVGO-Financial-Model.xlsx', metadata: { size: 442368 } },
-          { id: 4, name: '04-EVGO-Company-Profile.pdf', metadata: { size: 2202009 } }
+          { id: 1, name: '01-EVGO-Company-Presentation.pdf', created_at: '2026-11-29T03:00:00Z', metadata: { size: 6815744 } },
+          { id: 2, name: '02-EVGO-Financial-Summary-FY26.pdf', created_at: '2026-11-28T10:00:00Z', metadata: { size: 1258291 } },
+          { id: 3, name: '03-EVGO-Financial-Model.xlsx', created_at: '2026-11-20T10:00:00Z', metadata: { size: 442368 } },
+          { id: 4, name: '04-EVGO-Company-Profile.pdf', created_at: '2026-11-15T10:00:00Z', metadata: { size: 2202009 } }
         ]); },
         createSignedUrl: function () { return ok({ signedUrl: '#' }); }
       }; } }

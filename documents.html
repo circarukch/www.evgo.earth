@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261129a">
+  <link rel="stylesheet" href="styles.css?v=20261129c">
 </head>
 <body class="docs-page">
   <a class="skip" href="#main">Skip to content</a>
@@ -90,7 +90,11 @@
             <button type="button" class="linkish" id="btn-signout">Sign out</button>
           </div>
           <p class="muted" id="hello"></p>
+          <div class="file-actions-top" id="file-actions" hidden>
+            <label class="check select-all"><input type="checkbox" id="select-all"><span>Select all</span></label>
+          </div>
           <ul class="file-list" id="file-list"></ul>
+          <button type="button" class="btn btn-block" id="btn-download" disabled>Select files to download</button>
           <p class="form-error" id="err-files" role="alert"></p>
         </section>
 
@@ -118,6 +122,6 @@
 
   <script src="assets/supabase-2.118.0.min.js"></script>
   <script src="assets/documents-config.js?v=20261129a"></script>
-  <script src="assets/documents.js?v=20261129b"></script>
+  <script src="assets/documents.js?v=20261129c"></script>
 </body>
 </html>
