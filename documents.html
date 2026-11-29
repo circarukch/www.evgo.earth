@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Company documents | EVGO Private Limited</title>
+  <meta name="description" content="Download EVGO Private Limited company documents after a quick email verification.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0b1f4d">
+  <link rel="canonical" href="https://www.evgo.earth/documents.html">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=20261129a">
+</head>
+<body class="docs-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header scrolled">
+    <div class="wrap header-inner">
+      <a class="brand-link" href="/" aria-label="EVGO home">
+        <img class="brand-img" src="assets/evgo-logo.png" alt="EVGO" width="140" height="40">
+      </a>
+      <a class="btn btn-small" href="/#contact">Contact Us</a>
+    </div>
+  </header>
+
+  <main id="main" class="section section-tint docs-main">
+    <div class="wrap docs-wrap">
+      <div class="section-head center">
+        <p class="eyebrow">Downloads</p>
+        <h1 class="docs-title">Company <span class="grad-text">documents</span></h1>
+        <p class="section-lead">Our presentation, financial summary and other key documents. Verify your email with a one-time code to download them.</p>
+      </div>
+
+      <div class="docs-card" aria-live="polite">
+        <!-- Step 1: details -->
+        <form id="step-details" class="docs-step" novalidate>
+          <h2 class="docs-h">Your details</h2>
+          <label class="field">
+            <span>Full name</span>
+            <input id="f-name" name="name" type="text" autocomplete="name" required maxlength="80">
+          </label>
+          <label class="field">
+            <span>Email</span>
+            <input id="f-email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="120">
+          </label>
+          <label class="field">
+            <span>Mobile number</span>
+            <div class="phone-row">
+              <span class="phone-cc">+91</span>
+              <input id="f-phone" name="phone" type="tel" autocomplete="tel-national" inputmode="numeric" required maxlength="14" placeholder="98765 43210">
+            </div>
+          </label>
+          <label class="field">
+            <span>Company <em>(optional)</em></span>
+            <input id="f-company" name="company" type="text" autocomplete="organization" maxlength="100">
+          </label>
+          <label class="check">
+            <input id="f-consent" type="checkbox" required>
+            <span>I agree that EVGO may contact me about these documents. The documents are confidential and for my use only.</span>
+          </label>
+          <p class="form-error" id="err-details" role="alert"></p>
+          <button class="btn btn-block" type="submit" id="btn-send">Email me a code</button>
+        </form>
+
+        <!-- Step 2: code -->
+        <form id="step-code" class="docs-step" hidden novalidate>
+          <h2 class="docs-h">Enter your code</h2>
+          <p class="muted">We sent a code to <strong id="sent-to"></strong>. It may take a minute, and can land in spam.</p>
+          <label class="field">
+            <span>One-time code</span>
+            <input id="f-code" class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required placeholder="••••••">
+          </label>
+          <p class="form-error" id="err-code" role="alert"></p>
+          <button class="btn btn-block" type="submit" id="btn-verify">Verify and continue</button>
+          <div class="code-links">
+            <button type="button" class="linkish" id="btn-resend" disabled>Resend code</button>
+            <button type="button" class="linkish" id="btn-back">Change email</button>
+          </div>
+        </form>
+
+        <!-- Step 3: files -->
+        <section id="step-files" class="docs-step" hidden>
+          <div class="files-head">
+            <h2 class="docs-h">Available documents</h2>
+            <button type="button" class="linkish" id="btn-signout">Sign out</button>
+          </div>
+          <p class="muted" id="hello"></p>
+          <ul class="file-list" id="file-list"></ul>
+          <p class="form-error" id="err-files" role="alert"></p>
+        </section>
+
+        <p class="docs-note" id="not-ready" hidden>Downloads are being set up. Please write to <a href="mailto:ukch@evgo.earth">ukch@evgo.earth</a> and we will send the documents to you.</p>
+      </div>
+
+      <p class="docs-foot">Questions? Email <a href="mailto:ukch@evgo.earth">ukch@evgo.earth</a> or call <a href="tel:+917746877468">+91 77468 77468</a>.</p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand-link" href="/" aria-label="EVGO home"><img src="assets/evgo-logo.png" alt="EVGO" width="112" height="32" loading="lazy"></a>
+      <nav aria-label="Footer">
+        <a href="/#about">About</a>
+        <a href="/#mobility">Mobility</a>
+        <a href="/#energy">Energy</a>
+        <a href="/#hospitality">Hospitality</a>
+        <a href="/#manufacturing">Manufacturing</a>
+        <a href="/#contact">Contact Us</a>
+      </nav>
+      <p>© <span id="year">2026</span> EVGO Private Limited. All rights reserved.</p>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <script src="assets/documents-config.js?v=20261129a"></script>
+  <script src="assets/documents.js?v=20261129a"></script>
+</body>
+</html>
