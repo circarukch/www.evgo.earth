@@ -11,7 +11,7 @@ folder. Free plan, no DNS changes, GoDaddy email untouched.
 
 ## 2. Run the setup script
 1. Left menu **SQL Editor** > **New query**.
-2. Paste the whole of `supabase/setup.sql` from this repository and press **Run**.
+2. Paste the whole setup script (posted in the chat, and saved as `setup.sql` next to this file) and press **Run**.
    It creates the private `documents` folder and the visitor / download log.
 
 ## 3. Send codes from ukch@evgo.earth (GoDaddy mailbox)
