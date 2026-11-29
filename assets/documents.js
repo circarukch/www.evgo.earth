@@ -84,7 +84,9 @@
       if (res.error) {
         var m = /rate|security purposes|seconds/i.test(res.error.message)
           ? 'Too many attempts. Please wait a minute and try again.'
-          : 'We could not send the code. Please check the email address and try again.';
+          : (res.error.status >= 500
+            ? 'We could not send the code right now. Please try again in a few minutes, or write to ukch@evgo.earth.'
+            : 'We could not send the code. Please check the email address and try again.');
         return err(errId, m);
       }
       startResendCountdown();
