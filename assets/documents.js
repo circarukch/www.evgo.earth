@@ -33,11 +33,33 @@
   var bucket = cfg.bucket || 'documents';
   var pending = null; // details captured before verification
 
+  // Country code picker (defaults to India)
+  function flag(iso) { return iso.replace(/./g, function (c) { return String.fromCodePoint(127397 + c.charCodeAt(0)); }); }
+  var cc = $('f-cc');
+  (window.EVGO_COUNTRIES || [{ iso: 'IN', name: 'India', dial: '91' }])
+    .slice().sort(function (a, b) { return a.name.localeCompare(b.name); })
+    .forEach(function (c) {
+      var o = document.createElement('option');
+      o.value = c.iso; o.dataset.dial = c.dial;
+      o.textContent = flag(c.iso) + ' ' + c.name + ' (+' + c.dial + ')';
+      if (c.iso === 'IN') o.selected = true;
+      cc.appendChild(o);
+    });
+  function ccDial() { var o = cc.options[cc.selectedIndex]; return o ? o.dataset.dial : '91'; }
+  function ccShow() {
+    $('cc-show').textContent = flag(cc.value) + ' +' + ccDial();
+    $('f-phone').placeholder = cc.value === 'IN' ? '98765 43210' : 'Mobile number';
+  }
+  cc.addEventListener('change', ccShow); ccShow();
+
+  // Returns the number in international format (+<code><number>) or null
   function cleanPhone(v) {
     var d = String(v || '').replace(/\D/g, '');
-    if (d.length === 12 && d.indexOf('91') === 0) d = d.slice(2);
-    if (d.length === 11 && d[0] === '0') d = d.slice(1);
-    return /^[6-9]\d{9}$/.test(d) ? d : null;
+    var dial = ccDial();
+    if (d.indexOf(dial) === 0 && d.length > dial.length + 6) d = d.slice(dial.length); // pasted with code
+    d = d.replace(/^0+/, ''); // drop trunk 0
+    if (cc.value === 'IN') return /^[6-9]\d{9}$/.test(d) ? '+91' + d : null;
+    return (d.length >= 6 && d.length + dial.length <= 15) ? '+' + dial + d : null;
   }
 
   // Step 1: send code
@@ -50,9 +72,9 @@
     var company = $('f-company').value.trim();
     if (name.length < 2) return err('err-details', 'Please enter your full name.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return err('err-details', 'Please enter a valid email address.');
-    if (!phone) return err('err-details', 'Please enter a valid 10-digit Indian mobile number.');
+    if (!phone) return err('err-details', cc.value === 'IN' ? 'Please enter a valid 10-digit mobile number.' : 'Please enter a valid mobile number for the selected country.');
     if (!$('f-consent').checked) return err('err-details', 'Please tick the box to continue.');
-    pending = { full_name: name, email: email, phone: '+91' + phone, company: company || null };
+    pending = { full_name: name, email: email, phone: phone, company: company || null };
     try { sessionStorage.setItem('evgoDocsPending', JSON.stringify(pending)); } catch (x) {}
     sendCode($('btn-send'), 'err-details', function () {
       $('sent-to').textContent = email;

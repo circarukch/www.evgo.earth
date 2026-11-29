@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261129c">
+  <link rel="stylesheet" href="styles.css?v=20261129d">
 </head>
 <body class="docs-page">
   <a class="skip" href="#main">Skip to content</a>
@@ -51,8 +51,11 @@
           <label class="field">
             <span>Mobile number</span>
             <div class="phone-row">
-              <span class="phone-cc">+91</span>
-              <input id="f-phone" name="phone" type="tel" autocomplete="tel-national" inputmode="numeric" required maxlength="14" placeholder="98765 43210">
+              <span class="phone-cc">
+                <span class="cc-show" id="cc-show" aria-hidden="true">🇮🇳 +91</span>
+                <select id="f-cc" aria-label="Country code" autocomplete="tel-country-code"></select>
+              </span>
+              <input id="f-phone" name="phone" type="tel" autocomplete="tel-national" inputmode="numeric" required maxlength="16" placeholder="Mobile number">
             </div>
           </label>
           <label class="field">
@@ -121,7 +124,8 @@
   </footer>
 
   <script src="assets/supabase-2.118.0.min.js"></script>
+  <script src="assets/countries.js?v=20261129c"></script>
   <script src="assets/documents-config.js?v=20261129a"></script>
-  <script src="assets/documents.js?v=20261129c"></script>
+  <script src="assets/documents.js?v=20261129d"></script>
 </body>
 </html>

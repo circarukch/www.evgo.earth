@@ -416,3 +416,8 @@ a.pillar p { flex: 1; }
 .file-row.is-selected .file-label { background: rgba(18, 160, 138, 0.08); }
 .file-check { flex: none; width: 20px; height: 20px; accent-color: var(--teal); cursor: pointer; }
 #btn-download { margin-top: 18px; }
+.phone-cc { position: relative; gap: 6px; white-space: nowrap; padding-right: 30px; cursor: pointer; }
+.phone-cc::after { content: ""; position: absolute; right: 12px; top: 50%; width: 7px; height: 7px; border-right: 2px solid var(--navy); border-bottom: 2px solid var(--navy); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+.phone-cc select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.phone-cc:focus-within { border-color: var(--teal); box-shadow: 0 0 0 4px rgba(18, 160, 138, 0.15); }
+.phone-row input { min-width: 0; }
