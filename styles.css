@@ -381,6 +381,7 @@ a.pillar p { flex: 1; }
 .phone-row { display: flex; align-items: stretch; }
 .phone-cc { display: flex; align-items: center; padding: 0 12px; border: 1.5px solid var(--line); border-right: 0; border-radius: 12px 0 0 12px; background: var(--tint); font-weight: 600; color: var(--navy); }
 .phone-row input { border-radius: 0 12px 12px 0; }
+.code-input::placeholder { font-size: 1rem; letter-spacing: normal; font-weight: 500; }
 .code-input { font-size: 1.6rem !important; letter-spacing: 0.4em; text-align: center; font-weight: 700; }
 .check { display: flex; gap: 10px; align-items: flex-start; font-size: 0.9rem; color: var(--muted); margin: 4px 0 14px; cursor: pointer; }
 .check input { width: 18px; height: 18px; margin-top: 3px; flex: none; accent-color: var(--teal); }
