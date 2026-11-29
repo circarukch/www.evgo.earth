@@ -87,7 +87,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="preload" as="image" href="assets/evgo-ebus.webp" type="image/webp">
-  <link rel="stylesheet" href="styles.css?v=20261129s">
+  <link rel="stylesheet" href="styles.css?v=20261129t">
 </head>
 <body>
   <span id="page-top" class="page-top" aria-hidden="true"></span>
@@ -106,6 +106,7 @@
         <a href="#energy">Energy</a>
         <a href="#hospitality">Hospitality</a>
         <a href="#manufacturing">Manufacturing</a>
+        <a class="btn btn-small btn-outline" href="#enquiry">Enquire</a>
         <a class="btn btn-small" href="#contact">Contact Us</a>
       </nav>
     </div>
@@ -235,6 +236,10 @@
           </ul>
           <a class="btn" href="https://www.evgobus.com" target="_blank" rel="noopener">Visit www.evgobus.com <span aria-hidden="true">↗</span></a>
         </div>
+        <div class="enq-strip enq-strip-dark">
+          <div><strong>Make electric buses or trucks?</strong><span>Talk to us about running them in the EVGO fleet.</span></div>
+          <a class="btn" href="#enquiry" data-enq="mobility">Enquire now <span aria-hidden="true">→</span></a>
+        </div>
       </div>
     </section>
 
@@ -280,6 +285,10 @@
               <dl class="sc-list"><div class="sc-row"><dt>Location</dt><dd>Potturu, Guntur district, Andhra Pradesh</dd></div><div class="sc-row"><dt>Highway</dt><dd>NH 16</dd></div><div class="sc-row"><dt>Chargers</dt><dd>2 DC fast chargers, CCS2: 240&nbsp;kW each</dd></div><div class="sc-row"><dt>For</dt><dd>Cars, taxis, fleets and EVGO buses</dd></div><div class="sc-row"><dt>Open</dt><dd>24&nbsp;×&nbsp;7</dd></div></dl>
               <a class="sc-map" href="https://maps.app.goo.gl/nFi98Qi6CB8hqwZH6" target="_blank" rel="noopener">Directions on Google Maps <span aria-hidden="true">↗</span></a>
             </article>
+        </div>
+        <div class="enq-strip enq-strip-light">
+          <div><strong>Run an EV fleet, or own land on a highway?</strong><span>Charge at our stations, get a station built for your fleet, or offer your land for one.</span></div>
+          <a class="btn" href="#enquiry" data-enq="energy">Enquire now <span aria-hidden="true">→</span></a>
         </div>
       </div>
     </section>
@@ -386,6 +395,10 @@
             <div><strong>Arrive refreshed</strong><span>Continue to your destination, fully charged</span></div>
           </div>
         </div>
+        <div class="enq-strip enq-strip-dark">
+          <div><strong>Run a tiffin centre, tea or coffee stall?</strong><span>Serve travellers at EVGO lounges.</span></div>
+          <a class="btn" href="#enquiry" data-enq="hospitality">Enquire now <span aria-hidden="true">→</span></a>
+        </div>
       </div>
     </section>
 
@@ -423,10 +436,142 @@
             </ul>
           </article>
         </div>
+        <div class="enq-strip enq-strip-light">
+          <div><strong>Need AC chargers?</strong><span>Order EVGO chargers up to 22 kW for your home, building or depot.</span></div>
+          <a class="btn" href="#enquiry" data-enq="manufacturing">Enquire now <span aria-hidden="true">→</span></a>
+        </div>
       </div>
     </section>
 
     <!-- CONTACT -->
+    <section class="section section-tint enquiry" id="enquiry">
+      <div class="wrap">
+        <div class="section-head center">
+          <p class="eyebrow">Work with EVGO</p>
+          <h2>Send us an <span class="grad-text">enquiry</span></h2>
+          <p class="section-lead">Choose a division and tell us what you have in mind. The right team will get back to you.</p>
+        </div>
+        <form class="enq-card" id="enq-form" novalidate aria-live="polite">
+          <label class="field field-wide" id="enq-div-field">
+            <span>Which division is this for?</span>
+            <select id="enq-division" required>
+              <option value="" selected disabled>Select a division</option>
+              <option value="mobility">Mobility: for EV bus and truck makers</option>
+              <option value="energy">Energy: fleet charging and land for stations</option>
+              <option value="hospitality">Hospitality: food and beverage stalls at our lounges</option>
+              <option value="manufacturing">Manufacturing: order AC chargers</option>
+            </select>
+          </label>
+
+          <!-- Mobility: EV bus and truck manufacturers -->
+          <fieldset class="enq-group" data-division="mobility" hidden>
+            <p class="enq-hint">For manufacturers of electric buses and trucks who want EVGO to run their vehicles.</p>
+            <div class="enq-grid">
+              <label class="field"><span>Company name</span><input type="text" placeholder="Your company" required maxlength="100"></label>
+              <label class="field"><span>You make</span>
+                <select><option>Electric buses</option><option>Electric trucks</option><option>Both buses and trucks</option></select></label>
+              <label class="field"><span>Model name(s)</span><input type="text" placeholder="e.g. 12 m AC coach"></label>
+              <label class="field"><span>Seats or payload</span><input type="text" placeholder="e.g. 40 seats / 16 tonnes"></label>
+              <label class="field"><span>Range on one charge <em>(km)</em></span><input type="number" inputmode="numeric" placeholder="e.g. 300"></label>
+              <label class="field"><span>Battery size <em>(kWh)</em></span><input type="number" inputmode="numeric" placeholder="e.g. 350"></label>
+              <label class="field field-wide"><span>You would like to</span>
+                <select><option>Offer vehicles for EVGO's fleet</option><option>Arrange a demo or trial run</option><option>Something else</option></select></label>
+            </div>
+          </fieldset>
+
+          <!-- Energy -->
+          <fieldset class="enq-group" data-division="energy" hidden>
+            <label class="field"><span>You would like to</span>
+              <select id="enq-energy">
+                <option value="use">Charge my fleet at EVGO's existing stations</option>
+                <option value="new">Get a new charging station built for my fleet</option>
+                <option value="land">Offer my land for an EVGO charging station</option>
+              </select></label>
+            <div class="enq-sub" data-sub="use">
+              <div class="enq-grid">
+                <label class="field"><span>Vehicle type</span><select><option>Buses</option><option>Trucks</option><option>Cars or taxis</option><option>Mixed fleet</option></select></label>
+                <label class="field"><span>Number of vehicles</span><input type="number" inputmode="numeric" placeholder="e.g. 25"></label>
+                <label class="field"><span>Preferred station</span><select><option>Jaggaiahpet (NH 65)</option><option>Potturu (NH 16)</option><option>Gumpula (NH 65)</option><option>More than one</option></select></label>
+                <label class="field"><span>Charges per day <em>(approx.)</em></span><input type="number" inputmode="numeric" placeholder="e.g. 30"></label>
+              </div>
+            </div>
+            <div class="enq-sub" data-sub="new" hidden>
+              <div class="enq-grid">
+                <label class="field"><span>Vehicle type</span><select><option>Buses</option><option>Trucks</option><option>Cars or taxis</option><option>Mixed fleet</option></select></label>
+                <label class="field"><span>Number of vehicles</span><input type="number" inputmode="numeric" placeholder="e.g. 50"></label>
+                <label class="field field-wide"><span>Where do you need the station?</span><input type="text" required maxlength="120" placeholder="Town, district or route, e.g. NH 16 near Ongole"></label>
+              </div>
+            </div>
+            <div class="enq-sub" data-sub="land" hidden>
+              <div class="enq-grid">
+                <label class="field"><span>Village or town</span><input type="text" placeholder="e.g. Nandigama" required maxlength="80"></label>
+                <label class="field"><span>District and state</span><input type="text" placeholder="e.g. NTR, Andhra Pradesh" required maxlength="80"></label>
+                <label class="field"><span>Nearest highway</span><input type="text" placeholder="e.g. NH 65"></label>
+                <label class="field"><span>Land facing the highway?</span><select><option>Yes, it faces the highway</option><option>No, it is set back</option><option>Not sure</option></select></label>
+                <label class="field"><span>Land area</span>
+                  <div class="unit-row"><input type="number" inputmode="decimal" placeholder="e.g. 1.5"><select aria-label="Unit"><option>Acres</option><option>Sq. yards</option><option>Cents</option></select></div></label>
+                <label class="field"><span>You prefer to</span><select><option>Lease the land to EVGO</option><option>Build a station on my land with EVGO</option><option>Open to either</option></select></label>
+                <label class="field field-wide"><span>Google Maps link <em>(optional)</em></span><input type="url" placeholder="Paste a link to the land's location"></label>
+              </div>
+            </div>
+          </fieldset>
+
+          <!-- Hospitality: F&B vendors -->
+          <fieldset class="enq-group" data-division="hospitality" hidden>
+            <p class="enq-hint">Run a food or drinks counter for travellers at EVGO lounges.</p>
+            <div class="enq-grid">
+              <label class="field"><span>You would like to run</span>
+                <select><option>Tiffin centre</option><option>Tea and coffee stall</option><option>Snacks and juices</option><option>Something else</option></select></label>
+              <label class="field"><span>Lounge</span>
+                <select><option>Gumpula, Suryapet (NH 65)</option><option>Any upcoming EVGO lounge</option></select></label>
+              <label class="field"><span>Business or brand name <em>(optional)</em></span><input type="text" placeholder="e.g. Sri Lakshmi Tiffins"></label>
+              <label class="field"><span>Years of experience</span>
+                <select><option>New business</option><option>Less than 2 years</option><option>2 to 5 years</option><option>More than 5 years</option></select></label>
+              <label class="field field-wide"><span>Where do you run it today? <em>(optional)</em></span><input type="text" placeholder="e.g. Suryapet bus stand"></label>
+            </div>
+          </fieldset>
+
+          <!-- Manufacturing: order chargers -->
+          <fieldset class="enq-group" data-division="manufacturing" hidden>
+            <div class="enq-grid">
+              <label class="field"><span>Charger power</span>
+                <select><option>Up to 7.4 kW</option><option>Up to 11 kW</option><option>Up to 22 kW</option><option>Not sure, please advise</option></select></label>
+              <label class="field"><span>Quantity</span><input type="number" min="1" inputmode="numeric" placeholder="e.g. 5" required></label>
+              <label class="field"><span>Where will it be installed?</span>
+                <select><option>Home</option><option>Apartment or housing society</option><option>Office or commercial building</option><option>Fleet depot</option><option>Other</option></select></label>
+              <label class="field"><span>Delivery city</span><input type="text" placeholder="e.g. Guntur" required maxlength="80"></label>
+              <label class="field"><span>Installation needed?</span><select><option>Yes, supply and install</option><option>No, supply only</option></select></label>
+              <label class="field"><span>Needed by <em>(optional)</em></span><input type="date"></label>
+            </div>
+          </fieldset>
+
+          <div class="enq-common" id="enq-common" hidden>
+            <div class="enq-grid">
+              <label class="field"><span>Full name</span><input id="enq-name" name="name" type="text" autocomplete="name" required maxlength="80"></label>
+              <label class="field"><span>Email</span><input id="enq-email" name="email" type="email" inputmode="email" autocomplete="email" required maxlength="120"></label>
+              <label class="field"><span>Mobile number</span>
+                <div class="phone-row">
+                  <span class="phone-cc"><span class="cc-show" id="enq-cc-show" aria-hidden="true">🇮🇳 +91</span><select id="enq-cc" aria-label="Country code" autocomplete="tel-country-code"></select></span>
+                  <input id="enq-phone" name="phone" autocomplete="tel-national" type="tel" inputmode="numeric" required maxlength="16" placeholder="Mobile number">
+                </div></label>
+              <label class="field"><span>Company <em>(optional)</em></span><input id="enq-company" name="company" type="text" autocomplete="organization" maxlength="100"></label>
+              <label class="field field-wide"><span>Anything else we should know? <em>(optional)</em></span><textarea id="enq-message" name="message" rows="3" maxlength="2000"></textarea></label>
+            </div>
+            <label class="enq-hp" aria-hidden="true">Website <input id="enq-website" type="text" tabindex="-1" autocomplete="off"></label>
+            <label class="check"><input id="enq-consent" type="checkbox" required><span>I agree that EVGO may contact me about this enquiry.</span></label>
+            <p class="form-error" id="enq-error" role="alert"></p>
+            <button class="btn btn-block" type="submit" id="enq-send">Send enquiry</button>
+          </div>
+
+          <div class="enq-done" id="enq-done" hidden>
+            <div class="enq-tick" aria-hidden="true">✓</div>
+            <h3>Thank you, we have your enquiry</h3>
+            <p>Our <strong id="enq-done-div">Energy</strong> team will get back to you soon. You can also reach us on WhatsApp at <a href="https://wa.me/917746877468">+91 77468 77468</a>.</p>
+          </div>
+        </form>
+      </div>
+    </section>
+
     <section class="section contact" id="contact">
       <div class="wrap contact-inner">
         <div>
@@ -462,6 +607,7 @@
             <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>
             Message us on WhatsApp
           </a>
+          <a class="btn btn-block btn-enq" href="#enquiry">Send an enquiry</a>
           <a class="btn btn-block btn-docs" href="documents.html">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg>
             Download Center
@@ -569,5 +715,8 @@
       io.observe(box);
     })();
   </script>
+  <script src="assets/countries.js?v=20261129c" defer></script>
+  <script src="assets/documents-config.js?v=20261129a" defer></script>
+  <script src="assets/enquiry.js?v=20261129a" defer></script>
 </body>
 </html>
