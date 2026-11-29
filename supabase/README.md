@@ -15,7 +15,7 @@ folder. Free plan, no DNS changes, GoDaddy email untouched.
    It creates the private `documents` folder and the visitor / download log.
 
 ## 3. Send codes from ukch@evgo.earth (GoDaddy mailbox)
-1. **Project Settings** > **Authentication** > **SMTP Settings** > enable **Custom SMTP**.
+1. **Authentication** > **Emails** > **SMTP Settings** tab > enable **Custom SMTP**.
 2. Sender email `ukch@evgo.earth`, sender name `EVGO`.
 3. Host `smtpout.secureserver.net`, port `465`, username `ukch@evgo.earth`,
    password = your mailbox password (type it here yourself; never share it).
@@ -23,7 +23,7 @@ folder. Free plan, no DNS changes, GoDaddy email untouched.
 4. **Authentication** > **Rate Limits**: set "emails sent per hour" to 30 or so.
 
 ## 4. Make the email show a code instead of a link
-**Authentication** > **Email Templates**. In both **Confirm signup** and **Magic Link**, set:
+**Authentication** > **Emails** > **Templates** tab. In both **Confirm signup** and **Magic Link**, set:
 
 - Subject: `Your EVGO verification code`
 - Body:

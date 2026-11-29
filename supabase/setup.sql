@@ -50,3 +50,10 @@ from public.document_downloads d
 left join public.document_visitors v on v.user_id = d.user_id
 order by d.downloaded_at desc;
 revoke all on public.document_download_log from anon, authenticated;
+
+-- 6. Table access for signed-in (verified) visitors. Row security above still limits
+--    each visitor to their own rows. Needed on projects where new tables are not
+--    exposed to the Data API automatically.
+grant usage on schema public to authenticated;
+grant select, insert, update on public.document_visitors to authenticated;
+grant insert on public.document_downloads to authenticated;
