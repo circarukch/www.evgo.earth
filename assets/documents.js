@@ -52,13 +52,20 @@
   }
   cc.addEventListener('change', ccShow); ccShow();
 
-  // Returns the number in international format (+<code><number>) or null
+  // Returns the number in international format (+<code><number>) or null.
+  // The mobile number is not OTP-verified, so the check is deliberately lenient:
+  // keep only digits, drop a repeated country code or trunk 0, accept 6 to 15 digits.
   function cleanPhone(v) {
-    var d = String(v || '').replace(/\D/g, '');
+    var d = String(v || '')
+      .replace(/[٠-٩۰-۹०-९０-９]/g, function (ch) { // non-Latin digits
+        var c = ch.charCodeAt(0);
+        return String(c - (c >= 0xFF10 ? 0xFF10 : c >= 0x0966 ? 0x0966 : c >= 0x06F0 ? 0x06F0 : 0x0660));
+      })
+      .replace(/\D/g, '');
     var dial = ccDial();
-    if (d.indexOf(dial) === 0 && d.length > dial.length + 6) d = d.slice(dial.length); // pasted with code
-    d = d.replace(/^0+/, ''); // drop trunk 0
-    if (cc.value === 'IN') return /^[6-9]\d{9}$/.test(d) ? '+91' + d : null;
+    if (d.indexOf('00' + dial) === 0) d = d.slice(2 + dial.length);            // 0091…
+    else if (d.length >= 11 && d.indexOf(dial) === 0 && d.length - dial.length >= 7) d = d.slice(dial.length); // 91… pasted with code
+    d = d.replace(/^0+/, '');                                                    // trunk 0
     return (d.length >= 6 && d.length + dial.length <= 15) ? '+' + dial + d : null;
   }
 
@@ -72,7 +79,7 @@
     var company = $('f-company').value.trim();
     if (name.length < 2) return err('err-details', 'Please enter your full name.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return err('err-details', 'Please enter a valid email address.');
-    if (!phone) return err('err-details', cc.value === 'IN' ? 'Please enter a valid 10-digit mobile number.' : 'Please enter a valid mobile number for the selected country.');
+    if (!phone) return err('err-details', 'Please check your mobile number.');
     if (!$('f-consent').checked) return err('err-details', 'Please tick the box to continue.');
     pending = { full_name: name, email: email, phone: phone, company: company || null };
     try { sessionStorage.setItem('evgoDocsPending', JSON.stringify(pending)); } catch (x) {}
