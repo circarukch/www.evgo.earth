@@ -49,7 +49,7 @@
   }
   function friendly(e) {
     var m = (e && e.message) || String(e);
-    if (/already been paid|locked/i.test(m)) return 'This has already been paid, so it can\'t be changed. An admin can unlock that payment in Payments first.';
+    if (/already been paid|locked/i.test(m)) return 'This trip was approved as paid earlier, so it is locked. Run clear-trip-register.sql (or ask for help) to remove old approvals.';
     if (/Nothing left to pay|Only an admin/i.test(m)) return m;
     if (/bigger than 10 MB|Payload too large|exceeded the maximum/i.test(m)) return 'That file is bigger than 10 MB. Take a smaller photo or scan.';
     if (/mime type|not supported/i.test(m)) return 'Only photos (JPG, PNG) or PDF files can be uploaded.';
@@ -197,7 +197,7 @@
   }
 
   // ---------- routing ----------
-  var views = { trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vSlip, settings: vSettings };
+  var views = { trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, settings: vSettings };
   function route_() {
     var h = (location.hash || '#lists').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
     var v = views[m[1]] ? m[1] : 'lists';
@@ -681,62 +681,41 @@
 
   // ---------- Payments ----------
   function vPay() {
+    // Works out what each pilot earned for the chosen dates. No approval or payment step: this is a record of activity and amounts.
     var wk = S.payMode === 'week', mode = wk ? 'week' : 'month', from = S.pay.from, to = S.pay.to;
     var nd = Math.round((parse(to) - parse(from)) / 864e5) + 1;
-    return Promise.all([loadTrips(from, to), loadAdj(from, to), loadItems(from, to)]).then(function (r) {
-      var trips = sortTrips(r[0]), adj = r[1], items = r[2], rows = payModel(trips, adj, items, mode);
-      var unpaid = rows.filter(function (x) { return x.trips.length || x.adj.length; });
-      var paidTotal = rows.reduce(function (s, x) { return s + x.paidTotal; }, 0);
+    return Promise.all([loadTrips(from, to), loadAdj(from, to)]).then(function (r) {
+      var trips = sortTrips(r[0]), adj = r[1], rows = payModel(trips, adj, [], mode);
       var payDate = payDateFor(mode, to);
       var done = trips.filter(function (t) { return t.status === 'completed'; }).length;
-      var sel = S.paySel || (S.paySel = {});
-      var key = mode + from + to;
-      if (!sel[key]) { sel[key] = {}; unpaid.forEach(function (x) { sel[key][x.pilot.id] = true; }); }
-      var chosen = sel[key];
-      var h = (S.noPayTable ? '<div class="warn" style="margin-bottom:14px">⚠ Payments need one more setup step: run the latest pilots.sql in Supabase, then refresh this page. Until then you can see amounts but not approve them.</div>' : '') + '<div class="row"><h2>Payments</h2><span class="sp"></span>' +
+      var tot = function (f) { return rows.reduce(function (s, x) { return s + Number(f(x)); }, 0); };
+      var h = '<div class="row"><h2>Payments</h2><span class="sp"></span>' +
         '<select id="pm-mode" aria-label="Weekly or monthly"><option value="week"' + (wk ? ' selected' : '') + '>Weekly pay</option><option value="month"' + (!wk ? ' selected' : '') + '>Monthly pay</option></select>' +
         rangeBar('pm', from, to) + '</div>' +
-        '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Pick any From and To dates. Choose Weekly or Monthly, tick the pilots to pay, then approve. Each pilot\'s ' + (wk ? 'weekly' : 'monthly') + ' per-trip amount is used. Trips already paid (weekly or monthly) are never paid again. Pay date: <b>' + esc(fmt(payDate, true, true)) + '</b>.</p>' +
-        '<div class="grid k4">' + kpi('<span id="pm-sum">' + inr(0) + '</span>', 'Ticked to pay now') + kpi(inr(paidTotal), 'Already paid in this period') + kpi(done, 'Trips done') + kpi(rows.length, 'Pilots who worked') + '</div>';
+        '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Pick any From and To dates, and Weekly or Monthly to use each pilot\'s ' + (wk ? 'weekly' : 'monthly') + ' per-trip amount. Pay date: <b>' + esc(fmt(payDate, true, true)) + '</b>.</p>' +
+        '<div class="grid k4">' + kpi(inr(tot(function (x) { return x.net; })), 'Total amount') + kpi(tot(function (x) { return x.trips.length; }), 'Pilot trips') + kpi(done, 'Trips done') + kpi(rows.length, 'Pilots who worked') + '</div>';
       if (nd <= 31) {
-        h += '<div class="card scroll"><h3>Who worked which day</h3><p class="sub" style="margin-top:-4px"><span class="seat s1">1</span>Pilot 1 <span class="seat s2" style="margin-left:10px">2</span>Pilot 2 · faded = already paid</p><table><tr><th>Pilot</th>';
+        h += '<div class="card scroll"><h3>Who worked which day</h3><p class="sub" style="margin-top:-4px"><span class="seat s1">1</span>Pilot 1 <span class="seat s2" style="margin-left:10px">2</span>Pilot 2</p><table><tr><th>Pilot</th>';
         for (var i = 0; i < nd; i++) h += '<th class="c">' + esc(fmt(addDays(from, i), true)) + '</th>';
         h += '</tr>' + rows.map(function (x) {
-          var all = x.trips.concat(x.paid.filter(function (y) { return y.t; }));
           var s = '<tr><td>' + esc(x.pilot.full_name) + '</td>';
-          for (var i = 0; i < nd; i++) { var d = addDays(from, i); s += '<td class="c">' + all.filter(function (y) { return y.t.travel_date === d; }).map(function (y) { return '<span class="seat s' + y.seat + '"' + (y.item ? ' style="opacity:.35"' : '') + ' title="' + esc(tripLabel(y.t)) + '">' + y.seat + '</span>'; }).join('') + '</td>'; }
+          for (var i = 0; i < nd; i++) { var d = addDays(from, i); s += '<td class="c">' + x.trips.filter(function (y) { return y.t.travel_date === d; }).map(function (y) { return '<span class="seat s' + y.seat + '" title="' + esc(tripLabel(y.t)) + '">' + y.seat + '</span>'; }).join('') + '</td>'; }
           return s + '</tr>';
         }).join('') + '</table>' + (rows.length ? '' : '<p class="empty">No trips in these dates.</p>') + '</div>';
       }
-      h += '<div class="card scroll"><h3>Not yet paid · ' + (wk ? 'weekly' : 'monthly') + ' amounts</h3>';
-      if (!unpaid.length) h += '<p class="empty">Nothing left to pay in these dates.</p>' + (rows.length ? '<div class="row" style="margin:0"><span class="sp"></span><button class="btn g" id="pm-pdf">Download PDF</button></div>' : '');
-      else h += '<table><tr><th class="c">Pay now</th><th>Pilot</th><th>Mobile</th><th class="r">Trips</th><th class="r">Per trip</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net</th><th></th></tr>' +
-        unpaid.map(function (x) {
-          return '<tr><td class="c"><input type="checkbox" class="pm-pick" data-id="' + x.pilot.id + '" data-net="' + x.net + '"' + (chosen[x.pilot.id] ? ' checked' : '') + (S.admin ? '' : ' disabled') + ' aria-label="Pay ' + esc(x.pilot.full_name) + '"></td><td>' + esc(x.pilot.full_name) + '</td><td>' + esc(x.pilot.phone || '—') + '</td><td class="r">' + x.trips.length + '</td><td class="r">' + inr(x.rate) + '</td><td class="r">' + inr(x.amount) +
-            '</td><td class="r' + (x.adjTotal < 0 ? ' minus' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td><td><a class="iconbtn" href="#slip" data-slip="' + x.pilot.id + '">Slip</a></td></tr>';
-        }).join('') + '</table>' +
-        '<div class="row" style="margin:12px 0 0"><span class="sp"></span><button class="btn g" id="pm-dl">Download Excel</button><button class="btn g" id="pm-pdf">Download PDF</button>' + (S.admin ? '<button class="btn" id="pm-lock">Approve &amp; pay ticked pilots</button>' : '<span class="sub">Only an admin can approve pay.</span>') + '</div>';
+      h += '<div class="card scroll"><h3>Amounts · ' + (wk ? 'weekly' : 'monthly') + ' per-trip rates</h3>';
+      if (!rows.length) h += '<p class="empty">No trips in these dates.</p>';
+      else h += '<table><tr><th>Pilot</th><th>Mobile</th><th class="r">Trips</th><th class="r">Per trip</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net</th></tr>' +
+        rows.map(function (x) {
+          return '<tr><td>' + esc(x.pilot.full_name) + '</td><td>' + esc(x.pilot.phone || '—') + '</td><td class="r">' + x.trips.length + '</td><td class="r">' + inr(x.rate) + '</td><td class="r">' + inr(x.amount) +
+            '</td><td class="r' + (x.adjTotal < 0 ? ' minus' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td></tr>';
+        }).join('') +
+        '<tr class="total"><td>Total</td><td></td><td class="r">' + tot(function (x) { return x.trips.length; }) + '</td><td></td><td class="r">' + inr(tot(function (x) { return x.amount; })) + '</td><td class="r">' + inr(tot(function (x) { return x.adjTotal; })) + '</td><td class="r">' + inr(tot(function (x) { return x.net; })) + '</td></tr></table>' +
+        '<div class="row" style="margin:12px 0 0"><span class="sp"></span><button class="btn g" id="pm-dl">Download Excel</button><button class="btn" id="pm-pdf">Download PDF</button></div>';
       h += '</div>';
-      // already paid
-      var runs = {}; items.forEach(function (i) { (runs[i.run_id] = runs[i.run_id] || []).push(i); });
-      var rids = Object.keys(runs);
-      if (rids.length) {
-        h += '<div class="card scroll"><h3>Already paid in this period</h3><table><tr><th>Payment</th><th>Pilot</th><th class="r">Trips</th><th class="r">Amount</th><th></th></tr>';
-        rids.forEach(function (rid) {
-          var run = runOf(+rid), list = runs[rid], byP = {};
-          list.forEach(function (i) { var b = byP[i.pilot_id] || (byP[i.pilot_id] = { n: 0, amt: 0 }); if (i.trip_id) b.n++; b.amt += Number(i.amount); });
-          Object.keys(byP).forEach(function (pid, k) {
-            h += '<tr><td>' + (k ? '' : '<span class="tag t-ok">Paid</span> ' + esc(runLabel(run)) + (run ? '<div class="sub">by ' + esc(run.locked_by) + ' on ' + esc(fmt(run.locked_at.slice(0, 10), false, true)) + '</div>' : '')) + '</td><td>' + esc(pname(+pid)) + '</td><td class="r">' + byP[pid].n + '</td><td class="r">' + inr(byP[pid].amt) + '</td><td>' +
-              (!k && S.admin && run ? '<button class="iconbtn" data-unlock="' + run.id + '">Unlock</button>' : '') + '</td></tr>';
-          });
-        });
-        h += '</table></div>';
-      }
-      // adjustments
-      var paidAdj = {}; items.forEach(function (i) { if (i.adj_id) paidAdj[i.adj_id] = 1; });
-      h += '<div class="card noprint"><h3>Bonuses and deductions</h3><p class="sub" style="margin-top:-4px">For advances, fines or bonuses. A minus amount is deducted. It is paid with the pilot\'s next payment that covers its date.</p>' +
+      h += '<div class="card noprint"><h3>Bonuses and deductions</h3><p class="sub" style="margin-top:-4px">For advances, fines or bonuses. A minus amount is deducted. It counts in any dates that include it.</p>' +
         (adj.length ? '<div class="scroll"><table><tr><th>Date</th><th>Pilot</th><th>Reason</th><th class="r">Amount</th><th></th></tr>' + adj.map(function (a) {
-          return '<tr><td>' + esc(fmt(a.on_date, true)) + '</td><td>' + esc(pname(a.pilot_id)) + '</td><td>' + esc(a.reason) + '</td><td class="r' + (a.amount < 0 ? ' minus' : '') + '">' + inr(a.amount) + '</td><td>' + (paidAdj[a.id] ? '<span class="tag t-ok">Paid</span>' : '<button class="iconbtn" data-deladj="' + a.id + '">Remove</button>') + '</td></tr>';
+          return '<tr><td>' + esc(fmt(a.on_date, true)) + '</td><td>' + esc(pname(a.pilot_id)) + '</td><td>' + esc(a.reason) + '</td><td class="r' + (a.amount < 0 ? ' minus' : '') + '">' + inr(a.amount) + '</td><td><button class="iconbtn" data-deladj="' + a.id + '">Remove</button></td></tr>';
         }).join('') + '</table></div>' : '') +
         '<form id="af" class="form" style="margin-top:12px" novalidate><div><label for="a-p">Pilot</label><select id="a-p">' + opts(S.pilots.filter(function (p) { return p.active; }), '', function (p) { return p.full_name; }, 'Choose pilot') + '</select></div>' +
         '<div><label for="a-d">Date</label><input id="a-d" type="date" value="' + (today() >= from && today() <= to ? today() : to) + '" min="' + from + '" max="' + to + '"></div>' +
@@ -744,33 +723,14 @@
         '<div class="full"><label for="a-r">Reason</label><input id="a-r" maxlength="120" placeholder="Advance recovered"></div>' +
         '<div class="full"><button class="btn g">Add</button><p class="err" id="a-err"></p></div></form></div>';
       main.innerHTML = h;
-      function sum() { var t = 0; main.querySelectorAll('.pm-pick').forEach(function (c) { if (c.checked) t += Number(c.dataset.net); }); $('pm-sum').textContent = inr(t); if ($('pm-lock')) { $('pm-lock').disabled = !t && !main.querySelector('.pm-pick:checked'); $('pm-lock').dataset.sure = ''; $('pm-lock').innerHTML = 'Approve &amp; pay ticked pilots'; } return t; }
-      main.querySelectorAll('.pm-pick').forEach(function (c) { c.onchange = function () { chosen[c.dataset.id] = c.checked; sum(); }; });
-      sum();
       $('pm-mode').onchange = function (e) { S.payMode = e.target.value; route_(); };
       bindRange('pm', function (f, t) { S.pay = { from: f, to: t }; });
-      main.querySelectorAll('[data-slip]').forEach(function (a) { a.onclick = function () { S.slipPilot = +a.dataset.slip; S.slipMode = S.payMode; }; });
       if ($('pm-dl')) $('pm-dl').onclick = function () {
-        var out = [['Pilot', 'Mobile', 'Pay now', 'Trips', 'Per trip', 'Trip pay', 'Bonus / deduction', 'Net', 'Pay date']];
-        unpaid.forEach(function (x) { out.push([x.pilot.full_name, x.pilot.phone || '', chosen[x.pilot.id] ? 'Yes' : 'No', x.trips.length, x.rate, x.amount, x.adjTotal, x.net, payDate]); });
-        csv('EVGO-pilot-pay-' + mode + '-' + from + '.csv', out);
+        var out = [['Pilot', 'Mobile', 'Trips', 'Per trip', 'Trip pay', 'Bonus / deduction', 'Net', 'From', 'To', 'Weekly or monthly', 'Pay date']];
+        rows.forEach(function (x) { out.push([x.pilot.full_name, x.pilot.phone || '', x.trips.length, x.rate, x.amount, x.adjTotal, x.net, from, to, wk ? 'Weekly' : 'Monthly', payDate]); });
+        csv('EVGO-pilot-pay-' + mode + '-' + from + '-to-' + to + '.csv', out);
       };
-      if ($('pm-pdf')) $('pm-pdf').onclick = function () { payPdf({ mode: mode, from: from, to: to, payDate: payDate, rows: rows, unpaid: unpaid, chosen: chosen, items: items, trips: done }); };
-      if ($('pm-lock')) $('pm-lock').onclick = function () {
-        var b = $('pm-lock'), ids = []; main.querySelectorAll('.pm-pick:checked').forEach(function (c) { ids.push(+c.dataset.id); });
-        if (!ids.length) { toast('Tick at least one pilot.', true); return; }
-        if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to approve ' + inr(sum()) + ' for ' + ids.length + ' pilot' + (ids.length > 1 ? 's' : ''); b.dataset.sure = '1'; return; }
-        b.disabled = true;
-        q(sb.rpc('pilot_approve_pay', { p_kind: mode, p_start: from, p_end: to, p_pilots: ids }))
-          .then(function () { delete sel[key]; return loadRef(); }).then(function () { toast('Approved and paid'); route_(); })
-          .catch(function (e) { b.disabled = false; toast(friendly(e), true); });
-      };
-      main.querySelectorAll('[data-unlock]').forEach(function (b) {
-        b.onclick = function () {
-          if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to unlock'; return; }
-          q(sb.from('pay_locks').delete().eq('id', +b.dataset.unlock).select()).then(function () { return loadRef(); }).then(function () { toast('Unlocked. Those trips can be paid again.'); route_(); }).catch(function (e) { toast(friendly(e), true); });
-        };
-      });
+      if ($('pm-pdf')) $('pm-pdf').onclick = function () { payPdf({ mode: mode, from: from, to: to, payDate: payDate, rows: rows, trips: done }); };
       main.querySelectorAll('[data-deladj]').forEach(function (b) {
         b.onclick = function () { q(sb.from('pilot_adjustments').delete().eq('id', +b.dataset.deladj).select()).then(function () { toast('Removed'); route_(); }).catch(function (e) { toast(friendly(e), true); }); };
       });
@@ -796,40 +756,27 @@
     }).catch(function () { return ''; }).then(function (logo) { payPdfWrite(w, o, logo); });
   }
   function payPdfWrite(w, o, logo) {
-    var wk = o.mode === 'week', nd = Math.round((parse(o.to) - parse(o.from)) / 864e5) + 1;
-    var toPay = o.unpaid.filter(function (x) { return o.chosen[x.pilot.id]; }), hold = o.unpaid.filter(function (x) { return !o.chosen[x.pilot.id]; });
+    var wk = o.mode === 'week', nd = Math.round((parse(o.to) - parse(o.from)) / 864e5) + 1, rows = o.rows;
     var sumF = function (l, f) { return l.reduce(function (s, x) { return s + Number(f(x)); }, 0); };
-    var paidRows = o.rows.filter(function (x) { return x.paid.length; });
-    var paidByRun = {}; o.items.forEach(function (i) { var r = paidByRun[i.run_id] || (paidByRun[i.run_id] = {}); r[i.pilot_id] = 1; });
     var ref = 'EVGO/PP/' + o.from.replace(/-/g, '') + '-' + o.to.replace(/-/g, '').slice(4) + '/' + (wk ? 'W' : 'M');
-    var unpaidTable = function (list, status) {
-      return list.map(function (x, i) {
-        return '<tr><td class="n">' + (i + 1) + '</td><td><b>' + esc(x.pilot.full_name) + '</b>' + (x.pilot.phone ? '<div class="m">+91 ' + esc(x.pilot.phone) + '</div>' : '') + '</td><td class="r">' + x.trips.length + '</td><td class="r">' + inr(x.rate) + '</td><td class="r">' + inr(x.amount) +
-          '</td><td class="r' + (x.adjTotal < 0 ? ' neg' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td><td class="c"><span class="st ' + status[0] + '">' + status[1] + '</span></td></tr>';
-      }).join('');
-    };
-    var head = '<tr><th class="n">#</th><th>Pilot</th><th class="r">Trips</th><th class="r">Per trip</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net payable</th><th class="c">Status</th></tr>';
-    var all = toPay.concat(hold);
-    var body = '<header><img src="' + logo + '" alt="EVGO"><div class="co"><b>EVGO Private Limited</b><br>38-3-11, Indraneela, Punnammathota, MG Road<br>Vijayawada 520010, Andhra Pradesh<br>ukch@evgo.earth · +91 77468 77468</div></header>' +
+    var body = '<header>' + (logo ? '<img src="' + logo + '" alt="EVGO">' : '<b style="font-size:24px;color:#0b1f4d">EVGO</b>') + '<div class="co"><b>EVGO Private Limited</b><br>38-3-11, Indraneela, Punnammathota, MG Road<br>Vijayawada 520010, Andhra Pradesh<br>ukch@evgo.earth · +91 77468 77468</div></header>' +
       '<div class="band"></div>' +
-      '<div class="title"><div><h1>Pilot Payment Statement</h1><div class="sub">' + (wk ? 'Weekly pay' : 'Monthly pay') + ' · ' + esc(rangeLabel(o.from, o.to)) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')</div></div>' +
+      '<div class="title"><div><h1>Pilot Pay Statement</h1><div class="sub">' + (wk ? 'Weekly pay' : 'Monthly pay') + ' · ' + esc(rangeLabel(o.from, o.to)) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')</div></div>' +
       '<table class="meta"><tr><td>Reference</td><td>' + esc(ref) + '</td></tr><tr><td>Pay date</td><td>' + esc(fmt(o.payDate, true, true)) + '</td></tr><tr><td>Prepared on</td><td>' + esc(fmt(today(), false, true)) + '</td></tr><tr><td>Prepared by</td><td>' + esc(S.email) + '</td></tr></table></div>' +
-      '<div class="kp"><div><span>Net payable now</span><b>' + inr(sumF(toPay, function (x) { return x.net; })) + '</b><i>' + toPay.length + ' pilot' + (toPay.length === 1 ? '' : 's') + '</i></div>' +
+      '<div class="kp"><div><span>Total amount</span><b>' + inr(sumF(rows, function (x) { return x.net; })) + '</b><i>' + rows.length + ' pilot' + (rows.length === 1 ? '' : 's') + '</i></div>' +
       '<div><span>Trips in period</span><b>' + o.trips + '</b><i>one-way runs</i></div>' +
-      '<div><span>Pilot trips to pay</span><b>' + sumF(toPay, function (x) { return x.trips.length; }) + '</b><i>at ' + (wk ? 'weekly' : 'monthly') + ' rate</i></div>' +
-      '<div><span>Already paid</span><b>' + inr(sumF(o.rows, function (x) { return x.paidTotal; })) + '</b><i>earlier approvals</i></div></div>';
-    if (all.length) body += '<h2>Payable for this period</h2><table class="t">' + head + unpaidTable(toPay, ['ok', 'To pay']) + unpaidTable(hold, ['hold', 'On hold']).replace(/<td class="n">(\d+)<\/td>/g, function (m, n) { return '<td class="n">' + (toPay.length + +n) + '</td>'; }) +
-      '<tr class="tot"><td></td><td>Total to pay now</td><td class="r">' + sumF(toPay, function (x) { return x.trips.length; }) + '</td><td></td><td class="r">' + inr(sumF(toPay, function (x) { return x.amount; })) + '</td><td class="r">' + inr(sumF(toPay, function (x) { return x.adjTotal; })) + '</td><td class="r">' + inr(sumF(toPay, function (x) { return x.net; })) + '</td><td></td></tr></table>' +
-      (hold.length ? '<p class="note">Pilots marked “On hold” are not included in the total and stay unpaid.</p>' : '');
-    else body += '<h2>Payable for this period</h2><p class="note">Nothing left to pay in these dates.</p>';
-    if (paidRows.length) body += '<h2>Already paid in this period</h2><table class="t"><tr><th class="n">#</th><th>Pilot</th><th class="r">Trips</th><th>Paid in</th><th class="r">Amount paid</th></tr>' +
-      paidRows.map(function (x, i) {
-        var runs = Object.keys(paidByRun).filter(function (r) { return paidByRun[r][x.pilot.id]; }).map(function (r) { return runLabel(runOf(+r)); });
-        return '<tr><td class="n">' + (i + 1) + '</td><td><b>' + esc(x.pilot.full_name) + '</b></td><td class="r">' + x.paid.filter(function (y) { return y.t; }).length + '</td><td class="m">' + esc(runs.join('; ')) + '</td><td class="r">' + inr(x.paidTotal) + '</td></tr>';
-      }).join('') + '<tr class="tot"><td></td><td>Total already paid</td><td></td><td></td><td class="r">' + inr(sumF(paidRows, function (x) { return x.paidTotal; })) + '</td></tr></table>';
-    body += '<p class="note">One trip = one one-way run (for example Guntur → Hyderabad). Pilot 1 and Pilot 2 are each paid per trip at their own ' + (wk ? 'weekly' : 'monthly') + ' amount. A trip is never paid twice.</p>' +
+      '<div><span>Pilot trips</span><b>' + sumF(rows, function (x) { return x.trips.length; }) + '</b><i>at ' + (wk ? 'weekly' : 'monthly') + ' rate</i></div>' +
+      '<div><span>Bonus / deduction</span><b>' + inr(sumF(rows, function (x) { return x.adjTotal; })) + '</b><i>net adjustments</i></div></div>';
+    if (rows.length) body += '<h2>Pilot-wise amounts</h2><table class="t"><tr><th class="n">#</th><th>Pilot</th><th class="r">Trips</th><th class="r">Per trip</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net amount</th></tr>' +
+      rows.map(function (x, i) {
+        return '<tr><td class="n">' + (i + 1) + '</td><td><b>' + esc(x.pilot.full_name) + '</b>' + (x.pilot.phone ? '<div class="m">+91 ' + esc(x.pilot.phone) + '</div>' : '') + '</td><td class="r">' + x.trips.length + '</td><td class="r">' + inr(x.rate) + '</td><td class="r">' + inr(x.amount) +
+          '</td><td class="r' + (x.adjTotal < 0 ? ' neg' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td></tr>';
+      }).join('') +
+      '<tr class="tot"><td></td><td>Total</td><td class="r">' + sumF(rows, function (x) { return x.trips.length; }) + '</td><td></td><td class="r">' + inr(sumF(rows, function (x) { return x.amount; })) + '</td><td class="r">' + inr(sumF(rows, function (x) { return x.adjTotal; })) + '</td><td class="r">' + inr(sumF(rows, function (x) { return x.net; })) + '</td></tr></table>';
+    else body += '<h2>Pilot-wise amounts</h2><p class="note">No trips in these dates.</p>';
+    body += '<p class="note">One trip = one one-way run (for example Guntur → Hyderabad). Pilot 1 and Pilot 2 are each counted per trip at their own ' + (wk ? 'weekly' : 'monthly') + ' amount.</p>' +
       '<div class="sign"><div><span></span>Prepared by<br><small>Command Center</small></div><div><span></span>Checked by<br><small>Accounts</small></div><div><span></span>Approved by<br><small>Authorised signatory</small></div></div>' +
-      '<footer><span>EVGO Private Limited · Pilot Payment Statement · ' + esc(ref) + '</span><span>Computer-generated statement</span></footer>';
+      '<footer><span>EVGO Private Limited · Pilot Pay Statement · ' + esc(ref) + '</span><span>Computer-generated statement</span></footer>';
     var css = '@page{size:A4;margin:14mm 12mm}*{box-sizing:border-box}body{margin:0;font-family:"Plus Jakarta Sans",system-ui,Arial,sans-serif;color:#0f172a;font-size:11.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.pg{max-width:780px;margin:0 auto;padding:24px}header{display:flex;justify-content:space-between;align-items:flex-start}header img{height:46px}.co{text-align:right;color:#4b5875;font-size:10.5px}.co b{color:#0b1f4d;font-size:12.5px}' +
       '.band{height:5px;border-radius:3px;background:linear-gradient(90deg,#0a6fb5,#12a08a 55%,#6cc24a);margin:14px 0 18px}' +
@@ -844,7 +791,7 @@
       '.note{color:#4b5875;font-size:10px;margin:8px 0 0}.sign{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin:46px 0 18px;page-break-inside:avoid}.sign div{text-align:center;font-weight:700;color:#0b1f4d}.sign span{display:block;border-top:1px solid #0f172a;margin-bottom:6px;height:34px}.sign small{font-weight:400;color:#4b5875}' +
       'footer{display:flex;justify-content:space-between;border-top:1px solid #e3e8f0;padding-top:8px;color:#4b5875;font-size:9.5px}.bar{text-align:center;padding:12px;background:#f3f7fb;font-family:system-ui}.bar button{font:inherit;font-weight:700;padding:9px 18px;border-radius:99px;border:0;background:#0b1f4d;color:#fff;cursor:pointer}' +
       '@media print{.bar{display:none}.pg{padding:0}}';
-    var title = 'EVGO Pilot Payments ' + o.from + ' to ' + o.to;
+    var title = 'EVGO Pilot Pay ' + o.from + ' to ' + o.to;
     w.document.open();
     w.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(title) + '</title><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet"><style>' + css + '</style></head><body>' +
       '<div class="bar"><button onclick="window.print()">Save as PDF / Print</button></div><div class="pg">' + body + '</div></body></html>');
