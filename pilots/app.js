@@ -310,7 +310,7 @@
       if (!list.length) h += '<div class="card"><p class="empty">No trips in these dates yet. Use <a href="#add">Trips</a> to add one.</p></div>';
       else {
         var A = S.admin, del = A ? list.filter(function (t) { return !paid[t.id]; }) : [];
-        if (A) h += '<div class="row bulk"><label class="chk"><input type="checkbox" id="tr-all"' + (del.length ? '' : ' disabled') + '> Tick all ' + del.length + ' unpaid trip' + (del.length === 1 ? '' : 's') + ' shown</label><span class="sp"></span><span class="sub">Admins only · paid trips can\'t be deleted</span>' +
+        if (A) h += '<div class="row bulk"><label class="chk"><input type="checkbox" id="tr-all"' + (del.length ? '' : ' disabled') + '> Tick all ' + del.length + ' trip' + (del.length === 1 ? '' : 's') + ' shown</label><span class="sp"></span><span class="sub">Admins only</span>' +
           '<button class="btn red sm" id="tr-del" disabled>Delete ticked trips</button></div>';
         h += '<div class="card scroll"><table><tr>' + (A ? '<th></th>' : '') + '<th>Dep</th><th>Route</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th>' + (EN ? '<th class="r">Units charged</th>' : '') + '<th></th><th></th></tr>';
         var last = '';
@@ -322,7 +322,8 @@
           }
           var v = V(t.service_id) || {}, c = C(t.coach_id) || {};
           h += '<tr class="' + (t.status === 'cancelled' ? 'cancel' : '') + '">' + (A ? '<td class="c">' + (paid[t.id] ? '' : '<input type="checkbox" class="tr-pick" data-id="' + t.id + '" aria-label="Tick this trip">') + '</td>' : '') + '<td class="svc">' + hhmm(depOf(t)) + '</td><td>' + esc(tripRoute(t)) + (t.remarks ? '<div class="sub">' + esc(t.remarks) + '</div>' : '') + '</td><td class="sub">' + esc(tripCode(t)) + '</td><td>' + esc(c.reg_no) +
-            '</td><td><span class="seat s1">1</span>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? '<span class="seat s2">2</span>' + esc(pname(t.pilot2_id)) : '<span class="sub">—</span>') + (EN ? '</td><td class="r">' + (CH[t.id] ? '<b>' + units(tu(t)) + '</b><div class="sub">' + CH[t.id].map(function (c) { return esc((ST(c.station_id) || {}).name || '?') + ' ' + units(c.units); }).join(' · ') + '</div>' : '<span class="sub">—</span>') : '') +
+            '</td><td><span class="seat s1">1</span>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? '<span class="seat s2">2</span>' + esc(pname(t.pilot2_id)) : '<span class="sub">—</span>') + (EN ? '</td><td class="r units">' + (CH[t.id] ? '<b>' + units(tu(t)) + '</b><div class="sub">' + CH[t.id].map(function (c) { return esc((ST(c.station_id) || {}).name || '?') + ' ' + units(c.units); }).join(' · ') + '</div>' : '') +
+              '<button type="button" class="iconbtn chg" data-chg="' + t.id + '">⚡ ' + (CH[t.id] ? 'Charging' : '+ Add charging') + '</button>' : '') +
             '</td><td>' + (t.status === 'cancelled' ? '<span class="tag t-bad">Cancelled</span>' : '') + edited(t.edit_count, '#add/' + t.id) +
             '</td><td>' + (paid[t.id] ? '<span class="tag t-ok">Paid</span>' : '<a class="iconbtn" href="#add/' + t.id + '">Edit</a>' + (A ? ' <button class="iconbtn del" data-deltrip="' + t.id + '">Delete</button>' : '')) + '</td></tr>';
         });
@@ -330,6 +331,35 @@
       }
       main.innerHTML = h;
       bindRange('rg', function (f, t) { S.reg = { from: f, to: t }; });
+      // Quick "Add charging" on a trip row: station + units, saved straight away (no full edit needed).
+      main.querySelectorAll('[data-chg]').forEach(function (b) { b.onclick = function () {
+        var tid = +b.dataset.chg, tr = b.closest('tr'), open = tr.nextElementSibling && tr.nextElementSibling.classList.contains('chrow');
+        main.querySelectorAll('tr.chrow').forEach(function (x) { x.remove(); });
+        if (open) return;
+        var t = all.filter(function (x) { return x.id === tid; })[0], cols = tr.children.length, row = document.createElement('tr'); row.className = 'chrow';
+        var have = CH[tid] || [];
+        row.innerHTML = '<td colspan="' + cols + '"><div class="chbox"><b>⚡ Charging · ' + esc(tripLabel(t)) + ' · ' + esc((C(t.coach_id) || {}).reg_no || '') + '</b>' +
+          (have.length ? '<div class="chhave">' + have.map(function (c) { return '<span class="tag t-info">' + esc((ST(c.station_id) || {}).name || '?') + ' · ' + units(c.units) + ' units <button type="button" class="x" data-rmch="' + c.id + '" aria-label="Remove">✕</button></span>'; }).join(' ') + '</div>' : '') +
+          '<div class="chline"><div><select id="qc-st" aria-label="Station"></select></div><div><input id="qc-u" inputmode="decimal" placeholder="Units (kWh)" aria-label="Units charged (kWh)"></div><div><button type="button" class="btn sm" id="qc-save">Add</button> <button type="button" class="linkbtn" id="qc-x">Close</button></div></div><p class="err" id="qc-err"></p></div></td>';
+        tr.after(row);
+        var sel = $('qc-st'), fillSt = function (v) { sel.innerHTML = withNew(opts(S.stations.filter(function (x) { return x.active; }), null, function (x) { return x.name + (x.place ? ' · ' + x.place : ''); }, 'Choose station'), 'station'); sel.value = v == null ? '' : String(v); sel.dataset.prev = sel.value; };
+        fillSt(null); inlineAdd(sel, 'station', function (nid) { fillSt(nid); $('qc-u').focus(); }); sel.focus();
+        var redraw = function (msg) { var y = window.scrollY; toast(msg); vTrips().then(function () { window.scrollTo(0, y); var nb = main.querySelector('[data-chg="' + tid + '"]'); if (nb) nb.click(); }); };
+        $('qc-x').onclick = function () { row.remove(); };
+        $('qc-save').onclick = function () {
+          var st = +sel.value || 0, u = Number(String($('qc-u').value).replace(/[,\s]/g, ''));
+          if (!st) { $('qc-err').textContent = 'Choose the station.'; return; }
+          if (!(u > 0)) { $('qc-err').textContent = 'Enter the units charged.'; return; }
+          $('qc-save').disabled = true;
+          q(sb.from('trip_charges').insert({ trip_id: tid, station_id: st, units: u }).select()).then(function () { redraw('Charging added'); })
+            .catch(function (e) { $('qc-save').disabled = false; $('qc-err').textContent = friendly(e); });
+        };
+        $('qc-u').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('qc-save').click(); } });
+        row.querySelectorAll('[data-rmch]').forEach(function (x) { x.onclick = function () {
+          if (x.dataset.sure !== '1') { x.dataset.sure = '1'; x.textContent = 'Remove?'; return; }
+          q(sb.from('trip_charges').delete().eq('id', +x.dataset.rmch).select()).then(function () { redraw('Removed'); }).catch(function (e) { toast(friendly(e), true); });
+        }; });
+      }; });
       if ($('tr-del')) {
         // Delete one, several or all ticked trips; always asks to confirm first. Paid trips are never offered.
         var picks = function () { return Array.prototype.map.call(main.querySelectorAll('.tr-pick:checked'), function (c) { return +c.dataset.id; }); };

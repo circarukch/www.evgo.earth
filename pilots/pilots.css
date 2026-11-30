@@ -107,3 +107,12 @@ tr.older td{background:#fafbfd;font-size:.85rem}
 .chline .iconbtn{margin-top:6px}
 .chfoot{display:flex;justify-content:space-between;align-items:center;gap:10px}.chfoot b{color:var(--navy)}
 @media(max-width:520px){.chline{grid-template-columns:1fr 1fr}.chline>div:first-child{grid-column:1/-1}}
+td.units{white-space:normal;min-width:120px;max-width:200px}
+td.units .sub{margin-bottom:4px}
+.iconbtn.chg{margin-top:2px;white-space:nowrap}
+tr.chrow td{background:#f6fbfa;white-space:normal}
+.chbox{display:grid;gap:8px;max-width:min(640px,calc(100vw - 72px));position:sticky;left:0}
+.chhave{display:flex;flex-wrap:wrap;gap:6px}
+.chhave .x{background:none;border:0;color:var(--red);cursor:pointer;font:inherit;font-size:.78rem;padding:0 0 0 4px}
+td.sub{white-space:normal;max-width:150px}
+@media(min-width:821px){th,td{padding:9px 6px}}
