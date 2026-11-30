@@ -410,8 +410,6 @@
         '<div><label for="t-p1">Pilot 1</label><select id="t-p1" required></select></div>' +
         '<div><label for="t-p2">Pilot 2</label><select id="t-p2"></select></div>' +
         '<div class="full"><label for="t-rem">Remarks</label><input id="t-rem" maxlength="200" value="' + esc(t.remarks || '') + '"></div>' +
-        (S.noEnergy ? '' : '<div class="full chsec"><div class="sec2">🔌 Charging on this trip <span class="sub">units (kWh) as told by the pilot · optional</span></div><div id="t-ch"></div>' +
-          '<div class="chfoot"><button type="button" class="linkbtn" id="t-ch-add">+ Add a charging stop</button><b id="t-ch-tot"></b></div></div>') +
         '<div class="full" id="t-check"></div>' +
         '<div class="full"><button class="btn" id="t-save">' + (id ? 'Save changes' : 'Save trip') + '</button> ' +
         (id ? '<a class="btn g" href="#trips">Back</a>' + (S.admin ? ' <button type="button" class="btn red" id="t-del">Delete trip</button>' : '') : '<button type="button" class="btn g" id="t-save2">Save and add another</button>') +
@@ -433,37 +431,6 @@
         });
       });
       if (id) history('trips', t.id, $('t-hist'));
-      // Charging lines: station + units. Saved with the trip.
-      var chRows = 0;
-      function chLine(c) {
-        var k = ++chRows, d = document.createElement('div'); d.className = 'chline';
-        d.innerHTML = '<div><select class="ch-st" id="ch-st-' + k + '" aria-label="Station"></select></div><div><input class="ch-u" inputmode="decimal" placeholder="Units (kWh)" aria-label="Units charged (kWh)" value="' + (c ? Number(c.units) : '') + '"></div><button type="button" class="iconbtn" aria-label="Remove this stop">Remove</button>';
-        $('t-ch').appendChild(d);
-        var sel = d.querySelector('select'), act = function (l) { return l.filter(function (x) { return x.active || (c && x.id === c.station_id); }); };
-        var fillSt = function (v) { sel.innerHTML = withNew(opts(act(S.stations), null, function (x) { return x.name + (x.place ? ' · ' + x.place : ''); }, 'Choose station'), 'station'); sel.value = v == null ? '' : String(v); sel.dataset.prev = sel.value; };
-        fillSt(c ? c.station_id : null);
-        inlineAdd(sel, 'station', function (nid) { fillSt(nid); chTot(); });
-        d.querySelector('button').onclick = function () { d.remove(); chTot(); };
-        d.querySelector('input').oninput = chTot;
-      }
-      function chTot() { if (!$('t-ch-tot')) return; var n = 0; main.querySelectorAll('.ch-u').forEach(function (i) { n += Number(i.value) || 0; }); $('t-ch-tot').textContent = n ? 'Total: ' + units(n) + ' units' : ''; }
-      function chRead() {
-        var out = [], bad = '';
-        main.querySelectorAll('.chline').forEach(function (d) {
-          var st = +d.querySelector('select').value || 0, u = Number(String(d.querySelector('input').value).replace(/[,\s]/g, ''));
-          if (!st && !d.querySelector('input').value.trim()) return;
-          if (!st) bad = 'Choose the station for each charging stop.'; else if (!(u > 0)) bad = 'Enter the units charged for each stop.';
-          out.push({ station_id: st, units: u });
-        });
-        return bad ? { bad: bad } : { lines: out };
-      }
-      var chOld = [];
-      if ($('t-ch')) {
-        $('t-ch-add').onclick = function () { chLine(null); };
-        (id ? q(sb.from('trip_charges').select('*').eq('trip_id', id).order('id')).catch(function () { return []; }) : Promise.resolve([])).then(function (l) {
-          chOld = l; if (l.length) l.forEach(chLine); else chLine(null); chTot();
-        });
-      }
       var dayTrips = [], dayFor = '';
       function check() {
         var v = V(+$('t-svc').value); $('t-code').textContent = v ? 'Departs ' + hhmm(v.dep_time) + ' · Service no. ' + v.code : '';
@@ -494,19 +461,11 @@
         if (!row.travel_date || !row.service_id || !row.coach_id || !row.pilot1_id) { $('t-err').textContent = 'Please fill in date, service, coach and Pilot 1.'; return; }
         if (id && row.service_id === t.service_id && t.service_code) { row.service_code = t.service_code; row.origin = t.origin; row.destination = t.destination; row.dep_time = t.dep_time || row.dep_time; }
         if (row.pilot1_id === row.pilot2_id) { $('t-err').textContent = 'Pilot 1 and Pilot 2 must be different people.'; return; }
-        var ch = $('t-ch') ? chRead() : { lines: null };
-        if (ch.bad) { $('t-err').textContent = ch.bad; return; }
         var btns = main.querySelectorAll('button'); btns.forEach(function (b) { b.disabled = true; });
         var op = id ? sb.from('trips').update(row).eq('id', id).select() : sb.from('trips').insert(row).select();
         q(op).then(function (r) {
           if (!r || !r.length) throw new Error('permission denied');
-          if (!ch.lines) return r;
-          var tid = r[0].id;
-          var same = ch.lines.length === chOld.length && ch.lines.every(function (l, i) { return l.station_id === chOld[i].station_id && Number(l.units) === Number(chOld[i].units); });
-          if (same) return r;
-          return (chOld.length ? q(sb.from('trip_charges').delete().eq('trip_id', tid).select()) : Promise.resolve())
-            .then(function () { return ch.lines.length ? q(sb.from('trip_charges').insert(ch.lines.map(function (l) { return { trip_id: tid, station_id: l.station_id, units: l.units }; })).select()) : null; })
-            .then(function () { return r; });
+          return r;
         }).then(function (r) {
           S.lastDate = row.travel_date; if (row.travel_date < S.reg.from || row.travel_date > S.reg.to) S.reg = { from: weekStart(row.travel_date), to: addDays(weekStart(row.travel_date), 6) };
           toast(id ? 'Trip updated' : 'Trip saved');
