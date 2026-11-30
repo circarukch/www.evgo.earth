@@ -32,7 +32,8 @@
   }
   function friendly(e) {
     var m = (e && e.message) || String(e);
-    if (/locked/i.test(m)) return 'This pay period is approved and locked. An admin must unlock it first.';
+    if (/already been paid|locked/i.test(m)) return 'This has already been paid, so it can\'t be changed. An admin can unlock that payment in Payments first.';
+    if (/Nothing left to pay|Only an admin/i.test(m)) return m;
     if (/trips_service_day_uq|duplicate key/i.test(m)) return 'That trip (same date, service and coach) is already in the register.';
     if (/trips_two_pilots/i.test(m)) return 'Pilot 1 and Pilot 2 must be different people.';
     if (/row-level security|permission denied/i.test(m)) return 'You do not have permission to do that.';
@@ -68,13 +69,8 @@
   function route(v) { return v ? v.origin + ' → ' + v.destination : '—'; }
   function defRate(cycle) { return Number(cycle === 'monthly' ? S.settings.monthly_rate : S.settings.weekly_rate); }
   function rateFor(p, cycle) { var v = cycle === 'monthly' ? p.monthly_rate : p.weekly_rate; return v != null && v !== '' ? Number(v) : defRate(cycle); }
-  function rate(p) { return rateFor(p, p.pay_cycle); }
-  // Each trip stores the rate each pilot had when the trip was entered, so a rate change only affects new trips.
-  function seatRate(t, seat, p) { var v = t['pilot' + seat + '_rate']; return v != null ? Number(v) : rate(p); }
-  function rateText(x) { var rs = {}; x.trips.forEach(function (y) { rs[y.rate] = 1; }); var k = Object.keys(rs).map(Number).sort(function (a, b) { return a - b; }); return k.length > 1 ? k.map(inr).join(' / ') : inr(k.length ? k[0] : x.rate); }
-  function rateLines(x) { var g = {}; x.trips.forEach(function (y) { g[y.rate] = (g[y.rate] || 0) + 1; }); return Object.keys(g).map(Number).sort(function (a, b) { return a - b; }).map(function (r) { return { rate: r, n: g[r], amt: r * g[r] }; }); }
-  function lockFor(kind, start) { for (var i = 0; i < S.locks.length; i++) if (S.locks[i].period_kind === kind && S.locks[i].period_start === start) return S.locks[i]; return null; }
-  function anyLock(d) { for (var i = 0; i < S.locks.length; i++) if (d >= S.locks[i].period_start && d <= S.locks[i].period_end) return S.locks[i]; return null; }
+  function runOf(id) { for (var i = 0; i < S.locks.length; i++) if (S.locks[i].id === id) return S.locks[i]; return null; }
+  function runLabel(r) { return r ? (r.period_kind === 'month' ? 'monthly pay of ' + monthName(r.period_start) : 'weekly pay of ' + weekLabel(r.period_start)) : 'a pay run'; }
   function weeklyPayDate(ws) { return addDays(ws, 6 + Number(S.settings.weekly_pay_day)); } // day after Sunday = Monday (1)
   function monthlyPayDate(ms) { var n = addMonths(ms, 1); return n.slice(0, 8) + pad(Number(S.settings.monthly_pay_day)); }
 
@@ -108,21 +104,28 @@
   }
 
   // ---------- pay calculation ----------
-  // One completed one-way trip = one paid trip, for Pilot 1 and Pilot 2 alike.
-  function computePay(trips, adj) {
-    var by = {};
-    function row(id) { var p = P(id); if (!p) return null; return by[id] || (by[id] = { pilot: p, trips: [], adj: [], rate: rate(p) }); }
+  // One completed one-way trip = one paid trip, for Pilot 1 and Pilot 2 alike. Whether a pilot is paid
+  // weekly or monthly is chosen in Payments; the matching per-trip amount applies. pay_items records
+  // exactly which trip seats were paid, so nothing is paid twice.
+  function loadItems(from, to) { return q(sb.from('pay_items').select('*').gte('on_date', from).lte('on_date', to)); }
+  function payModel(trips, adj, items, mode) {
+    var cyc = mode === 'month' ? 'monthly' : 'weekly', by = {}, paidSeat = {}, paidAdj = {};
+    items.forEach(function (i) { if (i.trip_id) paidSeat[i.trip_id + '-' + i.seat] = i; else paidAdj[i.adj_id] = i; });
+    function row(id) { var p = P(id); if (!p) return null; return by[id] || (by[id] = { pilot: p, rate: rateFor(p, cyc), trips: [], adj: [], paid: [], amount: 0, adjTotal: 0, paidTotal: 0 }); }
     trips.forEach(function (t) {
       if (t.status !== 'completed') return;
-      [t.pilot1_id, t.pilot2_id].forEach(function (id, i) { if (id) { var r = row(id); if (r) r.trips.push({ t: t, seat: i + 1, rate: seatRate(t, i + 1, r.pilot) }); } });
+      [t.pilot1_id, t.pilot2_id].forEach(function (id, k) {
+        if (!id) return; var r = row(id); if (!r) return; var it = paidSeat[t.id + '-' + (k + 1)];
+        if (it) { r.paid.push({ t: t, seat: k + 1, item: it }); r.paidTotal += Number(it.amount); }
+        else { r.trips.push({ t: t, seat: k + 1 }); r.amount += r.rate; }
+      });
     });
-    adj.forEach(function (a) { var r = row(a.pilot_id); if (r) r.adj.push(a); });
-    return Object.keys(by).map(function (k) {
-      var r = by[k]; r.amount = r.trips.reduce(function (s, y) { return s + y.rate; }, 0);
-      r.adjTotal = r.adj.reduce(function (s, a) { return s + Number(a.amount); }, 0);
-      r.net = r.amount + r.adjTotal; return r;
-    }).sort(function (a, b) { return a.pilot.full_name.localeCompare(b.pilot.full_name); });
+    adj.forEach(function (a) { var r = row(a.pilot_id); if (!r) return; var it = paidAdj[a.id];
+      if (it) { r.paid.push({ a: a, item: it }); r.paidTotal += Number(it.amount); } else { r.adj.push(a); r.adjTotal += Number(a.amount); } });
+    return Object.keys(by).map(function (k) { var r = by[k]; r.net = r.amount + r.adjTotal; return r; })
+      .sort(function (a, b) { return a.pilot.full_name.localeCompare(b.pilot.full_name); });
   }
+  function paidSet(items) { var o = {}; items.forEach(function (i) { if (i.trip_id) o[i.trip_id] = i; }); return o; }
 
   // ---------- auth ----------
   var pendingEmail = '';
@@ -192,7 +195,7 @@
   function edited(n, href) { if (!n) return ''; var tag = '<span class="tag t-warn" title="Changed ' + n + ' time' + (n > 1 ? 's' : '') + '">Edited (' + n + ')</span>'; return ' ' + (href ? '<a href="' + href + '" style="text-decoration:none">' + tag + '</a>' : tag); }
   function after(p, msg, errEl) { return q(p).then(function (r) { if (r && Array.isArray(r) && !r.length) throw new Error('permission denied'); return loadRef(); }).then(function () { toast(msg); route_(); }).catch(function (e) { if (errEl) $(errEl).textContent = friendly(e); else toast(friendly(e), true); }); }
   var FIELD = { travel_date: 'Date', service_id: 'Service', coach_id: 'Coach', pilot1_id: 'Pilot 1', pilot2_id: 'Pilot 2', status: 'Status', dep_time: 'Departure', actual_dep: 'Actual departure',
-    actual_arr: 'Actual arrival', remarks: 'Remarks', full_name: 'Name', phone: 'Mobile', pay_cycle: 'Paid', active: 'Active', notes: 'Notes', reg_no: 'Coach number', code: 'Service number', origin: 'From', destination: 'To' };
+    actual_arr: 'Actual arrival', remarks: 'Remarks', full_name: 'Name', phone: 'Mobile', weekly_rate: 'Per trip · weekly', monthly_rate: 'Per trip · monthly', active: 'Active', notes: 'Notes', reg_no: 'Coach number', code: 'Service number', origin: 'From', destination: 'To' };
   function fval(k, v) {
     if (v == null || v === '') return '(blank)';
     if (k === 'service_id') { var x = V(v); return x ? svcLabel(x) : '#' + v; }
@@ -223,7 +226,7 @@
       var box = sel.parentNode.querySelector('.addbox'); if (box) box.remove();
       if (sel.value !== NEW) { sel.dataset.prev = sel.value; return; }
       box = document.createElement('div'); box.className = 'addbox';
-      var f = kind === 'pilot' ? '<input data-k="full_name" placeholder="Full name"><input data-k="phone" inputmode="tel" placeholder="Mobile (optional)"><select data-k="pay_cycle"><option value="weekly">Paid weekly · ' + inr(S.settings.weekly_rate) + '/trip</option><option value="monthly">Paid monthly · ' + inr(S.settings.monthly_rate) + '/trip</option></select>'
+      var f = kind === 'pilot' ? '<input data-k="full_name" placeholder="Full name"><input data-k="phone" inputmode="tel" placeholder="Mobile (optional)"><input data-k="weekly_rate" inputmode="decimal" placeholder="Per trip, paid weekly (₹' + Number(S.settings.weekly_rate) + ')"><input data-k="monthly_rate" inputmode="decimal" placeholder="Per trip, paid monthly (₹' + Number(S.settings.monthly_rate) + ')">'
         : kind === 'coach' ? '<input data-k="reg_no" placeholder="AP39 WV 1147">'
         : '<input data-k="dep_time" type="time" aria-label="Departs"><input data-k="origin" placeholder="From"><input data-k="destination" placeholder="To"><input data-k="code" placeholder="Service no. e.g. EVGO-0415-GNT--HYB">';
       box.innerHTML = f + '<div><button type="button" class="btn sm" data-a="add">Add</button> <button type="button" class="linkbtn" data-a="x">Cancel</button></div><p class="err"></p>';
@@ -232,7 +235,7 @@
       box.querySelector('[data-a=add]').onclick = function () {
         var row = {}; box.querySelectorAll('[data-k]').forEach(function (i) { row[i.dataset.k] = i.value.trim(); });
         var table = kind === 'pilot' ? 'pilots' : kind === 'coach' ? 'coaches' : 'services', bad = '';
-        if (kind === 'pilot') { row.full_name = row.full_name.replace(/\s+/g, ' '); row.phone = row.phone.replace(/\D/g, '').replace(/^91(\d{10})$/, '$1') || null; if (row.full_name.length < 2) bad = 'Enter the full name.'; }
+        if (kind === 'pilot') { ['weekly_rate', 'monthly_rate'].forEach(function (k) { var n = Number(String(row[k]).replace(/[₹,\s]/g, '')); row[k] = n > 0 ? n : Number(k === 'weekly_rate' ? S.settings.weekly_rate : S.settings.monthly_rate); }); row.full_name = row.full_name.replace(/\s+/g, ' '); row.phone = row.phone.replace(/\D/g, '').replace(/^91(\d{10})$/, '$1') || null; if (row.full_name.length < 2) bad = 'Enter the full name.'; }
         if (kind === 'coach') { row.reg_no = row.reg_no.toUpperCase().replace(/\s+/g, ' '); if (row.reg_no.length < 4) bad = 'Enter the coach number.'; }
         if (kind === 'service') { row.code = row.code.toUpperCase(); if (!row.dep_time || !row.origin || !row.destination || !row.code) bad = 'Fill in time, from, to and service number.'; }
         if (bad) { box.querySelector('.err').textContent = bad; return; }
@@ -245,7 +248,8 @@
   // ---------- Trip register ----------
   function vTrips() {
     var ws = S.tripWeek, we = addDays(ws, 6);
-    return loadTrips(ws, we).then(function (all) {
+    return Promise.all([loadTrips(ws, we), loadItems(ws, we)]).then(function (rr) {
+      var all = rr[0], paid = paidSet(rr[1]);
       sortTrips(all);
       var f = S.filt, list = all.filter(function (t) {
         return (!f.coach || String(t.coach_id) === f.coach) && (!f.svc || String(t.service_id) === f.svc) &&
@@ -254,7 +258,7 @@
       var done = list.filter(function (t) { return t.status === 'completed'; });
       var people = {}; done.forEach(function (t) { people[t.pilot1_id] = 1; if (t.pilot2_id) people[t.pilot2_id] = 1; });
       var coaches = {}; done.forEach(function (t) { coaches[t.coach_id] = 1; });
-      var lk = anyLock(ws) || anyLock(we);
+      var lk = Object.keys(paid).length;
       var h = '<div class="row"><h2>Trip register</h2><span class="sp"></span>' +
         '<div class="wknav"><button class="iconbtn" id="wk-prev" aria-label="Previous week">‹</button><b>' + esc(weekLabel(ws)) + '</b><button class="iconbtn" id="wk-next" aria-label="Next week">›</button>' +
         '<button class="iconbtn" id="wk-now">This week</button></div></div>' +
@@ -262,7 +266,7 @@
         '<select id="fl-svc">' + opts(S.services, f.svc, svcLabel, 'All services') + '</select>' +
         '<select id="fl-pilot">' + opts(S.pilots, f.pilot, function (p) { return p.full_name; }, 'All pilots') + '</select><span class="sp"></span>' +
         '<button class="btn g" id="dl">Download Excel</button><a class="btn" href="#add">+ Add trip</a></div>' +
-        (lk ? '<div class="lock">✓ Pay for part of this week is approved and locked, so those trips can\'t be changed.</div>' : '') +
+        (lk ? '<div class="lock">✓ Some trips in this week are already paid, so they can\'t be changed (shown as Paid).</div>' : '') +
         '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + kpi(list.length - done.length, 'Cancelled') + '</div>';
       if (!list.length) h += '<div class="card"><p class="empty">No trips in this week yet. Use <a href="#add">Trips</a> to add one.</p></div>';
       else {
@@ -279,7 +283,7 @@
           h += '<tr class="' + (t.status === 'cancelled' ? 'cancel' : '') + '"><td class="svc">' + hhmm(depOf(t)) + time + '</td><td>' + esc(tripRoute(t)) + (t.remarks ? '<div class="sub">' + esc(t.remarks) + '</div>' : '') + '</td><td class="sub">' + esc(tripCode(t)) + '</td><td>' + esc(c.reg_no) +
             '</td><td><span class="seat s1">1</span>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? '<span class="seat s2">2</span>' + esc(pname(t.pilot2_id)) : '<span class="sub">—</span>') +
             '</td><td>' + (t.status === 'completed' ? '<span class="tag t-ok">Completed</span>' : '<span class="tag t-bad">Cancelled</span>') + edited(t.edit_count, '#add/' + t.id) +
-            '</td><td>' + (anyLock(t.travel_date) ? '<span class="sub">Locked</span>' : '<a class="iconbtn" href="#add/' + t.id + '">Edit</a>') + '</td></tr>';
+            '</td><td>' + (paid[t.id] ? '<span class="tag t-ok">Paid</span>' : '<a class="iconbtn" href="#add/' + t.id + '">Edit</a>') + '</td></tr>';
         });
         h += '</table></div>';
       }
@@ -301,7 +305,7 @@
 
   // ---------- Add / edit trip ----------
   function vAdd(id) {
-    var get = id ? q(sb.from('trips').select('*').eq('id', id)).then(function (r) { return r[0]; }) : Promise.resolve(null);
+    var get = id ? Promise.all([q(sb.from('trips').select('*').eq('id', id)), q(sb.from('pay_items').select('id').eq('trip_id', id))]).then(function (r) { if (r[0][0]) r[0][0]._paid = r[1].length > 0; return r[0][0]; }) : Promise.resolve(null);
     return get.then(function (t) {
       if (id && !t) { main.innerHTML = '<div class="card"><p>Trip not found.</p></div>'; return; }
       t = t || { travel_date: S.lastDate || today(), status: 'completed' };
@@ -357,7 +361,7 @@
           });
           var dup = r.filter(function (x) { return x.id !== t.id && x.travel_date === d && x.service_id === +$('t-svc').value && x.coach_id === +$('t-coach').value; });
           if (dup.length) msgs.push('This service and coach is already entered for this date.');
-          if (anyLock(d)) msgs.push('Pay for this date is approved and locked. Saving will not work until an admin unlocks it.');
+          if (t._paid) msgs.push('This trip is already paid, so it can\'t be changed. An admin can unlock that payment in Payments first.');
           $('t-check').innerHTML = msgs.length ? '<div class="warn">⚠ ' + msgs.join('<br>⚠ ') + '</div>' : (p1 ? '<span class="okmsg">✓ No clashes found for this date.</span>' : '');
         }).catch(function () {});
       }
@@ -399,24 +403,23 @@
     var ws = weekStart(today());
     return loadTrips(ws, addDays(ws, 6)).then(function (tr) {
       var count = {}; tr.forEach(function (t) { if (t.status !== 'completed') return; [t.pilot1_id, t.pilot2_id].forEach(function (id) { if (id) count[id] = (count[id] || 0) + 1; }); });
-      var ed = editId === 'new' ? { pay_cycle: 'weekly', active: true } : (editId ? P(+editId) : null);
+      var ed = editId === 'new' ? { active: true } : (editId ? P(+editId) : null);
       var h = '<div class="row"><h2>Pilots</h2><span class="sp"></span><input id="pl-q" placeholder="Search name or phone" aria-label="Search pilots"><a class="btn" href="#pilots/new">+ Add pilot</a></div>';
       if (ed) {
         h += '<div class="card"><h3>' + (ed.id ? 'Edit ' + esc(ed.full_name) : 'Add pilot') + '</h3><form id="pf" class="form" novalidate>' +
           '<div><label for="p-name">Full name</label><input id="p-name" value="' + esc(ed.full_name || '') + '" required></div>' +
           '<div><label for="p-phone">Mobile</label><input id="p-phone" inputmode="tel" value="' + esc(ed.phone || '') + '" placeholder="10-digit mobile"></div>' +
-          '<div><label for="p-cycle">Paid</label><select id="p-cycle"><option value="weekly"' + (ed.pay_cycle !== 'monthly' ? ' selected' : '') + '>Weekly</option><option value="monthly"' + (ed.pay_cycle === 'monthly' ? ' selected' : '') + '>Monthly</option></select></div>' +
           '<div><label for="p-wr">Per trip amount · paid weekly (₹)</label><input id="p-wr" inputmode="decimal" value="' + rateFor(ed, 'weekly') + '"></div>' +
           '<div><label for="p-mr">Per trip amount · paid monthly (₹)</label><input id="p-mr" inputmode="decimal" value="' + rateFor(ed, 'monthly') + '"></div>' +
-          '<div class="full hint" style="margin-top:-6px">"Paid" decides which amount is used. A change applies to trips added from now on; trips already entered keep their amount.</div>' +
+          '<div class="hint" style="align-self:center">Weekly or monthly is chosen when paying, in Payments. Trips already paid keep the amount they were paid.</div>' +
           '<div><label for="p-active">Status</label><select id="p-active"><option value="1"' + (ed.active ? ' selected' : '') + '>Active</option><option value="0"' + (!ed.active ? ' selected' : '') + '>Left / inactive</option></select></div>' +
           '<div class="full"><label for="p-notes">Notes (licence no., bank details reference, etc.)</label><input id="p-notes" value="' + esc(ed.notes || '') + '"></div>' +
           '<div class="full"><button class="btn">Save pilot</button> <a class="btn g" href="#pilots">Cancel</a><p class="err" id="p-err"></p></div></form></div><div id="p-hist"></div>';
       }
-      h += '<div class="card scroll"><table id="pl-t"><tr><th>Pilot</th><th>Mobile</th><th>Paid</th><th class="r">Rate</th><th class="r">Trips this week</th><th>Status</th><th></th></tr>' +
+      h += '<div class="card scroll"><table id="pl-t"><tr><th>Pilot</th><th>Mobile</th><th class="r">Per trip · weekly</th><th class="r">Per trip · monthly</th><th class="r">Trips this week</th><th>Status</th><th></th></tr>' +
         S.pilots.map(function (p) {
           return '<tr data-s="' + esc((p.full_name + ' ' + (p.phone || '')).toLowerCase()) + '"><td>' + esc(p.full_name) + '</td><td>' + (p.phone ? '<a href="tel:+91' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '<span class="tag t-warn">Add mobile</span>') +
-            '</td><td>' + (p.pay_cycle === 'monthly' ? '<span class="tag t-ok">Monthly</span>' : '<span class="tag t-info">Weekly</span>') + '</td><td class="r">' + inr(rate(p)) + '/trip</td><td class="r">' + (count[p.id] || 0) +
+            '</td><td class="r">' + inr(rateFor(p, 'weekly')) + '</td><td class="r">' + inr(rateFor(p, 'monthly')) + '</td><td class="r">' + (count[p.id] || 0) +
             '</td><td>' + (p.active ? '<span class="tag t-ok">Active</span>' : '<span class="tag t-grey">Inactive</span>') + '</td><td><a class="iconbtn" href="#pilots/' + p.id + '">Edit</a></td></tr>';
         }).join('') + '</table>' + (S.pilots.length ? '' : '<p class="empty">No pilots yet.</p>') + '</div>';
       main.innerHTML = h;
@@ -427,7 +430,7 @@
         $('pf').addEventListener('submit', function (e) {
           e.preventDefault();
           var row = { full_name: $('p-name').value.trim().replace(/\s+/g, ' '), phone: $('p-phone').value.replace(/\D/g, '').replace(/^(91)(\d{10})$/, '$2') || null,
-            pay_cycle: $('p-cycle').value, active: $('p-active').value === '1', notes: $('p-notes').value.trim() || null };
+            active: $('p-active').value === '1', notes: $('p-notes').value.trim() || null };
           var num = function (id) { return Number(String($(id).value).replace(/[₹,\s]/g, '')); };
           row.weekly_rate = num('p-wr'); row.monthly_rate = num('p-mr');
           if (!(row.weekly_rate > 0) || !(row.monthly_rate > 0)) { $('p-err').textContent = 'Enter both per trip amounts.'; return; }
@@ -491,84 +494,99 @@
 
   // ---------- Payments ----------
   function vPay() {
-    var wk = S.payMode === 'week', from = wk ? S.payWeek : S.payMonth, to = wk ? addDays(from, 6) : monthEnd(from);
-    return Promise.all([loadTrips(from, to), loadAdj(from, to)]).then(function (r) {
-      var trips = sortTrips(r[0]), adj = r[1], rows = computePay(trips, adj);
-      var lock = lockFor(wk ? 'week' : 'month', from);
-      var due = rows.filter(function (x) { return x.pilot.pay_cycle === (wk ? 'weekly' : 'monthly'); });
-      var other = rows.filter(function (x) { return x.pilot.pay_cycle !== (wk ? 'weekly' : 'monthly'); });
-      var dueTotal = due.reduce(function (s, x) { return s + x.net; }, 0), otherTotal = other.reduce(function (s, x) { return s + x.net; }, 0);
+    var wk = S.payMode === 'week', mode = wk ? 'week' : 'month', from = wk ? S.payWeek : S.payMonth, to = wk ? addDays(from, 6) : monthEnd(from);
+    return Promise.all([loadTrips(from, to), loadAdj(from, to), loadItems(from, to)]).then(function (r) {
+      var trips = sortTrips(r[0]), adj = r[1], items = r[2], rows = payModel(trips, adj, items, mode);
+      var unpaid = rows.filter(function (x) { return x.trips.length || x.adj.length; });
+      var paidTotal = rows.reduce(function (s, x) { return s + x.paidTotal; }, 0);
       var payDate = wk ? weeklyPayDate(from) : monthlyPayDate(from);
       var done = trips.filter(function (t) { return t.status === 'completed'; }).length;
+      var sel = S.paySel || (S.paySel = {});
+      var key = mode + from;
+      if (!sel[key]) { sel[key] = {}; unpaid.forEach(function (x) { sel[key][x.pilot.id] = true; }); }
+      var chosen = sel[key];
       var h = '<div class="row"><h2>Payments</h2><span class="sp"></span>' +
-        '<select id="pm-mode" aria-label="Weekly or monthly"><option value="week"' + (wk ? ' selected' : '') + '>Weekly</option><option value="month"' + (!wk ? ' selected' : '') + '>Monthly</option></select>' +
+        '<select id="pm-mode" aria-label="Weekly or monthly"><option value="week"' + (wk ? ' selected' : '') + '>Weekly pay</option><option value="month"' + (!wk ? ' selected' : '') + '>Monthly pay</option></select>' +
         '<div class="wknav"><button class="iconbtn" id="pm-prev" aria-label="Previous">‹</button><b>' + esc(wk ? weekLabel(from) : monthName(from)) + '</b><button class="iconbtn" id="pm-next" aria-label="Next">›</button></div></div>' +
-        '<div class="row"><span class="muted small">' + (wk ? 'Weekly pilots are paid ' + inr(S.settings.weekly_rate) + ' per trip on ' + esc(fmt(payDate, true, true)) + '. Monthly pilots\' trips this week are added to their month.'
-          : 'Monthly pilots are paid ' + inr(S.settings.monthly_rate) + ' per trip on ' + esc(fmt(payDate, true, true)) + '. Weekly pilots are shown for reference; they are paid each week.') + '</span><span class="sp"></span>' +
-        '<button class="btn g" id="pm-dl">Download Excel</button>' +
-        (S.admin ? (lock ? '<button class="btn red" id="pm-unlock">Unlock</button>' : '<button class="btn" id="pm-lock"' + (rows.length ? '' : ' disabled') + '>Approve &amp; lock</button>') : '') + '</div>' +
-        (lock ? '<div class="lock">✓ Approved and locked by ' + esc(lock.locked_by) + ' on ' + esc(fmt(lock.locked_at.slice(0, 10), false, true)) + ' (' + inr(lock.total) + '). Trips in this period can\'t be changed.</div>' : '') +
-        '<div class="grid k4">' + kpi(inr(dueTotal), (wk ? 'Weekly' : 'Monthly') + ' pilots · pay ' + fmt(payDate, true)) +
-        kpi(inr(otherTotal), wk ? 'Monthly pilots · added to month' : 'Weekly pilots · already paid weekly') + kpi(done, 'Trips done') + kpi(rows.length, 'Pilots') + '</div>';
+        '<p class="muted small" style="margin-top:-6px">Choose Weekly or Monthly, tick the pilots to pay, then approve. Each pilot\'s ' + (wk ? 'weekly' : 'monthly') + ' per-trip amount is used. Trips already paid (weekly or monthly) are never paid again. Pay date: <b>' + esc(fmt(payDate, true, true)) + '</b>.</p>' +
+        '<div class="grid k4">' + kpi('<span id="pm-sum">' + inr(0) + '</span>', 'Ticked to pay now') + kpi(inr(paidTotal), 'Already paid in this period') + kpi(done, 'Trips done') + kpi(rows.length, 'Pilots who worked') + '</div>';
       if (wk) {
-        h += '<div class="card scroll"><h3>Who worked which day</h3><p class="sub" style="margin-top:-4px"><span class="seat s1">1</span>Pilot 1 <span class="seat s2" style="margin-left:10px">2</span>Pilot 2</p><table><tr><th>Pilot</th>';
-        for (var i = 0; i < 7; i++) { var d = addDays(from, i); h += '<th class="c">' + esc(fmt(d, true)) + '</th>'; }
+        h += '<div class="card scroll"><h3>Who worked which day</h3><p class="sub" style="margin-top:-4px"><span class="seat s1">1</span>Pilot 1 <span class="seat s2" style="margin-left:10px">2</span>Pilot 2 · faded = already paid</p><table><tr><th>Pilot</th>';
+        for (var i = 0; i < 7; i++) h += '<th class="c">' + esc(fmt(addDays(from, i), true)) + '</th>';
         h += '</tr>' + rows.map(function (x) {
+          var all = x.trips.concat(x.paid.filter(function (y) { return y.t; }));
           var s = '<tr><td>' + esc(x.pilot.full_name) + '</td>';
-          for (var i = 0; i < 7; i++) { var d = addDays(from, i); s += '<td class="c">' + x.trips.filter(function (y) { return y.t.travel_date === d; }).map(function (y) { return '<span class="seat s' + y.seat + '" title="' + esc(tripLabel(y.t)) + '">' + y.seat + '</span>'; }).join('') + '</td>'; }
+          for (var i = 0; i < 7; i++) { var d = addDays(from, i); s += '<td class="c">' + all.filter(function (y) { return y.t.travel_date === d; }).map(function (y) { return '<span class="seat s' + y.seat + '"' + (y.item ? ' style="opacity:.35"' : '') + ' title="' + esc(tripLabel(y.t)) + '">' + y.seat + '</span>'; }).join('') + '</td>'; }
           return s + '</tr>';
         }).join('') + '</table>' + (rows.length ? '' : '<p class="empty">No trips in this week.</p>') + '</div>';
       }
-      function table(list, title, payOn) {
-        if (!list.length) return '';
-        var t = list.reduce(function (s, x) { return s + x.net; }, 0);
-        return '<div class="card scroll"><h3>' + esc(title) + '</h3><table><tr><th>Pilot</th><th>Mobile</th><th class="r">Trips</th><th class="r">Rate</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net</th><th>' + (payOn ? 'Pay on' : '') + '</th><th></th></tr>' +
-          list.map(function (x) {
-            return '<tr><td>' + esc(x.pilot.full_name) + '</td><td>' + esc(x.pilot.phone || '—') + '</td><td class="r">' + x.trips.length + '</td><td class="r">' + rateText(x) + '</td><td class="r">' + inr(x.amount) +
-              '</td><td class="r' + (x.adjTotal < 0 ? ' minus' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td><td>' + (payOn ? esc(payOn) : '') +
-              '</td><td><a class="iconbtn" href="#slip" data-slip="' + x.pilot.id + '">Slip</a></td></tr>';
-          }).join('') + '<tr class="total"><td colspan="6">Total</td><td class="r">' + inr(t) + '</td><td colspan="2"></td></tr></table></div>';
+      h += '<div class="card scroll"><h3>Not yet paid · ' + (wk ? 'weekly' : 'monthly') + ' amounts</h3>';
+      if (!unpaid.length) h += '<p class="empty">Nothing left to pay in this ' + (wk ? 'week' : 'month') + '.</p>';
+      else h += '<table><tr><th class="c">Pay now</th><th>Pilot</th><th>Mobile</th><th class="r">Trips</th><th class="r">Per trip</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net</th><th></th></tr>' +
+        unpaid.map(function (x) {
+          return '<tr><td class="c"><input type="checkbox" class="pm-pick" data-id="' + x.pilot.id + '" data-net="' + x.net + '"' + (chosen[x.pilot.id] ? ' checked' : '') + (S.admin ? '' : ' disabled') + ' aria-label="Pay ' + esc(x.pilot.full_name) + '"></td><td>' + esc(x.pilot.full_name) + '</td><td>' + esc(x.pilot.phone || '—') + '</td><td class="r">' + x.trips.length + '</td><td class="r">' + inr(x.rate) + '</td><td class="r">' + inr(x.amount) +
+            '</td><td class="r' + (x.adjTotal < 0 ? ' minus' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td><td><a class="iconbtn" href="#slip" data-slip="' + x.pilot.id + '">Slip</a></td></tr>';
+        }).join('') + '</table>' +
+        '<div class="row" style="margin:12px 0 0"><span class="sp"></span><button class="btn g" id="pm-dl">Download Excel</button>' + (S.admin ? '<button class="btn" id="pm-lock">Approve &amp; pay ticked pilots</button>' : '<span class="sub">Only an admin can approve pay.</span>') + '</div>';
+      h += '</div>';
+      // already paid
+      var runs = {}; items.forEach(function (i) { (runs[i.run_id] = runs[i.run_id] || []).push(i); });
+      var rids = Object.keys(runs);
+      if (rids.length) {
+        h += '<div class="card scroll"><h3>Already paid in this period</h3><table><tr><th>Payment</th><th>Pilot</th><th class="r">Trips</th><th class="r">Amount</th><th></th></tr>';
+        rids.forEach(function (rid) {
+          var run = runOf(+rid), list = runs[rid], byP = {};
+          list.forEach(function (i) { var b = byP[i.pilot_id] || (byP[i.pilot_id] = { n: 0, amt: 0 }); if (i.trip_id) b.n++; b.amt += Number(i.amount); });
+          Object.keys(byP).forEach(function (pid, k) {
+            h += '<tr><td>' + (k ? '' : '<span class="tag t-ok">Paid</span> ' + esc(runLabel(run)) + (run ? '<div class="sub">by ' + esc(run.locked_by) + ' on ' + esc(fmt(run.locked_at.slice(0, 10), false, true)) + '</div>' : '')) + '</td><td>' + esc(pname(+pid)) + '</td><td class="r">' + byP[pid].n + '</td><td class="r">' + inr(byP[pid].amt) + '</td><td>' +
+              (!k && S.admin && run ? '<button class="iconbtn" data-unlock="' + run.id + '">Unlock</button>' : '') + '</td></tr>';
+          });
+        });
+        h += '</table></div>';
       }
-      h += table(due, wk ? 'Weekly pilots: pay for this week' : 'Monthly pilots: pay for ' + monthName(from), fmt(payDate, true));
-      h += table(other, wk ? 'Monthly pilots: earned this week (paid at month end)' : 'Weekly pilots: earned this month (already paid weekly)', '');
       // adjustments
-      h += '<div class="card noprint"><h3>Bonuses and deductions</h3><p class="sub" style="margin-top:-4px">For advances, fines or bonuses. A minus amount is deducted. It counts in the period of its date.</p>' +
+      var paidAdj = {}; items.forEach(function (i) { if (i.adj_id) paidAdj[i.adj_id] = 1; });
+      h += '<div class="card noprint"><h3>Bonuses and deductions</h3><p class="sub" style="margin-top:-4px">For advances, fines or bonuses. A minus amount is deducted. It is paid with the pilot\'s next payment that covers its date.</p>' +
         (adj.length ? '<div class="scroll"><table><tr><th>Date</th><th>Pilot</th><th>Reason</th><th class="r">Amount</th><th></th></tr>' + adj.map(function (a) {
-          return '<tr><td>' + esc(fmt(a.on_date, true)) + '</td><td>' + esc(pname(a.pilot_id)) + '</td><td>' + esc(a.reason) + '</td><td class="r' + (a.amount < 0 ? ' minus' : '') + '">' + inr(a.amount) + '</td><td>' + (lock || anyLock(a.on_date) ? '' : '<button class="iconbtn" data-deladj="' + a.id + '">Remove</button>') + '</td></tr>';
+          return '<tr><td>' + esc(fmt(a.on_date, true)) + '</td><td>' + esc(pname(a.pilot_id)) + '</td><td>' + esc(a.reason) + '</td><td class="r' + (a.amount < 0 ? ' minus' : '') + '">' + inr(a.amount) + '</td><td>' + (paidAdj[a.id] ? '<span class="tag t-ok">Paid</span>' : '<button class="iconbtn" data-deladj="' + a.id + '">Remove</button>') + '</td></tr>';
         }).join('') + '</table></div>' : '') +
-        (lock ? '' : '<form id="af" class="form" style="margin-top:12px" novalidate><div><label for="a-p">Pilot</label><select id="a-p">' + opts(S.pilots.filter(function (p) { return p.active; }), '', function (p) { return p.full_name; }, 'Choose pilot') + '</select></div>' +
-          '<div><label for="a-d">Date</label><input id="a-d" type="date" value="' + (today() >= from && today() <= to ? today() : to) + '" min="' + from + '" max="' + to + '"></div>' +
-          '<div><label for="a-amt">Amount (₹, minus to deduct)</label><input id="a-amt" inputmode="decimal" placeholder="-500"></div>' +
-          '<div class="full"><label for="a-r">Reason</label><input id="a-r" maxlength="120" placeholder="Advance recovered"></div>' +
-          '<div class="full"><button class="btn g">Add</button><p class="err" id="a-err"></p></div></form>') + '</div>';
+        '<form id="af" class="form" style="margin-top:12px" novalidate><div><label for="a-p">Pilot</label><select id="a-p">' + opts(S.pilots.filter(function (p) { return p.active; }), '', function (p) { return p.full_name; }, 'Choose pilot') + '</select></div>' +
+        '<div><label for="a-d">Date</label><input id="a-d" type="date" value="' + (today() >= from && today() <= to ? today() : to) + '" min="' + from + '" max="' + to + '"></div>' +
+        '<div><label for="a-amt">Amount (₹, minus to deduct)</label><input id="a-amt" inputmode="decimal" placeholder="-500"></div>' +
+        '<div class="full"><label for="a-r">Reason</label><input id="a-r" maxlength="120" placeholder="Advance recovered"></div>' +
+        '<div class="full"><button class="btn g">Add</button><p class="err" id="a-err"></p></div></form></div>';
       main.innerHTML = h;
+      function sum() { var t = 0; main.querySelectorAll('.pm-pick').forEach(function (c) { if (c.checked) t += Number(c.dataset.net); }); $('pm-sum').textContent = inr(t); if ($('pm-lock')) { $('pm-lock').disabled = !t && !main.querySelector('.pm-pick:checked'); $('pm-lock').dataset.sure = ''; $('pm-lock').innerHTML = 'Approve &amp; pay ticked pilots'; } return t; }
+      main.querySelectorAll('.pm-pick').forEach(function (c) { c.onchange = function () { chosen[c.dataset.id] = c.checked; sum(); }; });
+      sum();
       $('pm-mode').onchange = function (e) { S.payMode = e.target.value; route_(); };
       $('pm-prev').onclick = function () { if (wk) S.payWeek = addDays(from, -7); else S.payMonth = addMonths(from, -1); route_(); };
       $('pm-next').onclick = function () { if (wk) S.payWeek = addDays(from, 7); else S.payMonth = addMonths(from, 1); route_(); };
       main.querySelectorAll('[data-slip]').forEach(function (a) { a.onclick = function () { S.slipPilot = +a.dataset.slip; S.slipMode = S.payMode; S.slipWeek = S.payWeek; S.slipMonth = S.payMonth; }; });
-      $('pm-dl').onclick = function () {
-        var out = [['Pilot', 'Mobile', 'Paid', 'Trips', 'Rate', 'Trip pay', 'Bonus / deduction', 'Net', 'Pay on']];
-        due.concat(other).forEach(function (x) { out.push([x.pilot.full_name, x.pilot.phone || '', x.pilot.pay_cycle, x.trips.length, rateText(x).replace(/₹/g, ''), x.amount, x.adjTotal, x.net, x.pilot.pay_cycle === (wk ? 'weekly' : 'monthly') ? payDate : '']); });
-        csv('EVGO-pilot-pay-' + (wk ? 'week-' : 'month-') + from + '.csv', out);
+      if ($('pm-dl')) $('pm-dl').onclick = function () {
+        var out = [['Pilot', 'Mobile', 'Pay now', 'Trips', 'Per trip', 'Trip pay', 'Bonus / deduction', 'Net', 'Pay date']];
+        unpaid.forEach(function (x) { out.push([x.pilot.full_name, x.pilot.phone || '', chosen[x.pilot.id] ? 'Yes' : 'No', x.trips.length, x.rate, x.amount, x.adjTotal, x.net, payDate]); });
+        csv('EVGO-pilot-pay-' + mode + '-' + from + '.csv', out);
       };
       if ($('pm-lock')) $('pm-lock').onclick = function () {
-        var b = $('pm-lock');
-        if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to approve ' + inr(dueTotal); return; }
+        var b = $('pm-lock'), ids = []; main.querySelectorAll('.pm-pick:checked').forEach(function (c) { ids.push(+c.dataset.id); });
+        if (!ids.length) { toast('Tick at least one pilot.', true); return; }
+        if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to approve ' + inr(sum()) + ' for ' + ids.length + ' pilot' + (ids.length > 1 ? 's' : ''); b.dataset.sure = '1'; return; }
         b.disabled = true;
-        var snap = due.map(function (x) { return { pilot_id: x.pilot.id, name: x.pilot.full_name, trips: x.trips.length, rates: rateLines(x), amount: x.amount, adjustments: x.adjTotal, net: x.net }; });
-        q(sb.from('pay_locks').insert({ period_kind: wk ? 'week' : 'month', period_start: from, period_end: to, total: dueTotal, snapshot: { pay_date: payDate, rows: snap } }).select())
-          .then(function () { return loadRef(); }).then(function () { toast('Approved and locked'); route_(); })
+        q(sb.rpc('pilot_approve_pay', { p_kind: mode, p_start: from, p_end: to, p_pilots: ids }))
+          .then(function () { delete sel[key]; return loadRef(); }).then(function () { toast('Approved and paid'); route_(); })
           .catch(function (e) { b.disabled = false; toast(friendly(e), true); });
       };
-      if ($('pm-unlock')) $('pm-unlock').onclick = function () {
-        var b = $('pm-unlock');
-        if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to unlock'; return; }
-        q(sb.from('pay_locks').delete().eq('id', lock.id).select()).then(function () { return loadRef(); }).then(function () { toast('Unlocked'); route_(); }).catch(function (e) { toast(friendly(e), true); });
-      };
+      main.querySelectorAll('[data-unlock]').forEach(function (b) {
+        b.onclick = function () {
+          if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to unlock'; return; }
+          q(sb.from('pay_locks').delete().eq('id', +b.dataset.unlock).select()).then(function () { return loadRef(); }).then(function () { toast('Unlocked. Those trips can be paid again.'); route_(); }).catch(function (e) { toast(friendly(e), true); });
+        };
+      });
       main.querySelectorAll('[data-deladj]').forEach(function (b) {
         b.onclick = function () { q(sb.from('pilot_adjustments').delete().eq('id', +b.dataset.deladj).select()).then(function () { toast('Removed'); route_(); }).catch(function (e) { toast(friendly(e), true); }); };
       });
-      if ($('af')) $('af').addEventListener('submit', function (e) {
+      $('af').addEventListener('submit', function (e) {
         e.preventDefault();
         var amt = Number(String($('a-amt').value).replace(/[₹,\s]/g, '').replace('−', '-'));
         var row = { pilot_id: +$('a-p').value || null, on_date: $('a-d').value, amount: amt, reason: $('a-r').value.trim() };
@@ -580,32 +598,35 @@
 
   // ---------- Pay slip ----------
   function vSlip() {
-    var wk = S.slipMode === 'week';
+    var wk = S.slipMode === 'week', mode = wk ? 'week' : 'month';
     var from = wk ? (S.slipWeek || S.payWeek) : (S.slipMonth || S.payMonth), to = wk ? addDays(from, 6) : monthEnd(from);
     if (!S.slipPilot && S.pilots[0]) S.slipPilot = S.pilots[0].id;
     var p = P(S.slipPilot);
     if (!p) { main.innerHTML = '<div class="card"><p class="empty">Add pilots first.</p></div>'; return; }
-    return Promise.all([loadTrips(from, to), loadAdj(from, to)]).then(function (r) {
-      var row = computePay(sortTrips(r[0]), r[1]).filter(function (x) { return x.pilot.id === p.id; })[0] || { trips: [], adj: [], rate: rate(p), amount: 0, adjTotal: 0, net: 0 };
-      var lock = lockFor(wk ? 'week' : 'month', from);
-      var cycleMatch = p.pay_cycle === (wk ? 'weekly' : 'monthly');
+    return Promise.all([loadTrips(from, to), loadAdj(from, to), loadItems(from, to)]).then(function (r) {
+      var row = payModel(sortTrips(r[0]), r[1], r[2], mode).filter(function (x) { return x.pilot.id === p.id; })[0] ||
+        { trips: [], adj: [], paid: [], rate: rateFor(p, wk ? 'weekly' : 'monthly'), amount: 0, adjTotal: 0, net: 0, paidTotal: 0 };
       var payDate = wk ? weeklyPayDate(from) : monthlyPayDate(from);
       var period = wk ? 'Week ' + weekLabel(from) : monthName(from);
+      var paidTrips = row.paid.filter(function (y) { return y.t; }), paidAdj = row.paid.filter(function (y) { return y.a; });
+      var status = !row.trips.length && !row.adj.length ? (row.paid.length ? '<span class="tag t-ok">Paid</span>' : '') : '<span class="tag t-warn">Not yet paid</span>';
       var h = '<div class="row"><h2>Pay slip</h2><span class="sp"></span><select id="sl-p" aria-label="Pilot">' + opts(S.pilots, p.id, function (x) { return x.full_name; }) + '</select>' +
         '<select id="sl-m" aria-label="Weekly or monthly"><option value="week"' + (wk ? ' selected' : '') + '>Weekly</option><option value="month"' + (!wk ? ' selected' : '') + '>Monthly</option></select>' +
         '<div class="wknav"><button class="iconbtn" id="sl-prev" aria-label="Previous">‹</button><b>' + esc(wk ? weekLabel(from) : monthName(from)) + '</b><button class="iconbtn" id="sl-next" aria-label="Next">›</button></div></div>' +
         '<div class="row"><span class="sp"></span>' + (p.phone ? '<a class="btn g" id="sl-wa" target="_blank" rel="noopener">Share on WhatsApp</a>' : '<span class="sub">Add a mobile number to share on WhatsApp</span>') + '<button class="btn" id="sl-print">Download PDF</button></div>' +
-        (cycleMatch ? '' : '<div class="warn noprint" style="margin-bottom:14px">' + esc(p.full_name) + ' is paid ' + p.pay_cycle + '. Switch to ' + (p.pay_cycle === 'weekly' ? 'Weekly' : 'Monthly') + ' for the slip that is actually paid.</div>') +
-        '<div class="card slip"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><img src="../assets/evgo-logo.png" alt="EVGO" style="height:28px">' +
-        (lock ? '<span class="tag t-ok">Approved</span>' : '<span class="tag t-warn">Not yet approved</span>') + '</div>' +
-        '<h3>' + esc(p.full_name) + '</h3><p class="muted small" style="margin:-4px 0 10px">' + esc(period) + ' · paid ' + p.pay_cycle + (cycleMatch ? ' · pay date ' + esc(fmt(payDate, true, true)) : '') + (p.phone ? ' · ' + esc(p.phone) : '') + '</p>' +
-        (row.trips.length ? '<div class="scroll"><table style="margin-bottom:10px"><tr><th>Date</th><th>Service</th><th>Coach</th><th>Seat</th></tr>' + row.trips.map(function (y) {
-          return '<tr><td>' + esc(fmt(y.t.travel_date, true)) + '</td><td>' + esc(tripLabel(y.t)) + '</td><td>' + esc((C(y.t.coach_id) || {}).reg_no) + '</td><td>Pilot ' + y.seat + '</td></tr>';
-        }).join('') + '</table></div>' : '<p class="empty">No trips in this period.</p>') +
-        (row.trips.length ? rateLines(row).map(function (g) { return '<div class="ln"><span>Trips (' + g.n + ' × ' + inr(g.rate) + ')</span><span>' + inr(g.amt) + '</span></div>'; }).join('') : '<div class="ln"><span>Trips (0)</span><span>' + inr(0) + '</span></div>') +
-        row.adj.map(function (a) { return '<div class="ln' + (a.amount < 0 ? ' minus' : '') + '"><span>' + esc(a.reason) + ' (' + esc(fmt(a.on_date)) + ')</span><span>' + inr(a.amount) + '</span></div>'; }).join('') +
-        '<div class="ln tot"><span>Net payable</span><span>' + inr(row.net) + '</span></div>' +
-        '<p class="sub" style="margin-top:14px">EVGO Private Limited · 38-3-11, Indraneela, Punnammathota, MG Road, Vijayawada 520010</p></div>';
+        '<div class="card slip"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><img src="../assets/evgo-logo.png" alt="EVGO" style="height:28px">' + status + '</div>' +
+        '<h3>' + esc(p.full_name) + '</h3><p class="muted small" style="margin:-4px 0 10px">' + esc(period) + (p.phone ? ' · ' + esc(p.phone) : '') + '</p>' +
+        '<div class="scroll"><table style="margin-bottom:10px"><tr><th>Date</th><th>Service</th><th>Seat</th><th class="r">Amount</th><th></th></tr>' +
+        row.trips.concat(paidTrips).sort(function (a, b) { return a.t.travel_date < b.t.travel_date ? -1 : a.t.travel_date > b.t.travel_date ? 1 : depOf(a.t) < depOf(b.t) ? -1 : 1; }).map(function (y) {
+          return '<tr><td>' + esc(fmt(y.t.travel_date, true)) + '</td><td>' + esc(tripLabel(y.t)) + '</td><td>Pilot ' + y.seat + '</td><td class="r">' + inr(y.item ? y.item.amount : row.rate) + '</td><td>' + (y.item ? '<span class="sub">paid · ' + esc((runOf(y.item.run_id) || {}).period_kind === 'month' ? 'monthly' : 'weekly') + '</span>' : '') + '</td></tr>';
+        }).join('') + '</table></div>' + (row.trips.length + paidTrips.length ? '' : '<p class="empty">No trips in this period.</p>');
+      if (row.paid.length) h += '<div class="ln"><span>Already paid (' + paidTrips.length + ' trip' + (paidTrips.length === 1 ? '' : 's') + (paidAdj.length ? ', with bonuses/deductions' : '') + ')</span><span>' + inr(row.paidTotal) + '</span></div>';
+      if (row.trips.length || row.adj.length) {
+        h += '<div class="ln"><span>Not yet paid: ' + row.trips.length + ' trip' + (row.trips.length === 1 ? '' : 's') + ' × ' + inr(row.rate) + ' (' + (wk ? 'weekly' : 'monthly') + ' amount)</span><span>' + inr(row.amount) + '</span></div>' +
+          row.adj.map(function (a) { return '<div class="ln' + (a.amount < 0 ? ' minus' : '') + '"><span>' + esc(a.reason) + ' (' + esc(fmt(a.on_date)) + ')</span><span>' + inr(a.amount) + '</span></div>'; }).join('') +
+          '<div class="ln tot"><span>To pay' + ' · ' + esc(fmt(payDate, true, true)) + '</span><span>' + inr(row.net) + '</span></div>';
+      } else h += '<div class="ln tot"><span>Total paid</span><span>' + inr(row.paidTotal) + '</span></div>';
+      h += '<p class="sub" style="margin-top:14px">EVGO Private Limited · 38-3-11, Indraneela, Punnammathota, MG Road, Vijayawada 520010</p></div>';
       main.innerHTML = h;
       $('sl-p').onchange = function (e) { S.slipPilot = +e.target.value; route_(); };
       $('sl-m').onchange = function (e) { S.slipMode = e.target.value; route_(); };
@@ -613,11 +634,14 @@
       $('sl-next').onclick = function () { if (wk) S.slipWeek = addDays(from, 7); else S.slipMonth = addMonths(from, 1); route_(); };
       $('sl-print').onclick = function () { window.print(); };
       if ($('sl-wa')) {
-        var lines = ['*EVGO pay slip*', p.full_name, period, ''].concat(rateLines(row).map(function (g) { return 'Trips: ' + g.n + ' × ' + inr(g.rate) + ' = ' + inr(g.amt); }));
-        row.adj.forEach(function (a) { lines.push(a.reason + ': ' + inr(a.amount)); });
-        lines.push('*Net payable: ' + inr(row.net) + '*');
-        if (cycleMatch) lines.push('Pay date: ' + fmt(payDate, true, true));
-        lines.push('', 'Trips:'); row.trips.forEach(function (y) { lines.push(fmt(y.t.travel_date, true) + ' ' + tripLabel(y.t)); });
+        var lines = ['*EVGO pay slip*', p.full_name, period, ''];
+        if (row.paid.length) lines.push('Already paid: ' + inr(row.paidTotal));
+        if (row.trips.length || row.adj.length) {
+          lines.push('Trips: ' + row.trips.length + ' × ' + inr(row.rate) + ' = ' + inr(row.amount));
+          row.adj.forEach(function (a) { lines.push(a.reason + ': ' + inr(a.amount)); });
+          lines.push('*To pay: ' + inr(row.net) + '* on ' + fmt(payDate, true, true));
+        }
+        lines.push('', 'Trips:'); row.trips.concat(paidTrips).forEach(function (y) { lines.push(fmt(y.t.travel_date, true) + ' ' + tripLabel(y.t)); });
         $('sl-wa').href = 'https://wa.me/91' + p.phone + '?text=' + encodeURIComponent(lines.join('\n'));
       }
     });
@@ -629,13 +653,13 @@
     var dayOpts = [1, 2, 3, 4, 5, 6, 7].map(function (d) { return '<option value="' + d + '"' + (Number(st.weekly_pay_day) === d ? ' selected' : '') + '>' + DOWL[d % 7] + '</option>'; }).join('');
     var mdOpts = []; for (var d = 1; d <= 28; d++) mdOpts.push('<option value="' + d + '"' + (Number(st.monthly_pay_day) === d ? ' selected' : '') + '>' + d + (d === 1 ? 'st' : d === 2 ? 'nd' : d === 3 ? 'rd' : 'th') + ' of next month</option>');
     var h = '<div class="row"><h2>Settings</h2></div>' + (S.admin ? '' : '<div class="warn" style="margin-bottom:14px">Only an admin can change pay rules and the Command Center Executives list.</div>') +
-      '<div class="grid two"><div class="card"><h3>Pay per trip</h3><p class="sub" style="margin-top:-4px">One trip = one one-way run, for example Guntur → Hyderabad. Same for Pilot 1 and Pilot 2. Cancelled trips are not paid. These are the usual amounts; each pilot can have their own amounts on the Pilots tab.</p>' +
+      '<div class="grid two"><div class="card"><h3>Pay per trip</h3><p class="sub" style="margin-top:-4px">One trip = one one-way run, for example Guntur → Hyderabad. Same for Pilot 1 and Pilot 2. Cancelled trips are not paid. These are the usual amounts for new pilots; each pilot has their own two amounts on the Pilots tab. Weekly or monthly is chosen in Payments.</p>' +
       '<div class="setrow"><label for="s-wr">Usual amount per trip · paid weekly (₹)</label><input id="s-wr" inputmode="decimal" value="' + Number(st.weekly_rate) + '"' + dis + '></div>' +
       '<div class="setrow"><label for="s-mr">Usual amount per trip · paid monthly (₹)</label><input id="s-mr" inputmode="decimal" value="' + Number(st.monthly_rate) + '"' + dis + '></div>' +
       '<h3 style="margin-top:16px">Pay day</h3><div class="setrow"><span>Week runs</span><span>Monday – Sunday</span></div>' +
       '<div class="setrow"><label for="s-wd">Weekly pay day (after the week ends)</label><select id="s-wd"' + dis + '>' + dayOpts + '</select></div>' +
       '<div class="setrow"><label for="s-md">Monthly pay day</label><select id="s-md"' + dis + '>' + mdOpts.join('') + '</select></div>' +
-      (S.admin ? '<button class="btn" id="s-save" style="margin-top:14px">Save pay rules</button><p class="sub">Approved (locked) periods keep the amounts they were approved with.</p>' : '') + '</div>' +
+      (S.admin ? '<button class="btn" id="s-save" style="margin-top:14px">Save pay rules</button><p class="sub">Trips already paid keep the amount they were paid.</p>' : '') + '</div>' +
       '<div class="card"><h3>Command Center Executives who can sign in</h3><div class="scroll"><table><tr><th>Email</th><th>Name</th><th>Role</th><th></th></tr>' +
       S.staff.map(function (s) { return '<tr><td>' + esc(s.email) + '</td><td>' + esc(s.full_name || '') + '</td><td>' + (s.active ? (s.role === 'admin' ? '<span class="tag t-info">Admin</span>' : 'Command Center Executive') : '<span class="tag t-grey">Removed</span>') + '</td><td>' + (S.admin && s.email !== S.email ? '<button class="iconbtn" data-staff="' + esc(s.email) + '" data-on="' + (s.active ? 0 : 1) + '">' + (s.active ? 'Remove' : 'Restore') + '</button>' : '') + '</td></tr>'; }).join('') + '</table></div>' +
       (S.admin ? '<form id="sf" class="form" style="margin-top:12px;grid-template-columns:1fr 1fr" novalidate><div><label for="sf-e">Email</label><input id="sf-e" type="email"></div><div><label for="sf-n">Name</label><input id="sf-n"></div>' +

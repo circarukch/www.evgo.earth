@@ -106,25 +106,35 @@ create table if not exists public.pay_locks (
   total        numeric(12,2),
   snapshot     jsonb,
   locked_by    text default lower(auth.jwt() ->> 'email'),
-  locked_at    timestamptz not null default now(),
-  unique (period_kind, period_start)
+  locked_at    timestamptz not null default now()
 );
+-- A pay run can now be made more than once for the same week/month (e.g. a pilot added later).
+alter table public.pay_locks drop constraint if exists pay_locks_period_kind_period_start_key;
 
--- Trips and adjustments inside an approved period cannot be added, changed or removed.
+-- Exactly which trip seat or bonus/deduction each pay run paid. A trip seat can only ever be paid once.
+create table if not exists public.pay_items (
+  id        bigint generated always as identity primary key,
+  run_id    bigint not null references public.pay_locks (id) on delete cascade,
+  pilot_id  bigint not null references public.pilots (id),
+  trip_id   bigint references public.trips (id),
+  seat      int check (seat in (1, 2)),
+  adj_id    bigint references public.pilot_adjustments (id),
+  on_date   date not null,
+  rate      numeric(10,2),
+  amount    numeric(10,2) not null,
+  check ((trip_id is not null and seat is not null and adj_id is null) or (trip_id is null and adj_id is not null))
+);
+create unique index if not exists pay_items_trip_seat_uq on public.pay_items (trip_id, seat) where trip_id is not null;
+create unique index if not exists pay_items_adj_uq on public.pay_items (adj_id) where adj_id is not null;
+create index if not exists pay_items_date_idx on public.pay_items (on_date);
+
+-- A trip or bonus/deduction that has been paid cannot be changed or removed.
 create or replace function public.pilot_guard_locked() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare d1 date; d2 date;
 begin
-  if tg_table_name = 'trips' then
-    d1 := case when tg_op = 'INSERT' then null else old.travel_date end;
-    d2 := case when tg_op = 'DELETE' then null else new.travel_date end;
-  else
-    d1 := case when tg_op = 'INSERT' then null else old.on_date end;
-    d2 := case when tg_op = 'DELETE' then null else new.on_date end;
-  end if;
-  if exists (select 1 from pay_locks l
-             where (d1 between l.period_start and l.period_end) or (d2 between l.period_start and l.period_end)) then
-    raise exception 'This pay period is approved and locked. Ask an admin to unlock it first.';
+  if tg_op <> 'INSERT' and exists (select 1 from pay_items i
+       where (tg_table_name = 'trips' and i.trip_id = old.id) or (tg_table_name = 'pilot_adjustments' and i.adj_id = old.id)) then
+    raise exception 'This has already been paid (approved and locked). Ask an admin to unlock that payment first.';
   end if;
   if tg_op = 'UPDATE' and tg_table_name = 'trips' then
     new.updated_by := lower(auth.jwt() ->> 'email');
@@ -248,32 +258,45 @@ do $$ begin
   end if;
 end $$;
 
-create or replace function public.pilot_rate_of(pid bigint) returns numeric
-language sql stable security definer set search_path = public as $$
-  select case when p.pay_cycle = 'monthly' then coalesce(p.monthly_rate, s.monthly_rate) else coalesce(p.weekly_rate, s.weekly_rate) end
-  from pilots p cross join pay_settings s where p.id = pid and s.id = 1;
-$$;
-
-create or replace function public.pilot_trip_rates() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  if tg_op = 'INSERT' or new.pilot1_id is distinct from old.pilot1_id or new.pilot1_rate is null then
-    new.pilot1_rate := pilot_rate_of(new.pilot1_id);
-  end if;
-  if new.pilot2_id is null then new.pilot2_rate := null;
-  elsif tg_op = 'INSERT' or new.pilot2_id is distinct from old.pilot2_id or new.pilot2_rate is null then
-    new.pilot2_rate := pilot_rate_of(new.pilot2_id);
-  end if;
-  return new;
-end $$;
+-- (Per-trip rate snapshots are no longer used: the amount is fixed when a pay run is approved.)
 drop trigger if exists a1_trips_rates on public.trips;
-create trigger a1_trips_rates before insert or update on public.trips for each row execute function public.pilot_trip_rates();
+drop function if exists public.pilot_trip_rates();
+drop function if exists public.pilot_rate_of(bigint);
+alter table public.pilots alter column pay_cycle drop not null;
 
--- Existing trips without a stored rate get today's rate (only runs once).
-alter table public.trips disable trigger user;
-update public.trips set pilot1_rate = public.pilot_rate_of(pilot1_id) where pilot1_rate is null;
-update public.trips set pilot2_rate = public.pilot_rate_of(pilot2_id) where pilot2_rate is null and pilot2_id is not null;
-alter table public.trips enable trigger user;
+-- 5e. Approve a pay run --------------------------------------------------------
+-- Pays the chosen pilots for every completed, not-yet-paid trip in the period, at their
+-- weekly or monthly per-trip amount, plus their not-yet-paid bonuses/deductions.
+create or replace function public.pilot_approve_pay(p_kind text, p_start date, p_end date, p_pilots bigint[])
+returns bigint language plpgsql security definer set search_path = public as $$
+declare rid bigint; tot numeric; st pay_settings;
+begin
+  if not pilot_is_admin() then raise exception 'Only an admin can approve pay.'; end if;
+  if p_kind not in ('week', 'month') then raise exception 'Unknown pay run type.'; end if;
+  select * into st from pay_settings where id = 1;
+  insert into pay_locks (period_kind, period_start, period_end, locked_by)
+    values (p_kind, p_start, p_end, lower(auth.jwt() ->> 'email')) returning id into rid;
+  insert into pay_items (run_id, pilot_id, trip_id, seat, on_date, rate, amount)
+  select rid, x.pid, x.tid, x.seat, x.d, r.rate, r.rate
+  from (
+    select t.id tid, t.travel_date d, 1 seat, t.pilot1_id pid from trips t where t.status = 'completed' and t.travel_date between p_start and p_end and t.pilot1_id = any (p_pilots)
+    union all
+    select t.id, t.travel_date, 2, t.pilot2_id from trips t where t.status = 'completed' and t.travel_date between p_start and p_end and t.pilot2_id = any (p_pilots)
+  ) x
+  join pilots p on p.id = x.pid
+  cross join lateral (select case when p_kind = 'month' then coalesce(p.monthly_rate, st.monthly_rate) else coalesce(p.weekly_rate, st.weekly_rate) end as rate) r
+  where not exists (select 1 from pay_items i where i.trip_id = x.tid and i.seat = x.seat);
+  insert into pay_items (run_id, pilot_id, adj_id, on_date, amount)
+  select rid, a.pilot_id, a.id, a.on_date, a.amount from pilot_adjustments a
+  where a.on_date between p_start and p_end and a.pilot_id = any (p_pilots)
+    and not exists (select 1 from pay_items i where i.adj_id = a.id);
+  select sum(amount) into tot from pay_items where run_id = rid;
+  if tot is null then raise exception 'Nothing left to pay for the chosen pilots in this period.'; end if;
+  update pay_locks set total = tot where id = rid;
+  return rid;
+end $$;
+revoke execute on function public.pilot_approve_pay(text, date, date, bigint[]) from public, anon;
+grant execute on function public.pilot_approve_pay(text, date, date, bigint[]) to authenticated;
 
 -- 6. Security rules ----------------------------------------------------------
 alter table public.pilot_staff       enable row level security;
@@ -285,6 +308,7 @@ alter table public.pilot_adjustments enable row level security;
 alter table public.pay_settings      enable row level security;
 alter table public.pay_locks         enable row level security;
 alter table public.pilot_change_log  enable row level security;
+alter table public.pay_items         enable row level security;
 
 do $$
 declare t text;
@@ -299,7 +323,7 @@ begin
     execute format('create policy "staff update" on public.%I for update to authenticated using (public.pilot_is_staff()) with check (public.pilot_is_staff())', t);
   end loop;
   -- staff may read these; only admins change them
-  foreach t in array array['pilot_staff','pay_settings','pay_locks','pilot_change_log'] loop
+  foreach t in array array['pilot_staff','pay_settings','pay_locks','pilot_change_log','pay_items'] loop
     execute format('drop policy if exists "staff read" on public.%I', t);
     execute format('create policy "staff read" on public.%I for select to authenticated using (public.pilot_is_staff())', t);
   end loop;
@@ -326,13 +350,12 @@ grant delete on public.trips, public.pilot_adjustments to authenticated;
 grant select, insert, update, delete on public.pilot_staff to authenticated;
 grant select, update on public.pay_settings to authenticated;
 grant select, insert, delete on public.pay_locks to authenticated;
-grant select on public.pilot_change_log to authenticated;
+grant select on public.pilot_change_log, public.pay_items to authenticated;
 grant execute on function public.pilot_is_staff(), public.pilot_is_admin() to authenticated;
-revoke execute on function public.pilot_rate_of(bigint) from public, anon;
 grant all on public.pilot_staff, public.pilots, public.coaches, public.services, public.trips,
-             public.pilot_adjustments, public.pay_settings, public.pay_locks, public.pilot_change_log to service_role;
+             public.pilot_adjustments, public.pay_settings, public.pay_locks, public.pilot_change_log, public.pay_items to service_role;
 revoke all on public.pilot_staff, public.pilots, public.coaches, public.services, public.trips,
-              public.pilot_adjustments, public.pay_settings, public.pay_locks, public.pilot_change_log from anon;
+              public.pilot_adjustments, public.pay_settings, public.pay_locks, public.pilot_change_log, public.pay_items from anon;
 
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
