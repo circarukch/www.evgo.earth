@@ -165,9 +165,9 @@
   // ---------- routing ----------
   var views = { trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vSlip, settings: vSettings };
   function route_() {
-    var h = (location.hash || '#trips').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
-    var v = views[m[1]] ? m[1] : 'trips';
-    document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === (v === 'add' && m[2] ? 'trips' : v)); });
+    var h = (location.hash || '#lists').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
+    var v = views[m[1]] ? m[1] : 'lists';
+    document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
     main.innerHTML = '<p class="empty">Loading…</p>';
     Promise.resolve(views[v](m[2])).catch(function (e) { main.innerHTML = '<div class="card"><p class="err">' + esc(friendly(e)) + '</p></div>'; });
     window.scrollTo(0, 0);
@@ -255,7 +255,7 @@
         '<button class="btn g" id="dl">Download Excel</button><a class="btn" href="#add">+ Add trip</a></div>' +
         (lk ? '<div class="lock">✓ Pay for part of this week is approved and locked, so those trips can\'t be changed.</div>' : '') +
         '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + kpi(list.length - done.length, 'Cancelled') + '</div>';
-      if (!list.length) h += '<div class="card"><p class="empty">No trips in this week yet. Use <a href="#add">Add trip</a>.</p></div>';
+      if (!list.length) h += '<div class="card"><p class="empty">No trips in this week yet. Use <a href="#add">Trips</a> to add one.</p></div>';
       else {
         h += '<div class="card scroll"><table><tr><th>Dep</th><th>Route</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th>Status</th><th></th></tr>';
         var last = '';
@@ -297,7 +297,7 @@
       if (id && !t) { main.innerHTML = '<div class="card"><p>Trip not found.</p></div>'; return; }
       t = t || { travel_date: S.lastDate || today(), status: 'completed' };
       var act = function (l) { return l.filter(function (x) { return x.active || (t && (x.id === t.pilot1_id || x.id === t.pilot2_id || x.id === t.coach_id || x.id === t.service_id)); }); };
-      main.innerHTML = '<div class="row"><h2>' + (id ? 'Edit trip' : 'Add trip') + '</h2></div><div class="card"><form id="tf" class="form" novalidate>' +
+      main.innerHTML = '<div class="row"><h2>' + (id ? 'Edit trip' : 'Trips: add a trip') + '</h2><span class="sp"></span><a class="btn g" href="#trips">See trip register</a></div><div class="card"><form id="tf" class="form" novalidate>' +
         '<div><label for="t-date">Travel date</label><input id="t-date" type="date" value="' + t.travel_date + '" required></div>' +
         '<div><label for="t-svc">Service (route)</label><select id="t-svc" required></select><div class="hint" id="t-code"></div></div>' +
         '<div><label for="t-dt">Departure time</label><input id="t-dt" type="time" value="' + hhmm(t.dep_time) + '" required><div class="hint">Filled from the service. Change it if today\'s timing is different.</div></div>' +
@@ -426,7 +426,7 @@
   function vLists(edit) {
     var ek = edit ? edit.split('-') : [];
     var h = '<div class="row"><h2>Coaches &amp; routes</h2></div><p class="muted small" style="margin-top:-6px">Anyone in the Command Center can add or change these. Every change is counted and kept in the history.</p>' +
-      '<div class="grid two"><div class="card"><h3>Coaches</h3><div class="scroll"><table><tr><th>Coach number</th><th>Status</th><th></th></tr>' +
+      '<div class="grid lists"><div class="card"><h3>Coaches</h3><div class="scroll"><table><tr><th>Coach number</th><th>Status</th><th></th></tr>' +
       S.coaches.map(function (c) {
         if (ek[0] === 'c' && +ek[1] === c.id) return '<tr><td colspan="3"><form id="ce" class="row" style="margin:0" novalidate><input id="ce-r" value="' + esc(c.reg_no) + '" aria-label="Coach number"><button class="btn sm">Save</button><a class="linkbtn" href="#lists">Cancel</a></form><p class="err" id="ce-err"></p><div id="ce-hist"></div></td></tr>';
         return '<tr><td>' + esc(c.reg_no) + edited(c.edit_count, '#lists/c-' + c.id) + '</td><td>' + (c.active ? '<span class="tag t-ok">In use</span>' : '<span class="tag t-grey">Retired</span>') +
