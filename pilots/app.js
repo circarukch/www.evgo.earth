@@ -411,9 +411,19 @@
   }
 
   // ---------- Pilots ----------
+  // Every completed trip, all time (read in pages of 1000, the most the database returns at once).
+  function loadAllPilotSeats() {
+    var out = [];
+    function page(i) {
+      return q(sb.from('trips').select('pilot1_id,pilot2_id,status').eq('status', 'completed').order('id').range(i, i + 999)).then(function (r) {
+        out = out.concat(r); return r.length === 1000 ? page(i + 1000) : out;
+      });
+    }
+    return page(0);
+  }
   function vPilots(editId) {
     var ws = weekStart(today());
-    return Promise.all([loadTrips(ws, addDays(ws, 6)), loadDocs()]).then(function (rr) {
+    return Promise.all([loadAllPilotSeats(), loadDocs()]).then(function (rr) {
       var tr = rr[0], D = rr[1], count = {}; tr.forEach(function (t) { if (t.status !== 'completed') return; [t.pilot1_id, t.pilot2_id].forEach(function (id) { if (id) count[id] = (count[id] || 0) + 1; }); });
       var ed = editId === 'new' ? { active: true } : (editId ? P(+editId) : null);
       var h = '<div class="row"><h2>Pilots</h2><span class="sp"></span><input id="pl-q" placeholder="Search name or phone" aria-label="Search pilots"><a class="btn" href="#pilots/new">+ Add pilot</a></div>';
@@ -429,7 +439,7 @@
           '<div class="full"><button class="btn">Save pilot</button> <a class="btn g" href="#pilots">Cancel</a><p class="err" id="p-err"></p></div></form></div>' +
           '<div class="card" id="p-docs">' + (ed.id ? '' : '<h3>Documents</h3><p class="sub">Save the pilot first, then add the photo, driving licence, Aadhaar card and other documents here.</p>') + '</div><div id="p-hist"></div>';
       }
-      h += '<div class="card scroll"><table id="pl-t"><tr><th>Pilot</th><th>Mobile</th><th class="r">Per trip · weekly</th><th class="r">Per trip · monthly</th><th class="r">Trips this week</th>' + (D ? '<th>Documents</th>' : '') + '<th>Status</th><th></th></tr>' +
+      h += '<div class="card scroll"><table id="pl-t"><tr><th>Pilot</th><th>Mobile</th><th class="r">Per trip · weekly</th><th class="r">Per trip · monthly</th><th class="r" title="All trips done, as Pilot 1 or Pilot 2">Total trips</th>' + (D ? '<th>Documents</th>' : '') + '<th>Status</th><th></th></tr>' +
         S.pilots.map(function (p) {
           return '<tr data-s="' + esc((p.full_name + ' ' + (p.phone || '')).toLowerCase()) + '"><td>' + esc(p.full_name) + '</td><td>' + (p.phone ? '<a href="tel:+91' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '<span class="tag t-warn">Add mobile</span>') +
             '</td><td class="r">' + inr(rateFor(p, 'weekly')) + '</td><td class="r">' + inr(rateFor(p, 'monthly')) + '</td><td class="r">' + (count[p.id] || 0) + '</td>' + (D ? '<td>' + docSummary(D, p.id) + '</td>' : '') +
