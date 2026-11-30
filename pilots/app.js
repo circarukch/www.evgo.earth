@@ -202,7 +202,7 @@
       if (!r.length) { el.innerHTML = ''; return; }
       el.innerHTML = '<div class="card"><h3>Change history (' + r.length + ' edit' + (r.length > 1 ? 's' : '') + ')</h3><div class="scroll"><table><tr><th>When</th><th>By</th><th>What changed</th></tr>' + r.map(function (h) {
         var d = new Date(h.changed_at), when = d.getDate() + ' ' + MON[d.getMonth()] + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
-        var what = Object.keys(h.new_values || {}).filter(function (k) { return FIELD[k]; }).map(function (k) { return '<b>' + esc(FIELD[k]) + '</b>: ' + esc(fval(k, (h.old_values || {})[k])) + ' → ' + esc(fval(k, h.new_values[k])); }).join('<br>');
+        var what = Object.keys(h.new_values || {}).filter(function (k) { return FIELD[k] && !(table === 'trips' && (k === 'origin' || k === 'destination') && (h.old_values || {})[k] == null); }).map(function (k) { return '<b>' + esc(FIELD[k]) + '</b>: ' + esc(fval(k, (h.old_values || {})[k])) + ' → ' + esc(fval(k, h.new_values[k])); }).join('<br>');
         return '<tr><td>' + esc(when) + '</td><td>' + esc(h.changed_by) + '</td><td style="white-space:normal">' + (what || '—') + '</td></tr>';
       }).join('') + '</table></div></div>';
     }).catch(function () { el.innerHTML = ''; });
