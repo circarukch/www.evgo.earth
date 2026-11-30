@@ -294,24 +294,51 @@
         '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + kpi(done.reduce(function (n, t) { return n + (t.pilot2_id ? 2 : 1); }, 0), 'Pilot trips (paid per trip)') + '</div>';
       if (!list.length) h += '<div class="card"><p class="empty">No trips in these dates yet. Use <a href="#add">Trips</a> to add one.</p></div>';
       else {
-        h += '<div class="card scroll"><table><tr><th>Dep</th><th>Route</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th></th><th></th></tr>';
+        var A = S.admin, del = A ? list.filter(function (t) { return !paid[t.id]; }) : [];
+        if (A) h += '<div class="row bulk"><label class="chk"><input type="checkbox" id="tr-all"' + (del.length ? '' : ' disabled') + '> Tick all ' + del.length + ' unpaid trip' + (del.length === 1 ? '' : 's') + ' shown</label><span class="sp"></span><span class="sub">Admins only · paid trips can\'t be deleted</span>' +
+          '<button class="btn red sm" id="tr-del" disabled>Delete ticked trips</button></div>';
+        h += '<div class="card scroll"><table><tr>' + (A ? '<th></th>' : '') + '<th>Dep</th><th>Route</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th></th><th></th></tr>';
         var last = '';
         list.forEach(function (t) {
           if (t.travel_date !== last) {
             last = t.travel_date;
             var n = list.filter(function (x) { return x.travel_date === last; }).length;
-            h += '<tr class="day"><td colspan="8">' + esc(fmt(last, true, true)) + ' · ' + n + ' trip' + (n > 1 ? 's' : '') + '</td></tr>';
+            h += '<tr class="day"><td colspan="' + (A ? 9 : 8) + '">' + esc(fmt(last, true, true)) + ' · ' + n + ' trip' + (n > 1 ? 's' : '') + '</td></tr>';
           }
           var v = V(t.service_id) || {}, c = C(t.coach_id) || {};
-          h += '<tr class="' + (t.status === 'cancelled' ? 'cancel' : '') + '"><td class="svc">' + hhmm(depOf(t)) + '</td><td>' + esc(tripRoute(t)) + (t.remarks ? '<div class="sub">' + esc(t.remarks) + '</div>' : '') + '</td><td class="sub">' + esc(tripCode(t)) + '</td><td>' + esc(c.reg_no) +
+          h += '<tr class="' + (t.status === 'cancelled' ? 'cancel' : '') + '">' + (A ? '<td class="c">' + (paid[t.id] ? '' : '<input type="checkbox" class="tr-pick" data-id="' + t.id + '" aria-label="Tick this trip">') + '</td>' : '') + '<td class="svc">' + hhmm(depOf(t)) + '</td><td>' + esc(tripRoute(t)) + (t.remarks ? '<div class="sub">' + esc(t.remarks) + '</div>' : '') + '</td><td class="sub">' + esc(tripCode(t)) + '</td><td>' + esc(c.reg_no) +
             '</td><td><span class="seat s1">1</span>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? '<span class="seat s2">2</span>' + esc(pname(t.pilot2_id)) : '<span class="sub">—</span>') +
             '</td><td>' + (t.status === 'cancelled' ? '<span class="tag t-bad">Cancelled</span>' : '') + edited(t.edit_count, '#add/' + t.id) +
-            '</td><td>' + (paid[t.id] ? '<span class="tag t-ok">Paid</span>' : '<a class="iconbtn" href="#add/' + t.id + '">Edit</a>') + '</td></tr>';
+            '</td><td>' + (paid[t.id] ? '<span class="tag t-ok">Paid</span>' : '<a class="iconbtn" href="#add/' + t.id + '">Edit</a>' + (A ? ' <button class="iconbtn del" data-deltrip="' + t.id + '">Delete</button>' : '')) + '</td></tr>';
         });
         h += '</table></div>';
       }
       main.innerHTML = h;
       bindRange('rg', function (f, t) { S.reg = { from: f, to: t }; });
+      if ($('tr-del')) {
+        // Delete one, several or all ticked trips; always asks to confirm first. Paid trips are never offered.
+        var picks = function () { return Array.prototype.map.call(main.querySelectorAll('.tr-pick:checked'), function (c) { return +c.dataset.id; }); };
+        var bar = function () { var n = picks().length, b = $('tr-del'); b.disabled = !n; b.dataset.sure = ''; b.classList.remove('sure'); b.textContent = n ? 'Delete ' + n + ' ticked trip' + (n > 1 ? 's' : '') : 'Delete ticked trips'; $('tr-all').checked = n && n === main.querySelectorAll('.tr-pick').length; };
+        main.querySelectorAll('.tr-pick').forEach(function (c) { c.onchange = bar; });
+        $('tr-all').onchange = function (e) { main.querySelectorAll('.tr-pick').forEach(function (c) { c.checked = e.target.checked; }); bar(); };
+        var doDel = function (ids, b) {
+          b.disabled = true;
+          q(sb.from('trips').delete().in('id', ids).select()).then(function (r) {
+            if (!r || !r.length) throw new Error('permission denied');
+            toast(r.length + ' trip' + (r.length > 1 ? 's' : '') + ' deleted'); route_();
+          }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
+        };
+        $('tr-del').onclick = function () {
+          var ids = picks(), b = $('tr-del'); if (!ids.length) return;
+          if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.classList.add('sure'); b.textContent = 'Sure? Tap again to delete ' + ids.length + ' trip' + (ids.length > 1 ? 's' : ''); return; }
+          doDel(ids, b);
+        };
+        main.querySelectorAll('[data-deltrip]').forEach(function (b) { b.onclick = function () {
+          if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.classList.add('sure'); b.textContent = 'Sure? Tap again';
+            setTimeout(function () { if (b.isConnected && b.dataset.sure === '1') { b.dataset.sure = ''; b.classList.remove('sure'); b.textContent = 'Delete'; } }, 5000); return; }
+          doDel([+b.dataset.deltrip], b);
+        }; });
+      }
       ['coach', 'svc', 'pilot'].forEach(function (k) { $('fl-' + k).onchange = function (e) { S.filt[k] = e.target.value; route_(); }; });
       $('dl').onclick = function () {
         var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'Remarks', 'Edits']];
