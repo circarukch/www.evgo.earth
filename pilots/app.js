@@ -67,7 +67,8 @@
   function pname(id) { var p = P(id); return p ? p.full_name : '—'; }
   function route(v) { return v ? v.origin + ' → ' + v.destination : '—'; }
   function defRate(cycle) { return Number(cycle === 'monthly' ? S.settings.monthly_rate : S.settings.weekly_rate); }
-  function rate(p) { return p.trip_rate != null ? Number(p.trip_rate) : defRate(p.pay_cycle); }
+  function rateFor(p, cycle) { var v = cycle === 'monthly' ? p.monthly_rate : p.weekly_rate; return v != null && v !== '' ? Number(v) : defRate(cycle); }
+  function rate(p) { return rateFor(p, p.pay_cycle); }
   // Each trip stores the rate each pilot had when the trip was entered, so a rate change only affects new trips.
   function seatRate(t, seat, p) { var v = t['pilot' + seat + '_rate']; return v != null ? Number(v) : rate(p); }
   function rateText(x) { var rs = {}; x.trips.forEach(function (y) { rs[y.rate] = 1; }); var k = Object.keys(rs).map(Number).sort(function (a, b) { return a - b; }); return k.length > 1 ? k.map(inr).join(' / ') : inr(k.length ? k[0] : x.rate); }
@@ -404,8 +405,10 @@
         h += '<div class="card"><h3>' + (ed.id ? 'Edit ' + esc(ed.full_name) : 'Add pilot') + '</h3><form id="pf" class="form" novalidate>' +
           '<div><label for="p-name">Full name</label><input id="p-name" value="' + esc(ed.full_name || '') + '" required></div>' +
           '<div><label for="p-phone">Mobile</label><input id="p-phone" inputmode="tel" value="' + esc(ed.phone || '') + '" placeholder="10-digit mobile"></div>' +
-          '<div><label for="p-cycle">Paid</label><select id="p-cycle"><option value="weekly"' + (ed.pay_cycle === 'weekly' ? ' selected' : '') + '>Weekly · ' + inr(S.settings.weekly_rate) + ' per trip</option><option value="monthly"' + (ed.pay_cycle === 'monthly' ? ' selected' : '') + '>Monthly · ' + inr(S.settings.monthly_rate) + ' per trip</option></select></div>' +
-          '<div><label for="p-rate">Amount per trip (₹)</label><input id="p-rate" inputmode="decimal" value="' + rate(ed) + '"><div class="hint">Usual: ' + inr(S.settings.weekly_rate) + ' weekly, ' + inr(S.settings.monthly_rate) + ' monthly. A change applies to trips added from now on.</div></div>' +
+          '<div><label for="p-cycle">Paid</label><select id="p-cycle"><option value="weekly"' + (ed.pay_cycle !== 'monthly' ? ' selected' : '') + '>Weekly</option><option value="monthly"' + (ed.pay_cycle === 'monthly' ? ' selected' : '') + '>Monthly</option></select></div>' +
+          '<div><label for="p-wr">Per trip amount · paid weekly (₹)</label><input id="p-wr" inputmode="decimal" value="' + rateFor(ed, 'weekly') + '"></div>' +
+          '<div><label for="p-mr">Per trip amount · paid monthly (₹)</label><input id="p-mr" inputmode="decimal" value="' + rateFor(ed, 'monthly') + '"></div>' +
+          '<div class="full hint" style="margin-top:-6px">"Paid" decides which amount is used. A change applies to trips added from now on; trips already entered keep their amount.</div>' +
           '<div><label for="p-active">Status</label><select id="p-active"><option value="1"' + (ed.active ? ' selected' : '') + '>Active</option><option value="0"' + (!ed.active ? ' selected' : '') + '>Left / inactive</option></select></div>' +
           '<div class="full"><label for="p-notes">Notes (licence no., bank details reference, etc.)</label><input id="p-notes" value="' + esc(ed.notes || '') + '"></div>' +
           '<div class="full"><button class="btn">Save pilot</button> <a class="btn g" href="#pilots">Cancel</a><p class="err" id="p-err"></p></div></form></div><div id="p-hist"></div>';
@@ -421,14 +424,13 @@
       if (ed) {
         $('p-name').focus();
         if (ed.id) history('pilots', ed.id, $('p-hist'));
-        $('p-cycle').onchange = function () { var o = this.value === 'monthly' ? 'weekly' : 'monthly'; if (Number($('p-rate').value) === defRate(o)) $('p-rate').value = defRate(this.value); };
         $('pf').addEventListener('submit', function (e) {
           e.preventDefault();
           var row = { full_name: $('p-name').value.trim().replace(/\s+/g, ' '), phone: $('p-phone').value.replace(/\D/g, '').replace(/^(91)(\d{10})$/, '$2') || null,
             pay_cycle: $('p-cycle').value, active: $('p-active').value === '1', notes: $('p-notes').value.trim() || null };
-          var rt = Number(String($('p-rate').value).replace(/[₹,\s]/g, ''));
-          if (!(rt > 0)) { $('p-err').textContent = 'Enter the amount per trip.'; return; }
-          row.trip_rate = rt === defRate(row.pay_cycle) ? null : rt;
+          var num = function (id) { return Number(String($(id).value).replace(/[₹,\s]/g, '')); };
+          row.weekly_rate = num('p-wr'); row.monthly_rate = num('p-mr');
+          if (!(row.weekly_rate > 0) || !(row.monthly_rate > 0)) { $('p-err').textContent = 'Enter both per trip amounts.'; return; }
           if (row.full_name.length < 2) { $('p-err').textContent = 'Please enter the full name.'; return; }
           var op = ed.id ? sb.from('pilots').update(row).eq('id', ed.id).select() : sb.from('pilots').insert(row).select();
           q(op).then(function () { return loadRef(); }).then(function () { toast('Pilot saved'); location.hash = '#pilots'; })
@@ -627,9 +629,9 @@
     var dayOpts = [1, 2, 3, 4, 5, 6, 7].map(function (d) { return '<option value="' + d + '"' + (Number(st.weekly_pay_day) === d ? ' selected' : '') + '>' + DOWL[d % 7] + '</option>'; }).join('');
     var mdOpts = []; for (var d = 1; d <= 28; d++) mdOpts.push('<option value="' + d + '"' + (Number(st.monthly_pay_day) === d ? ' selected' : '') + '>' + d + (d === 1 ? 'st' : d === 2 ? 'nd' : d === 3 ? 'rd' : 'th') + ' of next month</option>');
     var h = '<div class="row"><h2>Settings</h2></div>' + (S.admin ? '' : '<div class="warn" style="margin-bottom:14px">Only an admin can change pay rules and the Command Center Executives list.</div>') +
-      '<div class="grid two"><div class="card"><h3>Pay per trip</h3><p class="sub" style="margin-top:-4px">One trip = one one-way run, for example Guntur → Hyderabad. Same rate for Pilot 1 and Pilot 2. Cancelled trips are not paid.</p>' +
-      '<div class="setrow"><label for="s-wr">Pilots paid weekly (₹ per trip)</label><input id="s-wr" inputmode="decimal" value="' + Number(st.weekly_rate) + '"' + dis + '></div>' +
-      '<div class="setrow"><label for="s-mr">Pilots paid monthly (₹ per trip)</label><input id="s-mr" inputmode="decimal" value="' + Number(st.monthly_rate) + '"' + dis + '></div>' +
+      '<div class="grid two"><div class="card"><h3>Pay per trip</h3><p class="sub" style="margin-top:-4px">One trip = one one-way run, for example Guntur → Hyderabad. Same for Pilot 1 and Pilot 2. Cancelled trips are not paid. These are the usual amounts; each pilot can have their own amounts on the Pilots tab.</p>' +
+      '<div class="setrow"><label for="s-wr">Usual amount per trip · paid weekly (₹)</label><input id="s-wr" inputmode="decimal" value="' + Number(st.weekly_rate) + '"' + dis + '></div>' +
+      '<div class="setrow"><label for="s-mr">Usual amount per trip · paid monthly (₹)</label><input id="s-mr" inputmode="decimal" value="' + Number(st.monthly_rate) + '"' + dis + '></div>' +
       '<h3 style="margin-top:16px">Pay day</h3><div class="setrow"><span>Week runs</span><span>Monday – Sunday</span></div>' +
       '<div class="setrow"><label for="s-wd">Weekly pay day (after the week ends)</label><select id="s-wd"' + dis + '>' + dayOpts + '</select></div>' +
       '<div class="setrow"><label for="s-md">Monthly pay day</label><select id="s-md"' + dis + '>' + mdOpts.join('') + '</select></div>' +

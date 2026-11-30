@@ -231,15 +231,26 @@ where s.id = t.service_id and t.service_code is null;
 alter table public.trips enable trigger user;
 
 -- 5d. Amount per trip for each pilot ------------------------------------------
--- pilots.trip_rate: empty = the usual rate for weekly/monthly (Settings). Each trip
--- stores the rate of each pilot at the time it was entered, so changes only affect new trips.
-alter table public.pilots add column if not exists trip_rate numeric(10,2) check (trip_rate is null or trip_rate > 0);
+-- Each pilot has two amounts: per trip when paid weekly, and per trip when paid monthly.
+-- Empty = the usual amount in Settings. "Paid" (weekly/monthly) picks which one applies.
+-- Each trip stores the amount of each pilot at the time it was entered, so changes only affect new trips.
+alter table public.pilots add column if not exists weekly_rate numeric(10,2) check (weekly_rate is null or weekly_rate > 0);
+alter table public.pilots add column if not exists monthly_rate numeric(10,2) check (monthly_rate is null or monthly_rate > 0);
 alter table public.trips  add column if not exists pilot1_rate numeric(10,2);
 alter table public.trips  add column if not exists pilot2_rate numeric(10,2);
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'pilots' and column_name = 'trip_rate') then
+    alter table public.pilots disable trigger user;
+    update public.pilots set weekly_rate = coalesce(weekly_rate, trip_rate) where trip_rate is not null and pay_cycle = 'weekly';
+    update public.pilots set monthly_rate = coalesce(monthly_rate, trip_rate) where trip_rate is not null and pay_cycle = 'monthly';
+    alter table public.pilots enable trigger user;
+    alter table public.pilots drop column trip_rate;
+  end if;
+end $$;
 
 create or replace function public.pilot_rate_of(pid bigint) returns numeric
 language sql stable security definer set search_path = public as $$
-  select coalesce(p.trip_rate, case when p.pay_cycle = 'monthly' then s.monthly_rate else s.weekly_rate end)
+  select case when p.pay_cycle = 'monthly' then coalesce(p.monthly_rate, s.monthly_rate) else coalesce(p.weekly_rate, s.weekly_rate) end
   from pilots p cross join pay_settings s where p.id = pid and s.id = 1;
 $$;
 
