@@ -230,6 +230,40 @@ from public.services s
 where s.id = t.service_id and t.service_code is null;
 alter table public.trips enable trigger user;
 
+-- 5d. Amount per trip for each pilot ------------------------------------------
+-- pilots.trip_rate: empty = the usual rate for weekly/monthly (Settings). Each trip
+-- stores the rate of each pilot at the time it was entered, so changes only affect new trips.
+alter table public.pilots add column if not exists trip_rate numeric(10,2) check (trip_rate is null or trip_rate > 0);
+alter table public.trips  add column if not exists pilot1_rate numeric(10,2);
+alter table public.trips  add column if not exists pilot2_rate numeric(10,2);
+
+create or replace function public.pilot_rate_of(pid bigint) returns numeric
+language sql stable security definer set search_path = public as $$
+  select coalesce(p.trip_rate, case when p.pay_cycle = 'monthly' then s.monthly_rate else s.weekly_rate end)
+  from pilots p cross join pay_settings s where p.id = pid and s.id = 1;
+$$;
+
+create or replace function public.pilot_trip_rates() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' or new.pilot1_id is distinct from old.pilot1_id or new.pilot1_rate is null then
+    new.pilot1_rate := pilot_rate_of(new.pilot1_id);
+  end if;
+  if new.pilot2_id is null then new.pilot2_rate := null;
+  elsif tg_op = 'INSERT' or new.pilot2_id is distinct from old.pilot2_id or new.pilot2_rate is null then
+    new.pilot2_rate := pilot_rate_of(new.pilot2_id);
+  end if;
+  return new;
+end $$;
+drop trigger if exists a1_trips_rates on public.trips;
+create trigger a1_trips_rates before insert or update on public.trips for each row execute function public.pilot_trip_rates();
+
+-- Existing trips without a stored rate get today's rate (only runs once).
+alter table public.trips disable trigger user;
+update public.trips set pilot1_rate = public.pilot_rate_of(pilot1_id) where pilot1_rate is null;
+update public.trips set pilot2_rate = public.pilot_rate_of(pilot2_id) where pilot2_rate is null and pilot2_id is not null;
+alter table public.trips enable trigger user;
+
 -- 6. Security rules ----------------------------------------------------------
 alter table public.pilot_staff       enable row level security;
 alter table public.pilots            enable row level security;
@@ -283,6 +317,7 @@ grant select, update on public.pay_settings to authenticated;
 grant select, insert, delete on public.pay_locks to authenticated;
 grant select on public.pilot_change_log to authenticated;
 grant execute on function public.pilot_is_staff(), public.pilot_is_admin() to authenticated;
+revoke execute on function public.pilot_rate_of(bigint) from public, anon;
 grant all on public.pilot_staff, public.pilots, public.coaches, public.services, public.trips,
              public.pilot_adjustments, public.pay_settings, public.pay_locks, public.pilot_change_log to service_role;
 revoke all on public.pilot_staff, public.pilots, public.coaches, public.services, public.trips,

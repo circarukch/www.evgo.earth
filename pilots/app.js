@@ -66,7 +66,12 @@
   function V(id) { for (var i = 0; i < S.services.length; i++) if (S.services[i].id === id) return S.services[i]; return null; }
   function pname(id) { var p = P(id); return p ? p.full_name : '—'; }
   function route(v) { return v ? v.origin + ' → ' + v.destination : '—'; }
-  function rate(p) { return Number(p.pay_cycle === 'monthly' ? S.settings.monthly_rate : S.settings.weekly_rate); }
+  function defRate(cycle) { return Number(cycle === 'monthly' ? S.settings.monthly_rate : S.settings.weekly_rate); }
+  function rate(p) { return p.trip_rate != null ? Number(p.trip_rate) : defRate(p.pay_cycle); }
+  // Each trip stores the rate each pilot had when the trip was entered, so a rate change only affects new trips.
+  function seatRate(t, seat, p) { var v = t['pilot' + seat + '_rate']; return v != null ? Number(v) : rate(p); }
+  function rateText(x) { var rs = {}; x.trips.forEach(function (y) { rs[y.rate] = 1; }); var k = Object.keys(rs).map(Number).sort(function (a, b) { return a - b; }); return k.length > 1 ? k.map(inr).join(' / ') : inr(k.length ? k[0] : x.rate); }
+  function rateLines(x) { var g = {}; x.trips.forEach(function (y) { g[y.rate] = (g[y.rate] || 0) + 1; }); return Object.keys(g).map(Number).sort(function (a, b) { return a - b; }).map(function (r) { return { rate: r, n: g[r], amt: r * g[r] }; }); }
   function lockFor(kind, start) { for (var i = 0; i < S.locks.length; i++) if (S.locks[i].period_kind === kind && S.locks[i].period_start === start) return S.locks[i]; return null; }
   function anyLock(d) { for (var i = 0; i < S.locks.length; i++) if (d >= S.locks[i].period_start && d <= S.locks[i].period_end) return S.locks[i]; return null; }
   function weeklyPayDate(ws) { return addDays(ws, 6 + Number(S.settings.weekly_pay_day)); } // day after Sunday = Monday (1)
@@ -108,11 +113,11 @@
     function row(id) { var p = P(id); if (!p) return null; return by[id] || (by[id] = { pilot: p, trips: [], adj: [], rate: rate(p) }); }
     trips.forEach(function (t) {
       if (t.status !== 'completed') return;
-      [t.pilot1_id, t.pilot2_id].forEach(function (id, i) { if (id) { var r = row(id); if (r) r.trips.push({ t: t, seat: i + 1 }); } });
+      [t.pilot1_id, t.pilot2_id].forEach(function (id, i) { if (id) { var r = row(id); if (r) r.trips.push({ t: t, seat: i + 1, rate: seatRate(t, i + 1, r.pilot) }); } });
     });
     adj.forEach(function (a) { var r = row(a.pilot_id); if (r) r.adj.push(a); });
     return Object.keys(by).map(function (k) {
-      var r = by[k]; r.amount = r.trips.length * r.rate;
+      var r = by[k]; r.amount = r.trips.reduce(function (s, y) { return s + y.rate; }, 0);
       r.adjTotal = r.adj.reduce(function (s, a) { return s + Number(a.amount); }, 0);
       r.net = r.amount + r.adjTotal; return r;
     }).sort(function (a, b) { return a.pilot.full_name.localeCompare(b.pilot.full_name); });
@@ -217,7 +222,7 @@
       var box = sel.parentNode.querySelector('.addbox'); if (box) box.remove();
       if (sel.value !== NEW) { sel.dataset.prev = sel.value; return; }
       box = document.createElement('div'); box.className = 'addbox';
-      var f = kind === 'pilot' ? '<input data-k="full_name" placeholder="Full name"><input data-k="phone" inputmode="tel" placeholder="Mobile (optional)"><select data-k="pay_cycle"><option value="weekly">Paid weekly</option><option value="monthly">Paid monthly</option></select>'
+      var f = kind === 'pilot' ? '<input data-k="full_name" placeholder="Full name"><input data-k="phone" inputmode="tel" placeholder="Mobile (optional)"><select data-k="pay_cycle"><option value="weekly">Paid weekly · ' + inr(S.settings.weekly_rate) + '/trip</option><option value="monthly">Paid monthly · ' + inr(S.settings.monthly_rate) + '/trip</option></select>'
         : kind === 'coach' ? '<input data-k="reg_no" placeholder="AP39 WV 1147">'
         : '<input data-k="dep_time" type="time" aria-label="Departs"><input data-k="origin" placeholder="From"><input data-k="destination" placeholder="To"><input data-k="code" placeholder="Service no. e.g. EVGO-0415-GNT--HYB">';
       box.innerHTML = f + '<div><button type="button" class="btn sm" data-a="add">Add</button> <button type="button" class="linkbtn" data-a="x">Cancel</button></div><p class="err"></p>';
@@ -400,6 +405,7 @@
           '<div><label for="p-name">Full name</label><input id="p-name" value="' + esc(ed.full_name || '') + '" required></div>' +
           '<div><label for="p-phone">Mobile</label><input id="p-phone" inputmode="tel" value="' + esc(ed.phone || '') + '" placeholder="10-digit mobile"></div>' +
           '<div><label for="p-cycle">Paid</label><select id="p-cycle"><option value="weekly"' + (ed.pay_cycle === 'weekly' ? ' selected' : '') + '>Weekly · ' + inr(S.settings.weekly_rate) + ' per trip</option><option value="monthly"' + (ed.pay_cycle === 'monthly' ? ' selected' : '') + '>Monthly · ' + inr(S.settings.monthly_rate) + ' per trip</option></select></div>' +
+          '<div><label for="p-rate">Amount per trip (₹)</label><input id="p-rate" inputmode="decimal" value="' + rate(ed) + '"><div class="hint">Usual: ' + inr(S.settings.weekly_rate) + ' weekly, ' + inr(S.settings.monthly_rate) + ' monthly. A change applies to trips added from now on.</div></div>' +
           '<div><label for="p-active">Status</label><select id="p-active"><option value="1"' + (ed.active ? ' selected' : '') + '>Active</option><option value="0"' + (!ed.active ? ' selected' : '') + '>Left / inactive</option></select></div>' +
           '<div class="full"><label for="p-notes">Notes (licence no., bank details reference, etc.)</label><input id="p-notes" value="' + esc(ed.notes || '') + '"></div>' +
           '<div class="full"><button class="btn">Save pilot</button> <a class="btn g" href="#pilots">Cancel</a><p class="err" id="p-err"></p></div></form></div><div id="p-hist"></div>';
@@ -415,10 +421,14 @@
       if (ed) {
         $('p-name').focus();
         if (ed.id) history('pilots', ed.id, $('p-hist'));
+        $('p-cycle').onchange = function () { var o = this.value === 'monthly' ? 'weekly' : 'monthly'; if (Number($('p-rate').value) === defRate(o)) $('p-rate').value = defRate(this.value); };
         $('pf').addEventListener('submit', function (e) {
           e.preventDefault();
           var row = { full_name: $('p-name').value.trim().replace(/\s+/g, ' '), phone: $('p-phone').value.replace(/\D/g, '').replace(/^(91)(\d{10})$/, '$2') || null,
             pay_cycle: $('p-cycle').value, active: $('p-active').value === '1', notes: $('p-notes').value.trim() || null };
+          var rt = Number(String($('p-rate').value).replace(/[₹,\s]/g, ''));
+          if (!(rt > 0)) { $('p-err').textContent = 'Enter the amount per trip.'; return; }
+          row.trip_rate = rt === defRate(row.pay_cycle) ? null : rt;
           if (row.full_name.length < 2) { $('p-err').textContent = 'Please enter the full name.'; return; }
           var op = ed.id ? sb.from('pilots').update(row).eq('id', ed.id).select() : sb.from('pilots').insert(row).select();
           q(op).then(function () { return loadRef(); }).then(function () { toast('Pilot saved'); location.hash = '#pilots'; })
@@ -512,7 +522,7 @@
         var t = list.reduce(function (s, x) { return s + x.net; }, 0);
         return '<div class="card scroll"><h3>' + esc(title) + '</h3><table><tr><th>Pilot</th><th>Mobile</th><th class="r">Trips</th><th class="r">Rate</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net</th><th>' + (payOn ? 'Pay on' : '') + '</th><th></th></tr>' +
           list.map(function (x) {
-            return '<tr><td>' + esc(x.pilot.full_name) + '</td><td>' + esc(x.pilot.phone || '—') + '</td><td class="r">' + x.trips.length + '</td><td class="r">' + inr(x.rate) + '</td><td class="r">' + inr(x.amount) +
+            return '<tr><td>' + esc(x.pilot.full_name) + '</td><td>' + esc(x.pilot.phone || '—') + '</td><td class="r">' + x.trips.length + '</td><td class="r">' + rateText(x) + '</td><td class="r">' + inr(x.amount) +
               '</td><td class="r' + (x.adjTotal < 0 ? ' minus' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td><td>' + (payOn ? esc(payOn) : '') +
               '</td><td><a class="iconbtn" href="#slip" data-slip="' + x.pilot.id + '">Slip</a></td></tr>';
           }).join('') + '<tr class="total"><td colspan="6">Total</td><td class="r">' + inr(t) + '</td><td colspan="2"></td></tr></table></div>';
@@ -536,14 +546,14 @@
       main.querySelectorAll('[data-slip]').forEach(function (a) { a.onclick = function () { S.slipPilot = +a.dataset.slip; S.slipMode = S.payMode; S.slipWeek = S.payWeek; S.slipMonth = S.payMonth; }; });
       $('pm-dl').onclick = function () {
         var out = [['Pilot', 'Mobile', 'Paid', 'Trips', 'Rate', 'Trip pay', 'Bonus / deduction', 'Net', 'Pay on']];
-        due.concat(other).forEach(function (x) { out.push([x.pilot.full_name, x.pilot.phone || '', x.pilot.pay_cycle, x.trips.length, x.rate, x.amount, x.adjTotal, x.net, x.pilot.pay_cycle === (wk ? 'weekly' : 'monthly') ? payDate : '']); });
+        due.concat(other).forEach(function (x) { out.push([x.pilot.full_name, x.pilot.phone || '', x.pilot.pay_cycle, x.trips.length, rateText(x).replace(/₹/g, ''), x.amount, x.adjTotal, x.net, x.pilot.pay_cycle === (wk ? 'weekly' : 'monthly') ? payDate : '']); });
         csv('EVGO-pilot-pay-' + (wk ? 'week-' : 'month-') + from + '.csv', out);
       };
       if ($('pm-lock')) $('pm-lock').onclick = function () {
         var b = $('pm-lock');
         if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to approve ' + inr(dueTotal); return; }
         b.disabled = true;
-        var snap = due.map(function (x) { return { pilot_id: x.pilot.id, name: x.pilot.full_name, trips: x.trips.length, rate: x.rate, amount: x.amount, adjustments: x.adjTotal, net: x.net }; });
+        var snap = due.map(function (x) { return { pilot_id: x.pilot.id, name: x.pilot.full_name, trips: x.trips.length, rates: rateLines(x), amount: x.amount, adjustments: x.adjTotal, net: x.net }; });
         q(sb.from('pay_locks').insert({ period_kind: wk ? 'week' : 'month', period_start: from, period_end: to, total: dueTotal, snapshot: { pay_date: payDate, rows: snap } }).select())
           .then(function () { return loadRef(); }).then(function () { toast('Approved and locked'); route_(); })
           .catch(function (e) { b.disabled = false; toast(friendly(e), true); });
@@ -590,7 +600,7 @@
         (row.trips.length ? '<div class="scroll"><table style="margin-bottom:10px"><tr><th>Date</th><th>Service</th><th>Coach</th><th>Seat</th></tr>' + row.trips.map(function (y) {
           return '<tr><td>' + esc(fmt(y.t.travel_date, true)) + '</td><td>' + esc(tripLabel(y.t)) + '</td><td>' + esc((C(y.t.coach_id) || {}).reg_no) + '</td><td>Pilot ' + y.seat + '</td></tr>';
         }).join('') + '</table></div>' : '<p class="empty">No trips in this period.</p>') +
-        '<div class="ln"><span>Trips (' + row.trips.length + ' × ' + inr(row.rate) + ')</span><span>' + inr(row.amount) + '</span></div>' +
+        (row.trips.length ? rateLines(row).map(function (g) { return '<div class="ln"><span>Trips (' + g.n + ' × ' + inr(g.rate) + ')</span><span>' + inr(g.amt) + '</span></div>'; }).join('') : '<div class="ln"><span>Trips (0)</span><span>' + inr(0) + '</span></div>') +
         row.adj.map(function (a) { return '<div class="ln' + (a.amount < 0 ? ' minus' : '') + '"><span>' + esc(a.reason) + ' (' + esc(fmt(a.on_date)) + ')</span><span>' + inr(a.amount) + '</span></div>'; }).join('') +
         '<div class="ln tot"><span>Net payable</span><span>' + inr(row.net) + '</span></div>' +
         '<p class="sub" style="margin-top:14px">EVGO Private Limited · 38-3-11, Indraneela, Punnammathota, MG Road, Vijayawada 520010</p></div>';
@@ -601,7 +611,7 @@
       $('sl-next').onclick = function () { if (wk) S.slipWeek = addDays(from, 7); else S.slipMonth = addMonths(from, 1); route_(); };
       $('sl-print').onclick = function () { window.print(); };
       if ($('sl-wa')) {
-        var lines = ['*EVGO pay slip*', p.full_name, period, '', 'Trips: ' + row.trips.length + ' × ' + inr(row.rate) + ' = ' + inr(row.amount)];
+        var lines = ['*EVGO pay slip*', p.full_name, period, ''].concat(rateLines(row).map(function (g) { return 'Trips: ' + g.n + ' × ' + inr(g.rate) + ' = ' + inr(g.amt); }));
         row.adj.forEach(function (a) { lines.push(a.reason + ': ' + inr(a.amount)); });
         lines.push('*Net payable: ' + inr(row.net) + '*');
         if (cycleMatch) lines.push('Pay date: ' + fmt(payDate, true, true));
