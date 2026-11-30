@@ -26,20 +26,60 @@
   function monthName(s) { var d = parse(s); return MONL[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); }
   function weekLabel(ws) { var we = addDays(ws, 6); return fmt(ws, true) + ' – ' + fmt(we, true, true); }
   function rangeLabel(f, t) { return f === t ? fmt(f, true, true) : fmt(f, true, f.slice(0, 4) !== t.slice(0, 4)) + ' – ' + fmt(t, true, true); }
-  // From/To calendar range with quick picks. set(from, to) is called on change.
+  // Date range picker: one-tap preset chips, ‹ › to step back/forward, and a calendar (tap first day, then last day).
+  function presets() {
+    var d = today(), w = weekStart(d), m = monthStart(d), lm = addMonths(m, -1);
+    return [['td', 'Today', d, d], ['yd', 'Yesterday', addDays(d, -1), addDays(d, -1)], ['tw', 'This week', w, addDays(w, 6)],
+      ['lw', 'Last week', addDays(w, -7), addDays(w, -1)], ['tm', 'This month', m, monthEnd(m)], ['lm', 'Last month', lm, monthEnd(lm)]];
+  }
   function rangeBar(px, f, t) {
-    return '<div class="range"><label class="rl" for="' + px + '-from">From</label><input id="' + px + '-from" type="date" value="' + f + '">' +
-      '<label class="rl" for="' + px + '-to">To</label><input id="' + px + '-to" type="date" value="' + t + '">' +
-      '<select id="' + px + '-quick" aria-label="Quick pick"><option value="">Quick pick…</option><option value="tw">This week</option><option value="lw">Last week</option><option value="tm">This month</option><option value="lm">Last month</option></select></div>';
+    return '<div class="range" id="' + px + '-range" data-f="' + f + '" data-t="' + t + '"><div class="chips">' + presets().map(function (p) {
+      return '<button type="button" class="chip' + (p[2] === f && p[3] === t ? ' on' : '') + '" data-pre="' + p[0] + '">' + p[1] + '</button>';
+    }).join('') + '</div><div class="rpick"><button type="button" class="rstep" id="' + px + '-prev" aria-label="Earlier">‹</button>' +
+      '<button type="button" class="rbtn" id="' + px + '-open" aria-haspopup="dialog">📅 ' + esc(rangeLabel(f, t)) + '</button>' +
+      '<button type="button" class="rstep" id="' + px + '-next" aria-label="Later">›</button><div class="cal" id="' + px + '-cal" hidden></div></div></div>';
   }
   function bindRange(px, set) {
+    var box = $(px + '-range'), cal = $(px + '-cal');
     function go(f, t) { if (!f || !t) return; if (f > t) { var x = f; f = t; t = x; } set(f, t); route_(); }
-    $(px + '-from').onchange = function () { go($(px + '-from').value, $(px + '-to').value); };
-    $(px + '-to').onchange = function () { go($(px + '-from').value, $(px + '-to').value); };
-    $(px + '-quick').onchange = function (e) {
-      var d = today(), w = weekStart(d), m = monthStart(d), v = e.target.value;
-      if (v === 'tw') go(w, addDays(w, 6)); else if (v === 'lw') go(addDays(w, -7), addDays(w, -1));
-      else if (v === 'tm') go(m, monthEnd(m)); else if (v === 'lm') { var lm = addMonths(m, -1); go(lm, monthEnd(lm)); }
+    box.querySelectorAll('[data-pre]').forEach(function (b) {
+      b.onclick = function () { var p = presets().filter(function (x) { return x[0] === b.dataset.pre; })[0]; go(p[2], p[3]); };
+    });
+    function step(dir) {
+      var f = box.dataset.f, t = box.dataset.t;
+      if (f === monthStart(f) && t === monthEnd(f)) { var m = addMonths(f, dir); go(m, monthEnd(m)); return; }
+      var n = Math.round((parse(t) - parse(f)) / 864e5) + 1; go(addDays(f, dir * n), addDays(t, dir * n));
+    }
+    $(px + '-prev').onclick = function () { step(-1); };
+    $(px + '-next').onclick = function () { step(1); };
+    var pickA = null, view = null;
+    function draw() {
+      var first = parse(view), wd = (first.getUTCDay() + 6) % 7, last = monthEnd(view), f = box.dataset.f, t = box.dataset.t, td = today();
+      var h = '<div class="calhd"><button type="button" class="rstep" data-mv="-1" aria-label="Previous month">‹</button><b>' + monthName(view) + '</b><button type="button" class="rstep" data-mv="1" aria-label="Next month">›</button></div>' +
+        '<p class="calhint">' + (pickA ? 'Now tap the <b>last</b> day' : 'Tap the <b>first</b> day') + '</p><div class="calgrid">' +
+        ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(function (x) { return '<span class="dow">' + x + '</span>'; }).join('');
+      for (var i = 0; i < wd; i++) h += '<span></span>';
+      for (var d = view; d <= last; d = addDays(d, 1)) {
+        var c = 'day';
+        if (pickA) { if (d === pickA) c += ' a'; } else if (d >= f && d <= t) c += (d === f || d === t) ? ' a' : ' in';
+        if (d === td) c += ' now';
+        h += '<button type="button" class="' + c + '" data-d="' + d + '">' + +d.slice(8) + '</button>';
+      }
+      h += '</div><div class="calft"><button type="button" class="linkbtn" data-x="1">Cancel</button></div>';
+      cal.innerHTML = h;
+    }
+    function close() { cal.hidden = true; pickA = null; document.removeEventListener('click', outside, true); }
+    function outside(e) { if (!box.querySelector('.rpick').contains(e.target)) close(); }
+    $(px + '-open').onclick = function () {
+      if (!cal.hidden) { close(); return; }
+      view = monthStart(box.dataset.t || today()); pickA = null; draw(); cal.hidden = false;
+      setTimeout(function () { document.addEventListener('click', outside, true); }, 0);
+    };
+    cal.onclick = function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.mv) { view = addMonths(view, +b.dataset.mv); draw(); return; }
+      if (b.dataset.x) { close(); return; }
+      if (b.dataset.d) { if (!pickA) { pickA = b.dataset.d; draw(); } else { var a = pickA; close(); go(a, b.dataset.d); } }
     };
   }
   function hhmm(t) { return t ? String(t).slice(0, 5) : ''; }
@@ -727,7 +767,7 @@
         var h = '<div class="row"><h2>Energy</h2><span class="sp"></span><select id="en-st" aria-label="Station"><option value="">All stations</option>' + S.stations.map(function (x) { return '<option value="' + x.id + '"' + (x.id === stF ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' + rangeBar('en', from, to) + '</div>' +
           '<p class="muted small" style="margin-top:-6px">' + (stO ? '<b>' + esc(stO.name) + '</b>' + (stO.place ? ' · ' + esc(stO.place) : '') + ' · ' : '') + '<b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Units (kWh) charged, as recorded on each trip.' + (stO ? ' <a href="#energy" id="en-all">Show all stations</a>' : ' Click a station to see its details.') + '</p>' +
           '<div class="grid k4">' + kpi(units(total), 'Units charged (kWh)') + kpi(lines.length, 'Charging stops') + (stO ? kpi(units(lines.length ? total / lines.length : 0), 'Average units per stop') + kpi(Object.keys(byC).length, 'Coaches charged') : kpi(sIds.length, 'Stations used') + kpi(withCh + ' of ' + trips.length, 'Trips with charging')) + '</div>';
-        if (!lines.length) h += '<div class="card"><p class="empty">No charging recorded in these dates. Add units charged when entering or editing a trip.</p></div>';
+        if (!lines.length) h += '<div class="card"><p class="empty">No charging recorded in these dates. Add it with the ⚡ button in the Trip register.</p></div>';
         else if (stO) h += '<div class="card scroll"><h3>Charging at ' + esc(stO.name) + '</h3>' + entTable + '</div>' +
           '<div class="grid two"><div class="card scroll"><h3>Units by coach</h3>' + coTable + '</div><div class="card scroll"><h3>Day by day</h3>' + dayTable + '</div></div>' +
           '<div class="card"><div class="row" style="margin:0"><span class="sp"></span><button class="btn g" id="en-dl">Download Excel</button><button class="btn" id="en-pdf">Download PDF</button></div></div>';
