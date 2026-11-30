@@ -200,7 +200,7 @@
   var views = { trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, settings: vSettings };
   function route_() {
     var h = (location.hash || '#lists').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
-    var v = views[m[1]] ? m[1] : 'lists';
+    var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'lists';
     document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
     main.innerHTML = '<p class="empty">Loading…</p>';
     Promise.resolve(views[v](m[2])).catch(function (e) { main.innerHTML = '<div class="card"><p class="err">' + esc(friendly(e)) + '</p></div>'; });

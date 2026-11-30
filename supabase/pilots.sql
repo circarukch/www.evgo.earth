@@ -143,12 +143,11 @@ begin
   return case when tg_op = 'DELETE' then old else new end;
 end $$;
 
+-- 30 Nov 2026: the portal no longer approves or pays (it records activity and works out amounts),
+-- so trips and bonuses are never locked, and any old test approvals are removed.
 drop trigger if exists trips_lock_guard on public.trips;
-create trigger trips_lock_guard before insert or update or delete on public.trips
-  for each row execute function public.pilot_guard_locked();
 drop trigger if exists adj_lock_guard on public.pilot_adjustments;
-create trigger adj_lock_guard before insert or update or delete on public.pilot_adjustments
-  for each row execute function public.pilot_guard_locked();
+delete from public.pay_locks;
 
 -- 5b. Edit counter and change history ----------------------------------------
 -- Every change to a trip, pilot, coach or service adds 1 to edit_count and
