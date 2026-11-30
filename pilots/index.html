@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pilots | EVGO</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0b1f4d">
+  <link rel="icon" href="../favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="pilots.css?v=20261130a">
+</head>
+<body>
+  <!-- Sign in -->
+  <div id="login" class="login" hidden>
+    <div class="box">
+      <img src="../assets/evgo-logo.png" alt="EVGO" class="login-logo">
+      <h1>Pilots portal</h1>
+      <p class="muted">For EVGO staff only. Sign in with your work email and we will send you a code.</p>
+      <form id="f-email" novalidate>
+        <label for="in-email">Email</label>
+        <input id="in-email" type="email" autocomplete="email" required>
+        <button class="btn btn-block" id="btn-send">Send code</button>
+        <p class="err" id="err-email" role="alert"></p>
+      </form>
+      <form id="f-code" novalidate hidden>
+        <p class="muted small">We sent a code to <b id="sent-to"></b>. It may take a minute; check spam too.</p>
+        <label for="in-code">Code</label>
+        <input id="in-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required>
+        <button class="btn btn-block" id="btn-verify">Sign in</button>
+        <button type="button" class="linkbtn" id="btn-back">Use a different email</button>
+        <p class="err" id="err-code" role="alert"></p>
+      </form>
+    </div>
+  </div>
+
+  <div id="not-ready" class="login" hidden><div class="box"><h1>Not set up yet</h1><p class="muted">The pilots portal is not connected to its database yet.</p></div></div>
+
+  <!-- App -->
+  <div id="app" hidden>
+    <header class="top">
+      <div class="in">
+        <img src="../assets/evgo-logo.png" alt="EVGO">
+        <strong class="brand">Pilots</strong>
+        <div class="who"><span id="who-role"></span><b id="who-email"></b> <button class="linkbtn" id="btn-out">Sign out</button></div>
+      </div>
+      <nav class="tabs" id="tabs">
+        <a href="#trips" data-v="trips">Trip register</a>
+        <a href="#add" data-v="add">Add trip</a>
+        <a href="#pilots" data-v="pilots">Pilots</a>
+        <a href="#pay" data-v="pay">Payments</a>
+        <a href="#slip" data-v="slip">Pay slip</a>
+        <a href="#settings" data-v="settings">Settings</a>
+      </nav>
+    </header>
+    <main id="main"></main>
+    <div id="toast" class="toast" role="status" hidden></div>
+  </div>
+
+  <script src="../assets/supabase-2.118.0.min.js"></script>
+  <script src="../assets/documents-config.js?v=20261129a"></script>
+  <script src="app.js?v=20261130a"></script>
+</body>
+</html>

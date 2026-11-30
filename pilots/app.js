@@ -1,0 +1,538 @@
+/* EVGO Pilots portal: trip register and pilot pay.
+   Data lives in Supabase (see supabase/pilots.sql). Only emails in pilot_staff can read or write. */
+(function () {
+  'use strict';
+  var cfg = window.EVGO_DOCS || {};
+  var $ = function (id) { return document.getElementById(id); };
+  var main = $('main');
+
+  // ---------- helpers ----------
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function inr(n) { n = Math.round(Number(n) || 0); return (n < 0 ? '− ₹' : '₹') + Math.abs(n).toLocaleString('en-IN'); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function iso(d) { return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
+  function parse(s) { var p = s.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); }
+  function addDays(s, n) { var d = parse(s); d.setUTCDate(d.getUTCDate() + n); return iso(d); }
+  function today() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function weekStart(s) { var d = parse(s), wd = (d.getUTCDay() + 6) % 7; return addDays(s, -wd); } // Monday
+  function monthStart(s) { return s.slice(0, 8) + '01'; }
+  function monthEnd(s) { var d = parse(monthStart(s)); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return iso(d); }
+  function addMonths(s, n) { var d = parse(monthStart(s)); d.setUTCMonth(d.getUTCMonth() + n); return iso(d); }
+  var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var DOWL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var MONL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function fmt(s, withDow, withYear) { var d = parse(s); return (withDow ? DOW[d.getUTCDay()] + ' ' : '') + d.getUTCDate() + ' ' + MON[d.getUTCMonth()] + (withYear ? ' ' + d.getUTCFullYear() : ''); }
+  function monthName(s) { var d = parse(s); return MONL[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); }
+  function weekLabel(ws) { var we = addDays(ws, 6); return fmt(ws, true) + ' – ' + fmt(we, true, true); }
+  function hhmm(t) { return t ? String(t).slice(0, 5) : ''; }
+  function toast(msg, bad) {
+    var t = $('toast'); t.textContent = msg; t.className = 'toast' + (bad ? ' bad' : ''); t.hidden = false;
+    clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, bad ? 6000 : 2600);
+  }
+  function friendly(e) {
+    var m = (e && e.message) || String(e);
+    if (/locked/i.test(m)) return 'This pay period is approved and locked. An admin must unlock it first.';
+    if (/trips_service_day_uq|duplicate key/i.test(m)) return 'That trip (same date, service and coach) is already in the register.';
+    if (/trips_two_pilots/i.test(m)) return 'Pilot 1 and Pilot 2 must be different people.';
+    if (/row-level security|permission denied/i.test(m)) return 'You do not have permission to do that.';
+    if (/fetch|network/i.test(m)) return 'Network problem. Please try again.';
+    return m;
+  }
+  function q(p) { return p.then(function (r) { if (r.error) throw r.error; return r.data; }); }
+  function csv(name, rows) {
+    var body = rows.map(function (r) { return r.map(function (c) { c = c == null ? '' : String(c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(','); }).join('\r\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + body], { type: 'text/csv;charset=utf-8' }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  // ---------- Supabase ----------
+  var demo = /[?&]demo=1/.test(location.search) && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  var sb;
+  if (demo && window.EVGO_PILOTS_DEMO) sb = window.EVGO_PILOTS_DEMO;
+  else if (cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase) {
+    sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'evgo-pilots-auth' }
+    });
+  } else { $('not-ready').hidden = false; return; }
+
+  // ---------- state ----------
+  var S = { email: '', admin: false, pilots: [], coaches: [], services: [], staff: [], settings: null, locks: [],
+    tripWeek: weekStart(today()), payMode: 'week', payWeek: addDays(weekStart(today()), -7), payMonth: monthStart(today()),
+    slipPilot: null, slipMode: 'week', filt: { coach: '', svc: '', pilot: '' } };
+  function P(id) { for (var i = 0; i < S.pilots.length; i++) if (S.pilots[i].id === id) return S.pilots[i]; return null; }
+  function C(id) { for (var i = 0; i < S.coaches.length; i++) if (S.coaches[i].id === id) return S.coaches[i]; return null; }
+  function V(id) { for (var i = 0; i < S.services.length; i++) if (S.services[i].id === id) return S.services[i]; return null; }
+  function pname(id) { var p = P(id); return p ? p.full_name : '—'; }
+  function route(v) { return v ? v.origin + ' → ' + v.destination : '—'; }
+  function rate(p) { return Number(p.pay_cycle === 'monthly' ? S.settings.monthly_rate : S.settings.weekly_rate); }
+  function lockFor(kind, start) { for (var i = 0; i < S.locks.length; i++) if (S.locks[i].period_kind === kind && S.locks[i].period_start === start) return S.locks[i]; return null; }
+  function anyLock(d) { for (var i = 0; i < S.locks.length; i++) if (d >= S.locks[i].period_start && d <= S.locks[i].period_end) return S.locks[i]; return null; }
+  function weeklyPayDate(ws) { return addDays(ws, 6 + Number(S.settings.weekly_pay_day)); } // day after Sunday = Monday (1)
+  function monthlyPayDate(ms) { var n = addMonths(ms, 1); return n.slice(0, 8) + pad(Number(S.settings.monthly_pay_day)); }
+
+  function loadRef() {
+    return Promise.all([
+      q(sb.from('pilots').select('*').order('full_name')),
+      q(sb.from('coaches').select('*').order('reg_no')),
+      q(sb.from('services').select('*').order('origin').order('dep_time')),
+      q(sb.from('pilot_staff').select('*').order('email')),
+      q(sb.from('pay_settings').select('*').eq('id', 1)),
+      q(sb.from('pay_locks').select('*').order('period_start', { ascending: false }))
+    ]).then(function (r) {
+      S.pilots = r[0]; S.coaches = r[1]; S.services = r[2]; S.staff = r[3]; S.settings = r[4][0] || { weekly_rate: 350, monthly_rate: 450, weekly_pay_day: 1, monthly_pay_day: 1 }; S.locks = r[5];
+      var me = S.staff.filter(function (s) { return s.email === S.email; })[0];
+      S.admin = !!(me && me.role === 'admin');
+      $('who-role').textContent = (S.admin ? 'Admin' : 'Command Center') + ' · ';
+    });
+  }
+  function loadTrips(from, to) {
+    return q(sb.from('trips').select('*').gte('travel_date', from).lte('travel_date', to).order('travel_date'));
+  }
+  function loadAdj(from, to) {
+    return q(sb.from('pilot_adjustments').select('*').gte('on_date', from).lte('on_date', to).order('on_date'));
+  }
+  function sortTrips(t) {
+    return t.sort(function (a, b) {
+      if (a.travel_date !== b.travel_date) return a.travel_date < b.travel_date ? -1 : 1;
+      var va = V(a.service_id) || {}, vb = V(b.service_id) || {};
+      return (va.dep_time || '') < (vb.dep_time || '') ? -1 : (va.dep_time || '') > (vb.dep_time || '') ? 1 : (va.origin || '') < (vb.origin || '') ? -1 : 1;
+    });
+  }
+
+  // ---------- pay calculation ----------
+  // One completed one-way trip = one paid trip, for Pilot 1 and Pilot 2 alike.
+  function computePay(trips, adj) {
+    var by = {};
+    function row(id) { var p = P(id); if (!p) return null; return by[id] || (by[id] = { pilot: p, trips: [], adj: [], rate: rate(p) }); }
+    trips.forEach(function (t) {
+      if (t.status !== 'completed') return;
+      [t.pilot1_id, t.pilot2_id].forEach(function (id, i) { if (id) { var r = row(id); if (r) r.trips.push({ t: t, seat: i + 1 }); } });
+    });
+    adj.forEach(function (a) { var r = row(a.pilot_id); if (r) r.adj.push(a); });
+    return Object.keys(by).map(function (k) {
+      var r = by[k]; r.amount = r.trips.length * r.rate;
+      r.adjTotal = r.adj.reduce(function (s, a) { return s + Number(a.amount); }, 0);
+      r.net = r.amount + r.adjTotal; return r;
+    }).sort(function (a, b) { return a.pilot.full_name.localeCompare(b.pilot.full_name); });
+  }
+
+  // ---------- auth ----------
+  var pendingEmail = '';
+  function showLogin() { $('app').hidden = true; $('login').hidden = false; $('f-email').hidden = false; $('f-code').hidden = true; $('in-email').focus(); }
+  $('f-email').addEventListener('submit', function (e) {
+    e.preventDefault(); $('err-email').textContent = '';
+    var em = $('in-email').value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { $('err-email').textContent = 'Please enter a valid email.'; return; }
+    var b = $('btn-send'); b.disabled = true; b.textContent = 'Sending…';
+    sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: true } }).then(function (r) {
+      b.disabled = false; b.textContent = 'Send code';
+      if (r.error) { $('err-email').textContent = /rate|seconds|security/i.test(r.error.message) ? 'Too many attempts. Please wait a minute and try again.' : 'Could not send the code. Please try again.'; return; }
+      pendingEmail = em; $('sent-to').textContent = em; $('f-email').hidden = true; $('f-code').hidden = false; $('in-code').value = ''; $('in-code').focus();
+    }, function () { b.disabled = false; b.textContent = 'Send code'; $('err-email').textContent = 'Network problem. Please try again.'; });
+  });
+  $('btn-back').onclick = function () { $('f-code').hidden = true; $('f-email').hidden = false; $('err-code').textContent = ''; };
+  $('f-code').addEventListener('submit', function (e) {
+    e.preventDefault(); $('err-code').textContent = '';
+    var tok = $('in-code').value.replace(/\D/g, '');
+    if (tok.length < 6) { $('err-code').textContent = 'Please enter the code from the email.'; return; }
+    var b = $('btn-verify'); b.disabled = true; b.textContent = 'Checking…';
+    sb.auth.verifyOtp({ email: pendingEmail, token: tok, type: 'email' }).then(function (r) {
+      b.disabled = false; b.textContent = 'Sign in';
+      if (r.error || !r.data || !r.data.session) { $('err-code').textContent = 'That code is not right or has expired.'; return; }
+      start(r.data.session);
+    }, function () { b.disabled = false; b.textContent = 'Sign in'; $('err-code').textContent = 'Network problem. Please try again.'; });
+  });
+  $('btn-out').onclick = function () { sb.auth.signOut().then(function () { location.hash = ''; showLogin(); }); };
+
+  function start(session) {
+    S.email = (session.user.email || '').toLowerCase();
+    q(sb.rpc('pilot_is_staff')).then(function (ok) {
+      if (!ok) {
+        sb.auth.signOut();
+        showLogin(); $('err-email').textContent = S.email + ' is not on the staff list. Ask the admin to add you.';
+        return;
+      }
+      $('who-email').textContent = S.email;
+      return loadRef().then(function () {
+        $('login').hidden = true; $('app').hidden = false;
+        route_();
+      });
+    }).catch(function (e) { showLogin(); $('err-email').textContent = friendly(e); });
+  }
+
+  // ---------- routing ----------
+  var views = { trips: vTrips, add: vAdd, pilots: vPilots, pay: vPay, slip: vSlip, settings: vSettings };
+  function route_() {
+    var h = (location.hash || '#trips').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
+    var v = views[m[1]] ? m[1] : 'trips';
+    document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === (v === 'add' && m[2] ? 'trips' : v)); });
+    main.innerHTML = '<p class="empty">Loading…</p>';
+    Promise.resolve(views[v](m[2])).catch(function (e) { main.innerHTML = '<div class="card"><p class="err">' + esc(friendly(e)) + '</p></div>'; });
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', function () { if (!$('app').hidden) route_(); });
+  function kpi(n, l) { return '<div class="card kpi"><div class="n">' + n + '</div><div class="l">' + esc(l) + '</div></div>'; }
+  function opts(list, val, label, empty) {
+    return (empty != null ? '<option value="">' + esc(empty) + '</option>' : '') + list.map(function (x) { return '<option value="' + x.id + '"' + (String(x.id) === String(val) ? ' selected' : '') + '>' + esc(label(x)) + '</option>'; }).join('');
+  }
+  function svcLabel(v) { return hhmm(v.dep_time) + ' · ' + route(v); }
+
+  // ---------- Trip register ----------
+  function vTrips() {
+    var ws = S.tripWeek, we = addDays(ws, 6);
+    return loadTrips(ws, we).then(function (all) {
+      sortTrips(all);
+      var f = S.filt, list = all.filter(function (t) {
+        return (!f.coach || String(t.coach_id) === f.coach) && (!f.svc || String(t.service_id) === f.svc) &&
+          (!f.pilot || String(t.pilot1_id) === f.pilot || String(t.pilot2_id) === f.pilot);
+      });
+      var done = list.filter(function (t) { return t.status === 'completed'; });
+      var people = {}; done.forEach(function (t) { people[t.pilot1_id] = 1; if (t.pilot2_id) people[t.pilot2_id] = 1; });
+      var coaches = {}; done.forEach(function (t) { coaches[t.coach_id] = 1; });
+      var lk = anyLock(ws) || anyLock(we);
+      var h = '<div class="row"><h2>Trip register</h2><span class="sp"></span>' +
+        '<div class="wknav"><button class="iconbtn" id="wk-prev" aria-label="Previous week">‹</button><b>' + esc(weekLabel(ws)) + '</b><button class="iconbtn" id="wk-next" aria-label="Next week">›</button>' +
+        '<button class="iconbtn" id="wk-now">This week</button></div></div>' +
+        '<div class="row"><select id="fl-coach">' + opts(S.coaches, f.coach, function (c) { return c.reg_no; }, 'All coaches') + '</select>' +
+        '<select id="fl-svc">' + opts(S.services, f.svc, svcLabel, 'All services') + '</select>' +
+        '<select id="fl-pilot">' + opts(S.pilots, f.pilot, function (p) { return p.full_name; }, 'All pilots') + '</select><span class="sp"></span>' +
+        '<button class="btn g" id="dl">Download Excel</button><a class="btn" href="#add">+ Add trip</a></div>' +
+        (lk ? '<div class="lock">✓ Pay for part of this week is approved and locked, so those trips can\'t be changed.</div>' : '') +
+        '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + kpi(list.length - done.length, 'Cancelled') + '</div>';
+      if (!list.length) h += '<div class="card"><p class="empty">No trips in this week yet. Use <a href="#add">Add trip</a>.</p></div>';
+      else {
+        h += '<div class="card scroll"><table><tr><th>Dep</th><th>Route</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th>Status</th><th></th></tr>';
+        var last = '';
+        list.forEach(function (t) {
+          if (t.travel_date !== last) {
+            last = t.travel_date;
+            var n = list.filter(function (x) { return x.travel_date === last; }).length;
+            h += '<tr class="day"><td colspan="8">' + esc(fmt(last, true, true)) + ' · ' + n + ' trip' + (n > 1 ? 's' : '') + '</td></tr>';
+          }
+          var v = V(t.service_id) || {}, c = C(t.coach_id) || {};
+          var time = hhmm(t.actual_dep) && hhmm(t.actual_dep) !== hhmm(v.dep_time) ? '<div class="sub">left ' + hhmm(t.actual_dep) + '</div>' : '';
+          h += '<tr class="' + (t.status === 'cancelled' ? 'cancel' : '') + '"><td class="svc">' + hhmm(v.dep_time) + time + '</td><td>' + esc(route(v)) + (t.remarks ? '<div class="sub">' + esc(t.remarks) + '</div>' : '') + '</td><td class="sub">' + esc(v.code) + '</td><td>' + esc(c.reg_no) +
+            '</td><td><span class="seat s1">1</span>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? '<span class="seat s2">2</span>' + esc(pname(t.pilot2_id)) : '<span class="sub">—</span>') +
+            '</td><td>' + (t.status === 'completed' ? '<span class="tag t-ok">Completed</span>' : '<span class="tag t-bad">Cancelled</span>') +
+            '</td><td>' + (anyLock(t.travel_date) ? '<span class="sub">Locked</span>' : '<a class="iconbtn" href="#add/' + t.id + '">Edit</a>') + '</td></tr>';
+        });
+        h += '</table></div>';
+      }
+      main.innerHTML = h;
+      $('wk-prev').onclick = function () { S.tripWeek = addDays(ws, -7); route_(); };
+      $('wk-next').onclick = function () { S.tripWeek = addDays(ws, 7); route_(); };
+      $('wk-now').onclick = function () { S.tripWeek = weekStart(today()); route_(); };
+      ['coach', 'svc', 'pilot'].forEach(function (k) { $('fl-' + k).onchange = function (e) { S.filt[k] = e.target.value; route_(); }; });
+      $('dl').onclick = function () {
+        var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'Status', 'Actual dep', 'Actual arr', 'Remarks']];
+        list.forEach(function (t) {
+          var v = V(t.service_id) || {}, p1 = P(t.pilot1_id) || {}, p2 = P(t.pilot2_id) || {};
+          rows.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], v.code, hhmm(v.dep_time), route(v), (C(t.coach_id) || {}).reg_no, p1.full_name, p1.phone, p2.full_name || '', p2.phone || '', t.status, hhmm(t.actual_dep), hhmm(t.actual_arr), t.remarks || '']);
+        });
+        csv('EVGO-trips-' + ws + '.csv', rows);
+      };
+    });
+  }
+
+  // ---------- Add / edit trip ----------
+  function vAdd(id) {
+    var get = id ? q(sb.from('trips').select('*').eq('id', id)).then(function (r) { return r[0]; }) : Promise.resolve(null);
+    return get.then(function (t) {
+      if (id && !t) { main.innerHTML = '<div class="card"><p>Trip not found.</p></div>'; return; }
+      t = t || { travel_date: S.lastDate || today(), status: 'completed' };
+      var act = function (l) { return l.filter(function (x) { return x.active || (t && (x.id === t.pilot1_id || x.id === t.pilot2_id || x.id === t.coach_id || x.id === t.service_id)); }); };
+      main.innerHTML = '<div class="row"><h2>' + (id ? 'Edit trip' : 'Add trip') + '</h2></div><div class="card"><form id="tf" class="form" novalidate>' +
+        '<div><label for="t-date">Travel date</label><input id="t-date" type="date" value="' + t.travel_date + '" required></div>' +
+        '<div><label for="t-svc">Service</label><select id="t-svc" required>' + opts(act(S.services), t.service_id, svcLabel, 'Choose service') + '</select><div class="hint" id="t-code"></div></div>' +
+        '<div><label for="t-coach">Coach</label><select id="t-coach" required>' + opts(act(S.coaches), t.coach_id, function (c) { return c.reg_no; }, 'Choose coach') + '</select></div>' +
+        '<div><label for="t-p1">Pilot 1</label><select id="t-p1" required>' + opts(act(S.pilots), t.pilot1_id, function (p) { return p.full_name; }, 'Choose pilot') + '</select></div>' +
+        '<div><label for="t-p2">Pilot 2</label><select id="t-p2">' + opts(act(S.pilots), t.pilot2_id, function (p) { return p.full_name; }, 'No second pilot') + '</select></div>' +
+        '<div><label for="t-status">Trip status</label><select id="t-status"><option value="completed"' + (t.status === 'completed' ? ' selected' : '') + '>Completed</option><option value="cancelled"' + (t.status === 'cancelled' ? ' selected' : '') + '>Cancelled (not paid)</option></select></div>' +
+        '<div><label for="t-dep">Actual departure (optional)</label><input id="t-dep" type="time" value="' + hhmm(t.actual_dep) + '"></div>' +
+        '<div><label for="t-arr">Actual arrival (optional)</label><input id="t-arr" type="time" value="' + hhmm(t.actual_arr) + '"></div>' +
+        '<div><label for="t-rem">Remarks</label><input id="t-rem" maxlength="200" value="' + esc(t.remarks || '') + '"></div>' +
+        '<div class="full" id="t-check"></div>' +
+        '<div class="full"><button class="btn" id="t-save">' + (id ? 'Save changes' : 'Save trip') + '</button> ' +
+        (id ? '<a class="btn g" href="#trips">Back</a>' + (S.admin ? ' <button type="button" class="btn red" id="t-del">Delete trip</button>' : '') : '<button type="button" class="btn g" id="t-save2">Save and add another</button>') +
+        '<p class="err" id="t-err" role="alert"></p></div></form></div>' +
+        (id ? '<p class="sub">Entered by ' + esc(t.created_by || '—') + (t.updated_by ? ' · last changed by ' + esc(t.updated_by) : '') + '</p>' : '');
+      var dayTrips = [], dayFor = '';
+      function check() {
+        var v = V(+$('t-svc').value); $('t-code').textContent = v ? 'Service no. ' + v.code : '';
+        var d = $('t-date').value; if (!d) return;
+        var go = d === dayFor ? Promise.resolve(dayTrips) : loadTrips(addDays(d, -1), addDays(d, 1)).then(function (r) { dayFor = d; dayTrips = r; return r; });
+        go.then(function (r) {
+          var msgs = [], p1 = +$('t-p1').value, p2 = +$('t-p2').value;
+          if (p1 && p1 === p2) msgs.push('Pilot 1 and Pilot 2 are the same person.');
+          [p1, p2].forEach(function (pid) {
+            if (!pid) return;
+            var other = r.filter(function (x) { return x.id !== t.id && x.travel_date === d && x.status === 'completed' && (x.pilot1_id === pid || x.pilot2_id === pid); });
+            if (other.length) msgs.push(esc(pname(pid)) + ' already has ' + other.length + ' trip' + (other.length > 1 ? 's' : '') + ' on this date: ' + other.map(function (x) { return svcLabel(V(x.service_id) || {}); }).map(esc).join(', ') + '.');
+          });
+          var dup = r.filter(function (x) { return x.id !== t.id && x.travel_date === d && x.service_id === +$('t-svc').value && x.coach_id === +$('t-coach').value; });
+          if (dup.length) msgs.push('This service and coach is already entered for this date.');
+          if (anyLock(d)) msgs.push('Pay for this date is approved and locked. Saving will not work until an admin unlocks it.');
+          $('t-check').innerHTML = msgs.length ? '<div class="warn">⚠ ' + msgs.join('<br>⚠ ') + '</div>' : (p1 ? '<span class="okmsg">✓ No clashes found for this date.</span>' : '');
+        }).catch(function () {});
+      }
+      ['t-date', 't-svc', 't-coach', 't-p1', 't-p2'].forEach(function (k) { $(k).addEventListener('change', check); });
+      check();
+      function save(again) {
+        $('t-err').textContent = '';
+        var row = { travel_date: $('t-date').value, service_id: +$('t-svc').value || null, coach_id: +$('t-coach').value || null,
+          pilot1_id: +$('t-p1').value || null, pilot2_id: +$('t-p2').value || null, status: $('t-status').value,
+          actual_dep: $('t-dep').value || null, actual_arr: $('t-arr').value || null, remarks: $('t-rem').value.trim() || null };
+        if (!row.travel_date || !row.service_id || !row.coach_id || !row.pilot1_id) { $('t-err').textContent = 'Please fill in date, service, coach and Pilot 1.'; return; }
+        if (row.pilot1_id === row.pilot2_id) { $('t-err').textContent = 'Pilot 1 and Pilot 2 must be different people.'; return; }
+        var btns = main.querySelectorAll('button'); btns.forEach(function (b) { b.disabled = true; });
+        var op = id ? sb.from('trips').update(row).eq('id', id).select() : sb.from('trips').insert(row).select();
+        q(op).then(function (r) {
+          if (!r || !r.length) throw new Error('permission denied');
+          S.lastDate = row.travel_date; S.tripWeek = weekStart(row.travel_date);
+          toast(id ? 'Trip updated' : 'Trip saved');
+          if (again) { location.hash = '#add'; route_(); } else location.hash = '#trips';
+        }).catch(function (e) { btns.forEach(function (b) { b.disabled = false; }); $('t-err').textContent = friendly(e); });
+      }
+      $('tf').addEventListener('submit', function (e) { e.preventDefault(); save(false); });
+      if ($('t-save2')) $('t-save2').onclick = function () { save(true); };
+      if ($('t-del')) $('t-del').onclick = function () {
+        if ($('t-del').dataset.sure !== '1') { $('t-del').dataset.sure = '1'; $('t-del').textContent = 'Tap again to delete'; return; }
+        q(sb.from('trips').delete().eq('id', id).select()).then(function (r) {
+          if (!r || !r.length) throw new Error('permission denied');
+          toast('Trip deleted'); location.hash = '#trips';
+        }).catch(function (e) { $('t-err').textContent = friendly(e); });
+      };
+    });
+  }
+
+  // ---------- Pilots ----------
+  function vPilots(editId) {
+    var ws = weekStart(today());
+    return loadTrips(ws, addDays(ws, 6)).then(function (tr) {
+      var count = {}; tr.forEach(function (t) { if (t.status !== 'completed') return; [t.pilot1_id, t.pilot2_id].forEach(function (id) { if (id) count[id] = (count[id] || 0) + 1; }); });
+      var ed = editId === 'new' ? { pay_cycle: 'weekly', active: true } : (editId ? P(+editId) : null);
+      var h = '<div class="row"><h2>Pilots</h2><span class="sp"></span><input id="pl-q" placeholder="Search name or phone" aria-label="Search pilots"><a class="btn" href="#pilots/new">+ Add pilot</a></div>';
+      if (ed) {
+        h += '<div class="card"><h3>' + (ed.id ? 'Edit ' + esc(ed.full_name) : 'Add pilot') + '</h3><form id="pf" class="form" novalidate>' +
+          '<div><label for="p-name">Full name</label><input id="p-name" value="' + esc(ed.full_name || '') + '" required></div>' +
+          '<div><label for="p-phone">Mobile</label><input id="p-phone" inputmode="tel" value="' + esc(ed.phone || '') + '" placeholder="10-digit mobile"></div>' +
+          '<div><label for="p-cycle">Paid</label><select id="p-cycle"><option value="weekly"' + (ed.pay_cycle === 'weekly' ? ' selected' : '') + '>Weekly · ' + inr(S.settings.weekly_rate) + ' per trip</option><option value="monthly"' + (ed.pay_cycle === 'monthly' ? ' selected' : '') + '>Monthly · ' + inr(S.settings.monthly_rate) + ' per trip</option></select></div>' +
+          '<div><label for="p-active">Status</label><select id="p-active"><option value="1"' + (ed.active ? ' selected' : '') + '>Active</option><option value="0"' + (!ed.active ? ' selected' : '') + '>Left / inactive</option></select></div>' +
+          '<div class="full"><label for="p-notes">Notes (licence no., bank details reference, etc.)</label><input id="p-notes" value="' + esc(ed.notes || '') + '"></div>' +
+          '<div class="full"><button class="btn">Save pilot</button> <a class="btn g" href="#pilots">Cancel</a><p class="err" id="p-err"></p></div></form></div>';
+      }
+      h += '<div class="card scroll"><table id="pl-t"><tr><th>Pilot</th><th>Mobile</th><th>Paid</th><th class="r">Rate</th><th class="r">Trips this week</th><th>Status</th><th></th></tr>' +
+        S.pilots.map(function (p) {
+          return '<tr data-s="' + esc((p.full_name + ' ' + (p.phone || '')).toLowerCase()) + '"><td>' + esc(p.full_name) + '</td><td>' + (p.phone ? '<a href="tel:+91' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '<span class="tag t-warn">Add mobile</span>') +
+            '</td><td>' + (p.pay_cycle === 'monthly' ? '<span class="tag t-ok">Monthly</span>' : '<span class="tag t-info">Weekly</span>') + '</td><td class="r">' + inr(rate(p)) + '/trip</td><td class="r">' + (count[p.id] || 0) +
+            '</td><td>' + (p.active ? '<span class="tag t-ok">Active</span>' : '<span class="tag t-grey">Inactive</span>') + '</td><td><a class="iconbtn" href="#pilots/' + p.id + '">Edit</a></td></tr>';
+        }).join('') + '</table>' + (S.pilots.length ? '' : '<p class="empty">No pilots yet.</p>') + '</div>';
+      main.innerHTML = h;
+      $('pl-q').oninput = function (e) { var s = e.target.value.toLowerCase(); document.querySelectorAll('#pl-t tr[data-s]').forEach(function (r) { r.hidden = s && r.dataset.s.indexOf(s) < 0; }); };
+      if (ed) {
+        $('p-name').focus();
+        $('pf').addEventListener('submit', function (e) {
+          e.preventDefault();
+          var row = { full_name: $('p-name').value.trim().replace(/\s+/g, ' '), phone: $('p-phone').value.replace(/\D/g, '').replace(/^(91)(\d{10})$/, '$2') || null,
+            pay_cycle: $('p-cycle').value, active: $('p-active').value === '1', notes: $('p-notes').value.trim() || null };
+          if (row.full_name.length < 2) { $('p-err').textContent = 'Please enter the full name.'; return; }
+          var op = ed.id ? sb.from('pilots').update(row).eq('id', ed.id).select() : sb.from('pilots').insert(row).select();
+          q(op).then(function () { return loadRef(); }).then(function () { toast('Pilot saved'); location.hash = '#pilots'; })
+            .catch(function (er) { $('p-err').textContent = /pilots_name_uq|duplicate/i.test(er.message) ? 'A pilot with this name already exists.' : friendly(er); });
+        });
+      }
+    });
+  }
+
+  // ---------- Payments ----------
+  function vPay() {
+    var wk = S.payMode === 'week', from = wk ? S.payWeek : S.payMonth, to = wk ? addDays(from, 6) : monthEnd(from);
+    return Promise.all([loadTrips(from, to), loadAdj(from, to)]).then(function (r) {
+      var trips = sortTrips(r[0]), adj = r[1], rows = computePay(trips, adj);
+      var lock = lockFor(wk ? 'week' : 'month', from);
+      var due = rows.filter(function (x) { return x.pilot.pay_cycle === (wk ? 'weekly' : 'monthly'); });
+      var other = rows.filter(function (x) { return x.pilot.pay_cycle !== (wk ? 'weekly' : 'monthly'); });
+      var dueTotal = due.reduce(function (s, x) { return s + x.net; }, 0), otherTotal = other.reduce(function (s, x) { return s + x.net; }, 0);
+      var payDate = wk ? weeklyPayDate(from) : monthlyPayDate(from);
+      var done = trips.filter(function (t) { return t.status === 'completed'; }).length;
+      var h = '<div class="row"><h2>Payments</h2><span class="sp"></span>' +
+        '<select id="pm-mode" aria-label="Weekly or monthly"><option value="week"' + (wk ? ' selected' : '') + '>Weekly</option><option value="month"' + (!wk ? ' selected' : '') + '>Monthly</option></select>' +
+        '<div class="wknav"><button class="iconbtn" id="pm-prev" aria-label="Previous">‹</button><b>' + esc(wk ? weekLabel(from) : monthName(from)) + '</b><button class="iconbtn" id="pm-next" aria-label="Next">›</button></div></div>' +
+        '<div class="row"><span class="muted small">' + (wk ? 'Weekly pilots are paid ' + inr(S.settings.weekly_rate) + ' per trip on ' + esc(fmt(payDate, true, true)) + '. Monthly pilots\' trips this week are added to their month.'
+          : 'Monthly pilots are paid ' + inr(S.settings.monthly_rate) + ' per trip on ' + esc(fmt(payDate, true, true)) + '. Weekly pilots are shown for reference; they are paid each week.') + '</span><span class="sp"></span>' +
+        '<button class="btn g" id="pm-dl">Download Excel</button>' +
+        (S.admin ? (lock ? '<button class="btn red" id="pm-unlock">Unlock</button>' : '<button class="btn" id="pm-lock"' + (rows.length ? '' : ' disabled') + '>Approve &amp; lock</button>') : '') + '</div>' +
+        (lock ? '<div class="lock">✓ Approved and locked by ' + esc(lock.locked_by) + ' on ' + esc(fmt(lock.locked_at.slice(0, 10), false, true)) + ' (' + inr(lock.total) + '). Trips in this period can\'t be changed.</div>' : '') +
+        '<div class="grid k4">' + kpi(inr(dueTotal), (wk ? 'Weekly' : 'Monthly') + ' pilots · pay ' + fmt(payDate, true)) +
+        kpi(inr(otherTotal), wk ? 'Monthly pilots · added to month' : 'Weekly pilots · already paid weekly') + kpi(done, 'Trips done') + kpi(rows.length, 'Pilots') + '</div>';
+      if (wk) {
+        h += '<div class="card scroll"><h3>Who worked which day</h3><p class="sub" style="margin-top:-4px"><span class="seat s1">1</span>Pilot 1 <span class="seat s2" style="margin-left:10px">2</span>Pilot 2</p><table><tr><th>Pilot</th>';
+        for (var i = 0; i < 7; i++) { var d = addDays(from, i); h += '<th class="c">' + esc(fmt(d, true)) + '</th>'; }
+        h += '</tr>' + rows.map(function (x) {
+          var s = '<tr><td>' + esc(x.pilot.full_name) + '</td>';
+          for (var i = 0; i < 7; i++) { var d = addDays(from, i); s += '<td class="c">' + x.trips.filter(function (y) { return y.t.travel_date === d; }).map(function (y) { return '<span class="seat s' + y.seat + '" title="' + esc(svcLabel(V(y.t.service_id) || {})) + '">' + y.seat + '</span>'; }).join('') + '</td>'; }
+          return s + '</tr>';
+        }).join('') + '</table>' + (rows.length ? '' : '<p class="empty">No trips in this week.</p>') + '</div>';
+      }
+      function table(list, title, payOn) {
+        if (!list.length) return '';
+        var t = list.reduce(function (s, x) { return s + x.net; }, 0);
+        return '<div class="card scroll"><h3>' + esc(title) + '</h3><table><tr><th>Pilot</th><th>Mobile</th><th class="r">Trips</th><th class="r">Rate</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net</th><th>' + (payOn ? 'Pay on' : '') + '</th><th></th></tr>' +
+          list.map(function (x) {
+            return '<tr><td>' + esc(x.pilot.full_name) + '</td><td>' + esc(x.pilot.phone || '—') + '</td><td class="r">' + x.trips.length + '</td><td class="r">' + inr(x.rate) + '</td><td class="r">' + inr(x.amount) +
+              '</td><td class="r' + (x.adjTotal < 0 ? ' minus' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td><td>' + (payOn ? esc(payOn) : '') +
+              '</td><td><a class="iconbtn" href="#slip" data-slip="' + x.pilot.id + '">Slip</a></td></tr>';
+          }).join('') + '<tr class="total"><td colspan="6">Total</td><td class="r">' + inr(t) + '</td><td colspan="2"></td></tr></table></div>';
+      }
+      h += table(due, wk ? 'Weekly pilots: pay for this week' : 'Monthly pilots: pay for ' + monthName(from), fmt(payDate, true));
+      h += table(other, wk ? 'Monthly pilots: earned this week (paid at month end)' : 'Weekly pilots: earned this month (already paid weekly)', '');
+      // adjustments
+      h += '<div class="card noprint"><h3>Bonuses and deductions</h3><p class="sub" style="margin-top:-4px">For advances, fines or bonuses. A minus amount is deducted. It counts in the period of its date.</p>' +
+        (adj.length ? '<div class="scroll"><table><tr><th>Date</th><th>Pilot</th><th>Reason</th><th class="r">Amount</th><th></th></tr>' + adj.map(function (a) {
+          return '<tr><td>' + esc(fmt(a.on_date, true)) + '</td><td>' + esc(pname(a.pilot_id)) + '</td><td>' + esc(a.reason) + '</td><td class="r' + (a.amount < 0 ? ' minus' : '') + '">' + inr(a.amount) + '</td><td>' + (lock || anyLock(a.on_date) ? '' : '<button class="iconbtn" data-deladj="' + a.id + '">Remove</button>') + '</td></tr>';
+        }).join('') + '</table></div>' : '') +
+        (lock ? '' : '<form id="af" class="form" style="margin-top:12px" novalidate><div><label for="a-p">Pilot</label><select id="a-p">' + opts(S.pilots.filter(function (p) { return p.active; }), '', function (p) { return p.full_name; }, 'Choose pilot') + '</select></div>' +
+          '<div><label for="a-d">Date</label><input id="a-d" type="date" value="' + (today() >= from && today() <= to ? today() : to) + '" min="' + from + '" max="' + to + '"></div>' +
+          '<div><label for="a-amt">Amount (₹, minus to deduct)</label><input id="a-amt" inputmode="decimal" placeholder="-500"></div>' +
+          '<div class="full"><label for="a-r">Reason</label><input id="a-r" maxlength="120" placeholder="Advance recovered"></div>' +
+          '<div class="full"><button class="btn g">Add</button><p class="err" id="a-err"></p></div></form>') + '</div>';
+      main.innerHTML = h;
+      $('pm-mode').onchange = function (e) { S.payMode = e.target.value; route_(); };
+      $('pm-prev').onclick = function () { if (wk) S.payWeek = addDays(from, -7); else S.payMonth = addMonths(from, -1); route_(); };
+      $('pm-next').onclick = function () { if (wk) S.payWeek = addDays(from, 7); else S.payMonth = addMonths(from, 1); route_(); };
+      main.querySelectorAll('[data-slip]').forEach(function (a) { a.onclick = function () { S.slipPilot = +a.dataset.slip; S.slipMode = S.payMode; S.slipWeek = S.payWeek; S.slipMonth = S.payMonth; }; });
+      $('pm-dl').onclick = function () {
+        var out = [['Pilot', 'Mobile', 'Paid', 'Trips', 'Rate', 'Trip pay', 'Bonus / deduction', 'Net', 'Pay on']];
+        due.concat(other).forEach(function (x) { out.push([x.pilot.full_name, x.pilot.phone || '', x.pilot.pay_cycle, x.trips.length, x.rate, x.amount, x.adjTotal, x.net, x.pilot.pay_cycle === (wk ? 'weekly' : 'monthly') ? payDate : '']); });
+        csv('EVGO-pilot-pay-' + (wk ? 'week-' : 'month-') + from + '.csv', out);
+      };
+      if ($('pm-lock')) $('pm-lock').onclick = function () {
+        var b = $('pm-lock');
+        if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to approve ' + inr(dueTotal); return; }
+        b.disabled = true;
+        var snap = due.map(function (x) { return { pilot_id: x.pilot.id, name: x.pilot.full_name, trips: x.trips.length, rate: x.rate, amount: x.amount, adjustments: x.adjTotal, net: x.net }; });
+        q(sb.from('pay_locks').insert({ period_kind: wk ? 'week' : 'month', period_start: from, period_end: to, total: dueTotal, snapshot: { pay_date: payDate, rows: snap } }).select())
+          .then(function () { return loadRef(); }).then(function () { toast('Approved and locked'); route_(); })
+          .catch(function (e) { b.disabled = false; toast(friendly(e), true); });
+      };
+      if ($('pm-unlock')) $('pm-unlock').onclick = function () {
+        var b = $('pm-unlock');
+        if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to unlock'; return; }
+        q(sb.from('pay_locks').delete().eq('id', lock.id).select()).then(function () { return loadRef(); }).then(function () { toast('Unlocked'); route_(); }).catch(function (e) { toast(friendly(e), true); });
+      };
+      main.querySelectorAll('[data-deladj]').forEach(function (b) {
+        b.onclick = function () { q(sb.from('pilot_adjustments').delete().eq('id', +b.dataset.deladj).select()).then(function () { toast('Removed'); route_(); }).catch(function (e) { toast(friendly(e), true); }); };
+      });
+      if ($('af')) $('af').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var amt = Number(String($('a-amt').value).replace(/[₹,\s]/g, '').replace('−', '-'));
+        var row = { pilot_id: +$('a-p').value || null, on_date: $('a-d').value, amount: amt, reason: $('a-r').value.trim() };
+        if (!row.pilot_id || !row.on_date || !amt || !row.reason) { $('a-err').textContent = 'Please choose a pilot and fill in date, amount and reason.'; return; }
+        q(sb.from('pilot_adjustments').insert(row).select()).then(function () { toast('Added'); route_(); }).catch(function (er) { $('a-err').textContent = friendly(er); });
+      });
+    });
+  }
+
+  // ---------- Pay slip ----------
+  function vSlip() {
+    var wk = S.slipMode === 'week';
+    var from = wk ? (S.slipWeek || S.payWeek) : (S.slipMonth || S.payMonth), to = wk ? addDays(from, 6) : monthEnd(from);
+    if (!S.slipPilot && S.pilots[0]) S.slipPilot = S.pilots[0].id;
+    var p = P(S.slipPilot);
+    if (!p) { main.innerHTML = '<div class="card"><p class="empty">Add pilots first.</p></div>'; return; }
+    return Promise.all([loadTrips(from, to), loadAdj(from, to)]).then(function (r) {
+      var row = computePay(sortTrips(r[0]), r[1]).filter(function (x) { return x.pilot.id === p.id; })[0] || { trips: [], adj: [], rate: rate(p), amount: 0, adjTotal: 0, net: 0 };
+      var lock = lockFor(wk ? 'week' : 'month', from);
+      var cycleMatch = p.pay_cycle === (wk ? 'weekly' : 'monthly');
+      var payDate = wk ? weeklyPayDate(from) : monthlyPayDate(from);
+      var period = wk ? 'Week ' + weekLabel(from) : monthName(from);
+      var h = '<div class="row"><h2>Pay slip</h2><span class="sp"></span><select id="sl-p" aria-label="Pilot">' + opts(S.pilots, p.id, function (x) { return x.full_name; }) + '</select>' +
+        '<select id="sl-m" aria-label="Weekly or monthly"><option value="week"' + (wk ? ' selected' : '') + '>Weekly</option><option value="month"' + (!wk ? ' selected' : '') + '>Monthly</option></select>' +
+        '<div class="wknav"><button class="iconbtn" id="sl-prev" aria-label="Previous">‹</button><b>' + esc(wk ? weekLabel(from) : monthName(from)) + '</b><button class="iconbtn" id="sl-next" aria-label="Next">›</button></div></div>' +
+        '<div class="row"><span class="sp"></span>' + (p.phone ? '<a class="btn g" id="sl-wa" target="_blank" rel="noopener">Share on WhatsApp</a>' : '<span class="sub">Add a mobile number to share on WhatsApp</span>') + '<button class="btn" id="sl-print">Download PDF</button></div>' +
+        (cycleMatch ? '' : '<div class="warn noprint" style="margin-bottom:14px">' + esc(p.full_name) + ' is paid ' + p.pay_cycle + '. Switch to ' + (p.pay_cycle === 'weekly' ? 'Weekly' : 'Monthly') + ' for the slip that is actually paid.</div>') +
+        '<div class="card slip"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><img src="../assets/evgo-logo.png" alt="EVGO" style="height:28px">' +
+        (lock ? '<span class="tag t-ok">Approved</span>' : '<span class="tag t-warn">Not yet approved</span>') + '</div>' +
+        '<h3>' + esc(p.full_name) + '</h3><p class="muted small" style="margin:-4px 0 10px">' + esc(period) + ' · paid ' + p.pay_cycle + (cycleMatch ? ' · pay date ' + esc(fmt(payDate, true, true)) : '') + (p.phone ? ' · ' + esc(p.phone) : '') + '</p>' +
+        (row.trips.length ? '<div class="scroll"><table style="margin-bottom:10px"><tr><th>Date</th><th>Service</th><th>Coach</th><th>Seat</th></tr>' + row.trips.map(function (y) {
+          var v = V(y.t.service_id) || {}; return '<tr><td>' + esc(fmt(y.t.travel_date, true)) + '</td><td>' + esc(svcLabel(v)) + '</td><td>' + esc((C(y.t.coach_id) || {}).reg_no) + '</td><td>Pilot ' + y.seat + '</td></tr>';
+        }).join('') + '</table></div>' : '<p class="empty">No trips in this period.</p>') +
+        '<div class="ln"><span>Trips (' + row.trips.length + ' × ' + inr(row.rate) + ')</span><span>' + inr(row.amount) + '</span></div>' +
+        row.adj.map(function (a) { return '<div class="ln' + (a.amount < 0 ? ' minus' : '') + '"><span>' + esc(a.reason) + ' (' + esc(fmt(a.on_date)) + ')</span><span>' + inr(a.amount) + '</span></div>'; }).join('') +
+        '<div class="ln tot"><span>Net payable</span><span>' + inr(row.net) + '</span></div>' +
+        '<p class="sub" style="margin-top:14px">EVGO Private Limited · 38-3-11, Indraneela, Punnammathota, MG Road, Vijayawada 520010</p></div>';
+      main.innerHTML = h;
+      $('sl-p').onchange = function (e) { S.slipPilot = +e.target.value; route_(); };
+      $('sl-m').onchange = function (e) { S.slipMode = e.target.value; route_(); };
+      $('sl-prev').onclick = function () { if (wk) S.slipWeek = addDays(from, -7); else S.slipMonth = addMonths(from, -1); route_(); };
+      $('sl-next').onclick = function () { if (wk) S.slipWeek = addDays(from, 7); else S.slipMonth = addMonths(from, 1); route_(); };
+      $('sl-print').onclick = function () { window.print(); };
+      if ($('sl-wa')) {
+        var lines = ['*EVGO pay slip*', p.full_name, period, '', 'Trips: ' + row.trips.length + ' × ' + inr(row.rate) + ' = ' + inr(row.amount)];
+        row.adj.forEach(function (a) { lines.push(a.reason + ': ' + inr(a.amount)); });
+        lines.push('*Net payable: ' + inr(row.net) + '*');
+        if (cycleMatch) lines.push('Pay date: ' + fmt(payDate, true, true));
+        lines.push('', 'Trips:'); row.trips.forEach(function (y) { lines.push(fmt(y.t.travel_date, true) + ' ' + svcLabel(V(y.t.service_id) || {})); });
+        $('sl-wa').href = 'https://wa.me/91' + p.phone + '?text=' + encodeURIComponent(lines.join('\n'));
+      }
+    });
+  }
+
+  // ---------- Settings ----------
+  function vSettings() {
+    var st = S.settings, dis = S.admin ? '' : ' disabled';
+    var dayOpts = [1, 2, 3, 4, 5, 6, 7].map(function (d) { return '<option value="' + d + '"' + (Number(st.weekly_pay_day) === d ? ' selected' : '') + '>' + DOWL[d % 7] + '</option>'; }).join('');
+    var mdOpts = []; for (var d = 1; d <= 28; d++) mdOpts.push('<option value="' + d + '"' + (Number(st.monthly_pay_day) === d ? ' selected' : '') + '>' + d + (d === 1 ? 'st' : d === 2 ? 'nd' : d === 3 ? 'rd' : 'th') + ' of next month</option>');
+    var h = '<div class="row"><h2>Settings</h2></div>' + (S.admin ? '' : '<div class="warn" style="margin-bottom:14px">Only an admin can change pay rules and the staff list.</div>') +
+      '<div class="grid two"><div class="card"><h3>Pay per trip</h3><p class="sub" style="margin-top:-4px">One trip = one one-way run, for example Guntur → Hyderabad. Same rate for Pilot 1 and Pilot 2. Cancelled trips are not paid.</p>' +
+      '<div class="setrow"><label for="s-wr">Pilots paid weekly (₹ per trip)</label><input id="s-wr" inputmode="decimal" value="' + Number(st.weekly_rate) + '"' + dis + '></div>' +
+      '<div class="setrow"><label for="s-mr">Pilots paid monthly (₹ per trip)</label><input id="s-mr" inputmode="decimal" value="' + Number(st.monthly_rate) + '"' + dis + '></div>' +
+      '<h3 style="margin-top:16px">Pay day</h3><div class="setrow"><span>Week runs</span><span>Monday – Sunday</span></div>' +
+      '<div class="setrow"><label for="s-wd">Weekly pay day (after the week ends)</label><select id="s-wd"' + dis + '>' + dayOpts + '</select></div>' +
+      '<div class="setrow"><label for="s-md">Monthly pay day</label><select id="s-md"' + dis + '>' + mdOpts.join('') + '</select></div>' +
+      (S.admin ? '<button class="btn" id="s-save" style="margin-top:14px">Save pay rules</button><p class="sub">Approved (locked) periods keep the amounts they were approved with.</p>' : '') + '</div>' +
+      '<div class="card"><h3>Staff who can sign in</h3><div class="scroll"><table><tr><th>Email</th><th>Name</th><th>Role</th><th></th></tr>' +
+      S.staff.map(function (s) { return '<tr><td>' + esc(s.email) + '</td><td>' + esc(s.full_name || '') + '</td><td>' + (s.active ? (s.role === 'admin' ? '<span class="tag t-info">Admin</span>' : 'Command Center') : '<span class="tag t-grey">Removed</span>') + '</td><td>' + (S.admin && s.email !== S.email ? '<button class="iconbtn" data-staff="' + esc(s.email) + '" data-on="' + (s.active ? 0 : 1) + '">' + (s.active ? 'Remove' : 'Restore') + '</button>' : '') + '</td></tr>'; }).join('') + '</table></div>' +
+      (S.admin ? '<form id="sf" class="form" style="margin-top:12px;grid-template-columns:1fr 1fr" novalidate><div><label for="sf-e">Email</label><input id="sf-e" type="email"></div><div><label for="sf-n">Name</label><input id="sf-n"></div>' +
+        '<div><label for="sf-r">Role</label><select id="sf-r"><option value="executive">Command Center</option><option value="admin">Admin</option></select></div><div style="align-self:end"><button class="btn g">Add staff</button></div><p class="err full" id="sf-err"></p></form>' +
+        '<p class="sub">Command Center staff can add and edit trips, pilots, bonuses and deductions. Only admins can delete trips, approve pay, change pay rules and staff.</p>' : '') + '</div></div>' +
+      '<div class="grid two"><div class="card"><h3>Coaches</h3><table>' + S.coaches.map(function (c) { return '<tr><td>' + esc(c.reg_no) + '</td><td>' + (c.active ? '' : '<span class="tag t-grey">Retired</span>') + '</td><td class="r"><button class="iconbtn" data-coach="' + c.id + '" data-on="' + (c.active ? 0 : 1) + '">' + (c.active ? 'Retire' : 'Restore') + '</button></td></tr>'; }).join('') + '</table>' +
+      '<form id="cf" class="row" style="margin:12px 0 0" novalidate><input id="cf-r" placeholder="AP39 WV 1147" aria-label="Coach number"><button class="btn g">Add coach</button></form><p class="err" id="cf-err"></p></div>' +
+      '<div class="card"><h3>Services</h3><div class="scroll"><table>' + S.services.map(function (v) { return '<tr><td class="svc">' + hhmm(v.dep_time) + '</td><td>' + esc(route(v)) + '</td><td class="sub">' + esc(v.code) + '</td><td>' + (v.active ? '' : '<span class="tag t-grey">Stopped</span>') + '</td><td class="r"><button class="iconbtn" data-svc="' + v.id + '" data-on="' + (v.active ? 0 : 1) + '">' + (v.active ? 'Stop' : 'Restore') + '</button></td></tr>'; }).join('') + '</table></div>' +
+      '<form id="vf" class="form" style="margin-top:12px" novalidate><div><label for="vf-t">Departs</label><input id="vf-t" type="time"></div><div><label for="vf-o">From</label><input id="vf-o" placeholder="Guntur"></div><div><label for="vf-d">To</label><input id="vf-d" placeholder="Hyderabad"></div>' +
+      '<div class="full"><label for="vf-c">Service number</label><input id="vf-c" placeholder="EVGO-0415-GNT--HYB"></div><div class="full"><button class="btn g">Add service</button><p class="err" id="vf-err"></p></div></form></div></div>';
+    main.innerHTML = h;
+    function after(p, msg, errEl) { return q(p).then(function (r) { if (r && Array.isArray(r) && !r.length) throw new Error('permission denied'); return loadRef(); }).then(function () { toast(msg); route_(); }).catch(function (e) { if (errEl) $(errEl).textContent = friendly(e); else toast(friendly(e), true); }); }
+    if ($('s-save')) $('s-save').onclick = function () {
+      var wr = Number($('s-wr').value), mr = Number($('s-mr').value);
+      if (!(wr > 0) || !(mr > 0)) { toast('Rates must be numbers above zero.', true); return; }
+      after(sb.from('pay_settings').update({ weekly_rate: wr, monthly_rate: mr, weekly_pay_day: +$('s-wd').value, monthly_pay_day: +$('s-md').value, updated_by: S.email, updated_at: new Date().toISOString() }).eq('id', 1).select(), 'Pay rules saved');
+    };
+    main.querySelectorAll('[data-staff]').forEach(function (b) { b.onclick = function () { after(sb.from('pilot_staff').update({ active: b.dataset.on === '1' }).eq('email', b.dataset.staff).select(), 'Staff updated'); }; });
+    main.querySelectorAll('[data-coach]').forEach(function (b) { b.onclick = function () { after(sb.from('coaches').update({ active: b.dataset.on === '1' }).eq('id', +b.dataset.coach).select(), 'Coach updated'); }; });
+    main.querySelectorAll('[data-svc]').forEach(function (b) { b.onclick = function () { after(sb.from('services').update({ active: b.dataset.on === '1' }).eq('id', +b.dataset.svc).select(), 'Service updated'); }; });
+    if ($('sf')) $('sf').addEventListener('submit', function (e) {
+      e.preventDefault(); var em = $('sf-e').value.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { $('sf-err').textContent = 'Please enter a valid email.'; return; }
+      after(sb.from('pilot_staff').upsert({ email: em, full_name: $('sf-n').value.trim() || null, role: $('sf-r').value, active: true }).select(), 'Staff added', 'sf-err');
+    });
+    $('cf').addEventListener('submit', function (e) {
+      e.preventDefault(); var r = $('cf-r').value.trim().toUpperCase().replace(/\s+/g, ' ');
+      if (r.length < 4) { $('cf-err').textContent = 'Enter the coach registration number.'; return; }
+      after(sb.from('coaches').insert({ reg_no: r }).select(), 'Coach added', 'cf-err');
+    });
+    $('vf').addEventListener('submit', function (e) {
+      e.preventDefault(); var row = { dep_time: $('vf-t').value, origin: $('vf-o').value.trim(), destination: $('vf-d').value.trim(), code: $('vf-c').value.trim().toUpperCase() };
+      if (!row.dep_time || !row.origin || !row.destination || !row.code) { $('vf-err').textContent = 'Fill in departure time, from, to and service number.'; return; }
+      after(sb.from('services').insert(row).select(), 'Service added', 'vf-err');
+    });
+  }
+
+  // ---------- boot ----------
+  sb.auth.getSession().then(function (r) {
+    var s = r && r.data && r.data.session;
+    if (s) start(s); else showLogin();
+  }, showLogin);
+})();

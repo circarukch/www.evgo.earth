@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /
+Disallow: /pilots/
 
 Sitemap: https://www.evgo.earth/sitemap.xml
