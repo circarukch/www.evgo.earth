@@ -267,10 +267,10 @@
         '<select id="fl-pilot">' + opts(S.pilots, f.pilot, function (p) { return p.full_name; }, 'All pilots') + '</select><span class="sp"></span>' +
         '<button class="btn g" id="dl">Download Excel</button><a class="btn" href="#add">+ Add trip</a></div>' +
         (lk ? '<div class="lock">✓ Some trips in this week are already paid, so they can\'t be changed (shown as Paid).</div>' : '') +
-        '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + kpi(list.length - done.length, 'Cancelled') + '</div>';
+        '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + kpi(done.reduce(function (n, t) { return n + (t.pilot2_id ? 2 : 1); }, 0), 'Pilot trips (paid per trip)') + '</div>';
       if (!list.length) h += '<div class="card"><p class="empty">No trips in this week yet. Use <a href="#add">Trips</a> to add one.</p></div>';
       else {
-        h += '<div class="card scroll"><table><tr><th>Dep</th><th>Route</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th>Status</th><th></th></tr>';
+        h += '<div class="card scroll"><table><tr><th>Dep</th><th>Route</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th></th><th></th></tr>';
         var last = '';
         list.forEach(function (t) {
           if (t.travel_date !== last) {
@@ -279,10 +279,9 @@
             h += '<tr class="day"><td colspan="8">' + esc(fmt(last, true, true)) + ' · ' + n + ' trip' + (n > 1 ? 's' : '') + '</td></tr>';
           }
           var v = V(t.service_id) || {}, c = C(t.coach_id) || {};
-          var time = hhmm(t.actual_dep) && hhmm(t.actual_dep) !== hhmm(depOf(t)) ? '<div class="sub">left ' + hhmm(t.actual_dep) + '</div>' : '';
-          h += '<tr class="' + (t.status === 'cancelled' ? 'cancel' : '') + '"><td class="svc">' + hhmm(depOf(t)) + time + '</td><td>' + esc(tripRoute(t)) + (t.remarks ? '<div class="sub">' + esc(t.remarks) + '</div>' : '') + '</td><td class="sub">' + esc(tripCode(t)) + '</td><td>' + esc(c.reg_no) +
+          h += '<tr class="' + (t.status === 'cancelled' ? 'cancel' : '') + '"><td class="svc">' + hhmm(depOf(t)) + '</td><td>' + esc(tripRoute(t)) + (t.remarks ? '<div class="sub">' + esc(t.remarks) + '</div>' : '') + '</td><td class="sub">' + esc(tripCode(t)) + '</td><td>' + esc(c.reg_no) +
             '</td><td><span class="seat s1">1</span>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? '<span class="seat s2">2</span>' + esc(pname(t.pilot2_id)) : '<span class="sub">—</span>') +
-            '</td><td>' + (t.status === 'completed' ? '<span class="tag t-ok">Completed</span>' : '<span class="tag t-bad">Cancelled</span>') + edited(t.edit_count, '#add/' + t.id) +
+            '</td><td>' + (t.status === 'cancelled' ? '<span class="tag t-bad">Cancelled</span>' : '') + edited(t.edit_count, '#add/' + t.id) +
             '</td><td>' + (paid[t.id] ? '<span class="tag t-ok">Paid</span>' : '<a class="iconbtn" href="#add/' + t.id + '">Edit</a>') + '</td></tr>';
         });
         h += '</table></div>';
@@ -293,10 +292,10 @@
       $('wk-now').onclick = function () { S.tripWeek = weekStart(today()); route_(); };
       ['coach', 'svc', 'pilot'].forEach(function (k) { $('fl-' + k).onchange = function (e) { S.filt[k] = e.target.value; route_(); }; });
       $('dl').onclick = function () {
-        var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'Status', 'Actual dep', 'Actual arr', 'Remarks', 'Edits']];
+        var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'Remarks', 'Edits']];
         list.forEach(function (t) {
           var v = V(t.service_id) || {}, p1 = P(t.pilot1_id) || {}, p2 = P(t.pilot2_id) || {};
-          rows.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], tripCode(t), hhmm(depOf(t)), tripRoute(t), (C(t.coach_id) || {}).reg_no, p1.full_name, p1.phone, p2.full_name || '', p2.phone || '', t.status, hhmm(t.actual_dep), hhmm(t.actual_arr), t.remarks || '', t.edit_count || 0]);
+          rows.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], tripCode(t), hhmm(depOf(t)), tripRoute(t), (C(t.coach_id) || {}).reg_no, p1.full_name, p1.phone, p2.full_name || '', p2.phone || '', t.remarks || '', t.edit_count || 0]);
         });
         csv('EVGO-trips-' + ws + '.csv', rows);
       };
@@ -313,14 +312,10 @@
       main.innerHTML = '<div class="row"><h2>' + (id ? 'Edit trip' : 'Trips: add a trip') + '</h2><span class="sp"></span><a class="btn g" href="#trips">See trip register</a></div><div class="card"><form id="tf" class="form" novalidate>' +
         '<div><label for="t-date">Travel date</label><input id="t-date" type="date" value="' + t.travel_date + '" required></div>' +
         '<div><label for="t-svc">Service (route)</label><select id="t-svc" required></select><div class="hint" id="t-code"></div></div>' +
-        '<div><label for="t-dt">Departure time</label><input id="t-dt" type="time" value="' + hhmm(t.dep_time) + '" required><div class="hint">Filled from the service. Change it if today\'s timing is different.</div></div>' +
         '<div><label for="t-coach">Coach</label><select id="t-coach" required></select></div>' +
         '<div><label for="t-p1">Pilot 1</label><select id="t-p1" required></select></div>' +
         '<div><label for="t-p2">Pilot 2</label><select id="t-p2"></select></div>' +
-        '<div><label for="t-status">Trip status</label><select id="t-status"><option value="completed"' + (t.status === 'completed' ? ' selected' : '') + '>Completed</option><option value="cancelled"' + (t.status === 'cancelled' ? ' selected' : '') + '>Cancelled (not paid)</option></select></div>' +
-        '<div><label for="t-dep">Actual departure (optional)</label><input id="t-dep" type="time" value="' + hhmm(t.actual_dep) + '"></div>' +
-        '<div><label for="t-arr">Actual arrival (optional)</label><input id="t-arr" type="time" value="' + hhmm(t.actual_arr) + '"></div>' +
-        '<div><label for="t-rem">Remarks</label><input id="t-rem" maxlength="200" value="' + esc(t.remarks || '') + '"></div>' +
+        '<div class="full"><label for="t-rem">Remarks</label><input id="t-rem" maxlength="200" value="' + esc(t.remarks || '') + '"></div>' +
         '<div class="full" id="t-check"></div>' +
         '<div class="full"><button class="btn" id="t-save">' + (id ? 'Save changes' : 'Save trip') + '</button> ' +
         (id ? '<a class="btn g" href="#trips">Back</a>' + (S.admin ? ' <button type="button" class="btn red" id="t-del">Delete trip</button>' : '') : '<button type="button" class="btn g" id="t-save2">Save and add another</button>') +
@@ -334,10 +329,6 @@
       };
       function fill(k, val) { var el = $(k); el.innerHTML = SEL[k](); el.value = val == null ? '' : String(val); if (el.value !== String(val == null ? '' : val)) el.value = ''; el.dataset.prev = el.value; }
       fill('t-svc', t.service_id); fill('t-coach', t.coach_id); fill('t-p1', t.pilot1_id); fill('t-p2', t.pilot2_id);
-      if (!$('t-dt').value && t.service_id) $('t-dt').value = hhmm((V(t.service_id) || {}).dep_time);
-      var dtTouched = !!id;
-      $('t-dt').addEventListener('input', function () { dtTouched = true; });
-      $('t-svc').addEventListener('change', function () { var v = V(+$('t-svc').value); if (v && (!dtTouched || !$('t-dt').value)) $('t-dt').value = hhmm(v.dep_time); });
       [['t-svc', 'service'], ['t-coach', 'coach'], ['t-p1', 'pilot'], ['t-p2', 'pilot']].forEach(function (x) {
         inlineAdd($(x[0]), x[1], function (newId) {
           if (x[1] === 'pilot') { var o1 = $('t-p1').value, o2 = $('t-p2').value; fill('t-p1', x[0] === 't-p1' ? newId : o1 === NEW ? '' : o1); fill('t-p2', x[0] === 't-p2' ? newId : o2 === NEW ? '' : o2); }
@@ -348,7 +339,7 @@
       if (id) history('trips', t.id, $('t-hist'));
       var dayTrips = [], dayFor = '';
       function check() {
-        var v = V(+$('t-svc').value); $('t-code').textContent = v ? 'Service no. ' + v.code : '';
+        var v = V(+$('t-svc').value); $('t-code').textContent = v ? 'Departs ' + hhmm(v.dep_time) + ' · Service no. ' + v.code : '';
         var d = $('t-date').value; if (!d) return;
         var go = d === dayFor ? Promise.resolve(dayTrips) : loadTrips(addDays(d, -1), addDays(d, 1)).then(function (r) { dayFor = d; dayTrips = r; return r; });
         go.then(function (r) {
@@ -370,12 +361,11 @@
       function save(again) {
         $('t-err').textContent = '';
         var sv = V(+$('t-svc').value) || {};
-        var row = { travel_date: $('t-date').value, dep_time: $('t-dt').value || null, service_id: +$('t-svc').value || null,
+        var row = { travel_date: $('t-date').value, dep_time: sv.dep_time || null, service_id: +$('t-svc').value || null,
           service_code: sv.code || null, origin: sv.origin || null, destination: sv.destination || null, coach_id: +$('t-coach').value || null,
-          pilot1_id: +$('t-p1').value || null, pilot2_id: +$('t-p2').value || null, status: $('t-status').value,
-          actual_dep: $('t-dep').value || null, actual_arr: $('t-arr').value || null, remarks: $('t-rem').value.trim() || null };
-        if (!row.travel_date || !row.service_id || !row.coach_id || !row.pilot1_id || !row.dep_time) { $('t-err').textContent = 'Please fill in date, service, departure time, coach and Pilot 1.'; return; }
-        if (id && row.service_id === t.service_id && t.service_code) { row.service_code = t.service_code; row.origin = t.origin; row.destination = t.destination; }
+          pilot1_id: +$('t-p1').value || null, pilot2_id: +$('t-p2').value || null, status: 'completed', remarks: $('t-rem').value.trim() || null };
+        if (!row.travel_date || !row.service_id || !row.coach_id || !row.pilot1_id) { $('t-err').textContent = 'Please fill in date, service, coach and Pilot 1.'; return; }
+        if (id && row.service_id === t.service_id && t.service_code) { row.service_code = t.service_code; row.origin = t.origin; row.destination = t.destination; row.dep_time = t.dep_time || row.dep_time; }
         if (row.pilot1_id === row.pilot2_id) { $('t-err').textContent = 'Pilot 1 and Pilot 2 must be different people.'; return; }
         var btns = main.querySelectorAll('button'); btns.forEach(function (b) { b.disabled = true; });
         var op = id ? sb.from('trips').update(row).eq('id', id).select() : sb.from('trips').insert(row).select();
