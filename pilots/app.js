@@ -84,7 +84,7 @@
       S.pilots = r[0]; S.coaches = r[1]; S.services = r[2]; S.staff = r[3]; S.settings = r[4][0] || { weekly_rate: 350, monthly_rate: 450, weekly_pay_day: 1, monthly_pay_day: 1 }; S.locks = r[5];
       var me = S.staff.filter(function (s) { return s.email === S.email; })[0];
       S.admin = !!(me && me.role === 'admin');
-      $('who-role').textContent = (S.admin ? 'Admin' : 'Command Center') + ' · ';
+      $('who-role').textContent = (S.admin ? 'Admin' : 'Command Center Executive') + ' · ';
     });
   }
   function loadTrips(from, to) {
@@ -151,7 +151,7 @@
     q(sb.rpc('pilot_is_staff')).then(function (ok) {
       if (!ok) {
         sb.auth.signOut();
-        showLogin(); $('err-email').textContent = S.email + ' is not on the staff list. Ask the admin to add you.';
+        showLogin(); $('err-email').textContent = S.email + ' is not on the Command Center Executives list. Ask the admin to add you.';
         return;
       }
       $('who-email').textContent = S.email;
@@ -610,7 +610,7 @@
     var st = S.settings, dis = S.admin ? '' : ' disabled';
     var dayOpts = [1, 2, 3, 4, 5, 6, 7].map(function (d) { return '<option value="' + d + '"' + (Number(st.weekly_pay_day) === d ? ' selected' : '') + '>' + DOWL[d % 7] + '</option>'; }).join('');
     var mdOpts = []; for (var d = 1; d <= 28; d++) mdOpts.push('<option value="' + d + '"' + (Number(st.monthly_pay_day) === d ? ' selected' : '') + '>' + d + (d === 1 ? 'st' : d === 2 ? 'nd' : d === 3 ? 'rd' : 'th') + ' of next month</option>');
-    var h = '<div class="row"><h2>Settings</h2></div>' + (S.admin ? '' : '<div class="warn" style="margin-bottom:14px">Only an admin can change pay rules and the staff list.</div>') +
+    var h = '<div class="row"><h2>Settings</h2></div>' + (S.admin ? '' : '<div class="warn" style="margin-bottom:14px">Only an admin can change pay rules and the Command Center Executives list.</div>') +
       '<div class="grid two"><div class="card"><h3>Pay per trip</h3><p class="sub" style="margin-top:-4px">One trip = one one-way run, for example Guntur → Hyderabad. Same rate for Pilot 1 and Pilot 2. Cancelled trips are not paid.</p>' +
       '<div class="setrow"><label for="s-wr">Pilots paid weekly (₹ per trip)</label><input id="s-wr" inputmode="decimal" value="' + Number(st.weekly_rate) + '"' + dis + '></div>' +
       '<div class="setrow"><label for="s-mr">Pilots paid monthly (₹ per trip)</label><input id="s-mr" inputmode="decimal" value="' + Number(st.monthly_rate) + '"' + dis + '></div>' +
@@ -618,22 +618,22 @@
       '<div class="setrow"><label for="s-wd">Weekly pay day (after the week ends)</label><select id="s-wd"' + dis + '>' + dayOpts + '</select></div>' +
       '<div class="setrow"><label for="s-md">Monthly pay day</label><select id="s-md"' + dis + '>' + mdOpts.join('') + '</select></div>' +
       (S.admin ? '<button class="btn" id="s-save" style="margin-top:14px">Save pay rules</button><p class="sub">Approved (locked) periods keep the amounts they were approved with.</p>' : '') + '</div>' +
-      '<div class="card"><h3>Staff who can sign in</h3><div class="scroll"><table><tr><th>Email</th><th>Name</th><th>Role</th><th></th></tr>' +
-      S.staff.map(function (s) { return '<tr><td>' + esc(s.email) + '</td><td>' + esc(s.full_name || '') + '</td><td>' + (s.active ? (s.role === 'admin' ? '<span class="tag t-info">Admin</span>' : 'Command Center') : '<span class="tag t-grey">Removed</span>') + '</td><td>' + (S.admin && s.email !== S.email ? '<button class="iconbtn" data-staff="' + esc(s.email) + '" data-on="' + (s.active ? 0 : 1) + '">' + (s.active ? 'Remove' : 'Restore') + '</button>' : '') + '</td></tr>'; }).join('') + '</table></div>' +
+      '<div class="card"><h3>Command Center Executives who can sign in</h3><div class="scroll"><table><tr><th>Email</th><th>Name</th><th>Role</th><th></th></tr>' +
+      S.staff.map(function (s) { return '<tr><td>' + esc(s.email) + '</td><td>' + esc(s.full_name || '') + '</td><td>' + (s.active ? (s.role === 'admin' ? '<span class="tag t-info">Admin</span>' : 'Command Center Executive') : '<span class="tag t-grey">Removed</span>') + '</td><td>' + (S.admin && s.email !== S.email ? '<button class="iconbtn" data-staff="' + esc(s.email) + '" data-on="' + (s.active ? 0 : 1) + '">' + (s.active ? 'Remove' : 'Restore') + '</button>' : '') + '</td></tr>'; }).join('') + '</table></div>' +
       (S.admin ? '<form id="sf" class="form" style="margin-top:12px;grid-template-columns:1fr 1fr" novalidate><div><label for="sf-e">Email</label><input id="sf-e" type="email"></div><div><label for="sf-n">Name</label><input id="sf-n"></div>' +
-        '<div><label for="sf-r">Role</label><select id="sf-r"><option value="executive">Command Center</option><option value="admin">Admin</option></select></div><div style="align-self:end"><button class="btn g">Add staff</button></div><p class="err full" id="sf-err"></p></form>' +
-        '<p class="sub">Command Center staff can add and edit trips, pilots, coaches, routes, bonuses and deductions. Only admins can delete trips, approve pay, change pay rules and staff.</p>' : '') + '</div></div>';
+        '<div><label for="sf-r">Role</label><select id="sf-r"><option value="executive">Command Center Executive</option><option value="admin">Admin</option></select></div><div style="align-self:end"><button class="btn g">Add executive</button></div><p class="err full" id="sf-err"></p></form>' +
+        '<p class="sub">Command Center Executives can add and edit trips, pilots, coaches, routes, bonuses and deductions. Only admins can delete trips, approve pay, and change pay rules and the executives list.</p>' : '') + '</div></div>';
     main.innerHTML = h;
     if ($('s-save')) $('s-save').onclick = function () {
       var wr = Number($('s-wr').value), mr = Number($('s-mr').value);
       if (!(wr > 0) || !(mr > 0)) { toast('Rates must be numbers above zero.', true); return; }
       after(sb.from('pay_settings').update({ weekly_rate: wr, monthly_rate: mr, weekly_pay_day: +$('s-wd').value, monthly_pay_day: +$('s-md').value, updated_by: S.email, updated_at: new Date().toISOString() }).eq('id', 1).select(), 'Pay rules saved');
     };
-    main.querySelectorAll('[data-staff]').forEach(function (b) { b.onclick = function () { after(sb.from('pilot_staff').update({ active: b.dataset.on === '1' }).eq('email', b.dataset.staff).select(), 'Staff updated'); }; });
+    main.querySelectorAll('[data-staff]').forEach(function (b) { b.onclick = function () { after(sb.from('pilot_staff').update({ active: b.dataset.on === '1' }).eq('email', b.dataset.staff).select(), 'Executive updated'); }; });
     if ($('sf')) $('sf').addEventListener('submit', function (e) {
       e.preventDefault(); var em = $('sf-e').value.trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { $('sf-err').textContent = 'Please enter a valid email.'; return; }
-      after(sb.from('pilot_staff').upsert({ email: em, full_name: $('sf-n').value.trim() || null, role: $('sf-r').value, active: true }).select(), 'Staff added', 'sf-err');
+      after(sb.from('pilot_staff').upsert({ email: em, full_name: $('sf-n').value.trim() || null, role: $('sf-r').value, active: true }).select(), 'Executive added', 'sf-err');
     });
   }
 
