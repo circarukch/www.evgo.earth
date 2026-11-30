@@ -25,6 +25,23 @@
   function fmt(s, withDow, withYear) { var d = parse(s); return (withDow ? DOW[d.getUTCDay()] + ' ' : '') + d.getUTCDate() + ' ' + MON[d.getUTCMonth()] + (withYear ? ' ' + d.getUTCFullYear() : ''); }
   function monthName(s) { var d = parse(s); return MONL[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); }
   function weekLabel(ws) { var we = addDays(ws, 6); return fmt(ws, true) + ' – ' + fmt(we, true, true); }
+  function rangeLabel(f, t) { return f === t ? fmt(f, true, true) : fmt(f, true, f.slice(0, 4) !== t.slice(0, 4)) + ' – ' + fmt(t, true, true); }
+  // From/To calendar range with quick picks. set(from, to) is called on change.
+  function rangeBar(px, f, t) {
+    return '<div class="range"><label class="rl" for="' + px + '-from">From</label><input id="' + px + '-from" type="date" value="' + f + '">' +
+      '<label class="rl" for="' + px + '-to">To</label><input id="' + px + '-to" type="date" value="' + t + '">' +
+      '<select id="' + px + '-quick" aria-label="Quick pick"><option value="">Quick pick…</option><option value="tw">This week</option><option value="lw">Last week</option><option value="tm">This month</option><option value="lm">Last month</option></select></div>';
+  }
+  function bindRange(px, set) {
+    function go(f, t) { if (!f || !t) return; if (f > t) { var x = f; f = t; t = x; } set(f, t); route_(); }
+    $(px + '-from').onchange = function () { go($(px + '-from').value, $(px + '-to').value); };
+    $(px + '-to').onchange = function () { go($(px + '-from').value, $(px + '-to').value); };
+    $(px + '-quick').onchange = function (e) {
+      var d = today(), w = weekStart(d), m = monthStart(d), v = e.target.value;
+      if (v === 'tw') go(w, addDays(w, 6)); else if (v === 'lw') go(addDays(w, -7), addDays(w, -1));
+      else if (v === 'tm') go(m, monthEnd(m)); else if (v === 'lm') { var lm = addMonths(m, -1); go(lm, monthEnd(lm)); }
+    };
+  }
   function hhmm(t) { return t ? String(t).slice(0, 5) : ''; }
   function toast(msg, bad) {
     var t = $('toast'); t.textContent = msg; t.className = 'toast' + (bad ? ' bad' : ''); t.hidden = false;
@@ -61,8 +78,8 @@
 
   // ---------- state ----------
   var S = { email: '', admin: false, pilots: [], coaches: [], services: [], staff: [], settings: null, locks: [],
-    tripWeek: weekStart(today()), payMode: 'week', payWeek: addDays(weekStart(today()), -7), payMonth: monthStart(today()),
-    slipPilot: null, slipMode: 'week', filt: { coach: '', svc: '', pilot: '' } };
+    reg: { from: weekStart(today()), to: addDays(weekStart(today()), 6) }, payMode: 'week',
+    pay: { from: addDays(weekStart(today()), -7), to: addDays(weekStart(today()), -1) }, slipPilot: null, slipMode: 'week', filt: { coach: '', svc: '', pilot: '' } };
   function P(id) { for (var i = 0; i < S.pilots.length; i++) if (S.pilots[i].id === id) return S.pilots[i]; return null; }
   function C(id) { for (var i = 0; i < S.coaches.length; i++) if (S.coaches[i].id === id) return S.coaches[i]; return null; }
   function V(id) { for (var i = 0; i < S.services.length; i++) if (S.services[i].id === id) return S.services[i]; return null; }
@@ -71,9 +88,12 @@
   function defRate(cycle) { return Number(cycle === 'monthly' ? S.settings.monthly_rate : S.settings.weekly_rate); }
   function rateFor(p, cycle) { var v = cycle === 'monthly' ? p.monthly_rate : p.weekly_rate; return v != null && v !== '' ? Number(v) : defRate(cycle); }
   function runOf(id) { for (var i = 0; i < S.locks.length; i++) if (S.locks[i].id === id) return S.locks[i]; return null; }
-  function runLabel(r) { return r ? (r.period_kind === 'month' ? 'monthly pay of ' + monthName(r.period_start) : 'weekly pay of ' + weekLabel(r.period_start)) : 'a pay run'; }
-  function weeklyPayDate(ws) { return addDays(ws, 6 + Number(S.settings.weekly_pay_day)); } // day after Sunday = Monday (1)
-  function monthlyPayDate(ms) { var n = addMonths(ms, 1); return n.slice(0, 8) + pad(Number(S.settings.monthly_pay_day)); }
+  function runLabel(r) { return r ? (r.period_kind === 'month' ? 'Monthly pay' : 'Weekly pay') + ', ' + rangeLabel(r.period_start, r.period_end) : 'a pay run'; }
+  // Pay date for dates ending on 'to': weekly = the next chosen weekday after 'to'; monthly = chosen day of the month after 'to'.
+  function payDateFor(mode, to) {
+    if (mode === 'month') { var n = addMonths(to, 1); return n.slice(0, 8) + pad(Number(S.settings.monthly_pay_day)); }
+    var wd = Number(S.settings.weekly_pay_day) % 7, d = addDays(to, 1); while (parse(d).getUTCDay() !== wd) d = addDays(d, 1); return d;
+  }
 
   function loadRef() {
     return Promise.all([
@@ -250,7 +270,7 @@
 
   // ---------- Trip register ----------
   function vTrips() {
-    var ws = S.tripWeek, we = addDays(ws, 6);
+    var ws = S.reg.from, we = S.reg.to;
     return Promise.all([loadTrips(ws, we), loadItems(ws, we)]).then(function (rr) {
       var all = rr[0], paid = paidSet(rr[1]);
       sortTrips(all);
@@ -263,15 +283,14 @@
       var coaches = {}; done.forEach(function (t) { coaches[t.coach_id] = 1; });
       var lk = Object.keys(paid).length;
       var h = '<div class="row"><h2>Trip register</h2><span class="sp"></span>' +
-        '<div class="wknav"><button class="iconbtn" id="wk-prev" aria-label="Previous week">‹</button><b>' + esc(weekLabel(ws)) + '</b><button class="iconbtn" id="wk-next" aria-label="Next week">›</button>' +
-        '<button class="iconbtn" id="wk-now">This week</button></div></div>' +
+        rangeBar('rg', ws, we) + '</div>' +
         '<div class="row"><select id="fl-coach">' + opts(S.coaches, f.coach, function (c) { return c.reg_no; }, 'All coaches') + '</select>' +
         '<select id="fl-svc">' + opts(S.services, f.svc, svcLabel, 'All services') + '</select>' +
         '<select id="fl-pilot">' + opts(S.pilots, f.pilot, function (p) { return p.full_name; }, 'All pilots') + '</select><span class="sp"></span>' +
         '<button class="btn g" id="dl">Download Excel</button><a class="btn" href="#add">+ Add trip</a></div>' +
-        (lk ? '<div class="lock">✓ Some trips in this week are already paid, so they can\'t be changed (shown as Paid).</div>' : '') +
+        (lk ? '<div class="lock">✓ Some trips in these dates are already paid, so they can\'t be changed (shown as Paid).</div>' : '') +
         '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + kpi(done.reduce(function (n, t) { return n + (t.pilot2_id ? 2 : 1); }, 0), 'Pilot trips (paid per trip)') + '</div>';
-      if (!list.length) h += '<div class="card"><p class="empty">No trips in this week yet. Use <a href="#add">Trips</a> to add one.</p></div>';
+      if (!list.length) h += '<div class="card"><p class="empty">No trips in these dates yet. Use <a href="#add">Trips</a> to add one.</p></div>';
       else {
         h += '<div class="card scroll"><table><tr><th>Dep</th><th>Route</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th></th><th></th></tr>';
         var last = '';
@@ -290,9 +309,7 @@
         h += '</table></div>';
       }
       main.innerHTML = h;
-      $('wk-prev').onclick = function () { S.tripWeek = addDays(ws, -7); route_(); };
-      $('wk-next').onclick = function () { S.tripWeek = addDays(ws, 7); route_(); };
-      $('wk-now').onclick = function () { S.tripWeek = weekStart(today()); route_(); };
+      bindRange('rg', function (f, t) { S.reg = { from: f, to: t }; });
       ['coach', 'svc', 'pilot'].forEach(function (k) { $('fl-' + k).onchange = function (e) { S.filt[k] = e.target.value; route_(); }; });
       $('dl').onclick = function () {
         var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'Remarks', 'Edits']];
@@ -374,7 +391,7 @@
         var op = id ? sb.from('trips').update(row).eq('id', id).select() : sb.from('trips').insert(row).select();
         q(op).then(function (r) {
           if (!r || !r.length) throw new Error('permission denied');
-          S.lastDate = row.travel_date; S.tripWeek = weekStart(row.travel_date);
+          S.lastDate = row.travel_date; if (row.travel_date < S.reg.from || row.travel_date > S.reg.to) S.reg = { from: weekStart(row.travel_date), to: addDays(weekStart(row.travel_date), 6) };
           toast(id ? 'Trip updated' : 'Trip saved');
           if (again) { location.hash = '#add'; route_(); } else location.hash = '#trips';
         }).catch(function (e) { btns.forEach(function (b) { b.disabled = false; }); $('t-err').textContent = friendly(e); });
@@ -450,7 +467,8 @@
       '<div class="card"><h3>Services (route and timing)</h3><div class="scroll"><table><tr><th>Departs</th><th>Route</th><th>Service no.</th><th>Status</th><th></th></tr>' +
       S.services.map(function (v) {
         if (ek[0] === 's' && +ek[1] === v.id) return '<tr><td colspan="5"><form id="se" class="form" novalidate><div><label for="se-t">Departs</label><input id="se-t" type="time" value="' + hhmm(v.dep_time) + '"></div><div><label for="se-o">From</label><input id="se-o" value="' + esc(v.origin) + '"></div><div><label for="se-d">To</label><input id="se-d" value="' + esc(v.destination) + '"></div>' +
-          '<div class="full"><label for="se-c">Service number</label><input id="se-c" value="' + esc(v.code) + '"></div><div class="full hint">Trips already entered keep their own departure time. If the route itself changes, it is better to add a new service and stop this one, so past trips stay correct.</div>' +
+          '<div class="full"><label for="se-c">Service number</label><input id="se-c" value="' + esc(v.code) + '"></div><div class="full hint">Trips already entered keep their own service number, route and time. If the route itself changes, it is better to add a new service and stop this one, so past trips stay correct.</div>' +
+          '<label class="full chk"><input type="checkbox" id="se-fix"> Also correct trips already entered with this service (not yet paid). Use this for spelling mistakes.</label>' +
           '<div class="full"><button class="btn sm">Save</button> <a class="linkbtn" href="#lists">Cancel</a><p class="err" id="se-err"></p></div></form><div id="se-hist"></div></td></tr>';
         return '<tr><td class="svc">' + hhmm(v.dep_time) + '</td><td>' + esc(route(v)) + '</td><td class="sub">' + esc(v.code) + '</td><td>' + (v.active ? '<span class="tag t-ok">Running</span>' : '<span class="tag t-grey">Stopped</span>') +
           '</td><td class="r"><a class="iconbtn" href="#lists/s-' + v.id + '">Edit</a> <button class="iconbtn" data-svc="' + v.id + '" data-on="' + (v.active ? 0 : 1) + '">' + (v.active ? 'Stop' : 'Restore') + '</button></td></tr>';
@@ -481,40 +499,50 @@
       $('se').addEventListener('submit', function (e) {
         e.preventDefault(); var row = { dep_time: $('se-t').value, origin: $('se-o').value.trim(), destination: $('se-d').value.trim(), code: $('se-c').value.trim().toUpperCase() };
         if (!row.dep_time || !row.origin || !row.destination || !row.code) { $('se-err').textContent = 'Fill in departure time, from, to and service number.'; return; }
-        q(sb.from('services').update(row).eq('id', +ek[1]).select()).then(loadRef).then(function () { toast('Service saved'); location.hash = '#lists'; }).catch(dupMsg('se-err'));
+        var sid = +ek[1], fix = $('se-fix').checked, fixed = 0;
+        q(sb.from('services').update(row).eq('id', sid).select()).then(function () {
+          if (!fix) return;
+          return Promise.all([q(sb.from('trips').select('id').eq('service_id', sid)), q(sb.from('pay_items').select('trip_id')).catch(noItems)]).then(function (r) {
+            var paid = {}; r[1].forEach(function (i) { if (i.trip_id) paid[i.trip_id] = 1; });
+            return r[0].filter(function (t) { return !paid[t.id]; }).reduce(function (pr, t) {
+              return pr.then(function () { return q(sb.from('trips').update({ service_code: row.code, origin: row.origin, destination: row.destination, dep_time: row.dep_time }).eq('id', t.id).select()).then(function () { fixed++; }); });
+            }, Promise.resolve());
+          });
+        }).then(loadRef).then(function () { toast(fix ? 'Service saved · ' + fixed + ' trip' + (fixed === 1 ? '' : 's') + ' corrected' : 'Service saved'); location.hash = '#lists'; }).catch(dupMsg('se-err'));
       }); }
   }
 
   // ---------- Payments ----------
   function vPay() {
-    var wk = S.payMode === 'week', mode = wk ? 'week' : 'month', from = wk ? S.payWeek : S.payMonth, to = wk ? addDays(from, 6) : monthEnd(from);
+    var wk = S.payMode === 'week', mode = wk ? 'week' : 'month', from = S.pay.from, to = S.pay.to;
+    var nd = Math.round((parse(to) - parse(from)) / 864e5) + 1;
     return Promise.all([loadTrips(from, to), loadAdj(from, to), loadItems(from, to)]).then(function (r) {
       var trips = sortTrips(r[0]), adj = r[1], items = r[2], rows = payModel(trips, adj, items, mode);
       var unpaid = rows.filter(function (x) { return x.trips.length || x.adj.length; });
       var paidTotal = rows.reduce(function (s, x) { return s + x.paidTotal; }, 0);
-      var payDate = wk ? weeklyPayDate(from) : monthlyPayDate(from);
+      var payDate = payDateFor(mode, to);
       var done = trips.filter(function (t) { return t.status === 'completed'; }).length;
       var sel = S.paySel || (S.paySel = {});
-      var key = mode + from;
+      var key = mode + from + to;
       if (!sel[key]) { sel[key] = {}; unpaid.forEach(function (x) { sel[key][x.pilot.id] = true; }); }
       var chosen = sel[key];
       var h = (S.noPayTable ? '<div class="warn" style="margin-bottom:14px">⚠ Payments need one more setup step: run the latest pilots.sql in Supabase, then refresh this page. Until then you can see amounts but not approve them.</div>' : '') + '<div class="row"><h2>Payments</h2><span class="sp"></span>' +
         '<select id="pm-mode" aria-label="Weekly or monthly"><option value="week"' + (wk ? ' selected' : '') + '>Weekly pay</option><option value="month"' + (!wk ? ' selected' : '') + '>Monthly pay</option></select>' +
-        '<div class="wknav"><button class="iconbtn" id="pm-prev" aria-label="Previous">‹</button><b>' + esc(wk ? weekLabel(from) : monthName(from)) + '</b><button class="iconbtn" id="pm-next" aria-label="Next">›</button></div></div>' +
-        '<p class="muted small" style="margin-top:-6px">Choose Weekly or Monthly, tick the pilots to pay, then approve. Each pilot\'s ' + (wk ? 'weekly' : 'monthly') + ' per-trip amount is used. Trips already paid (weekly or monthly) are never paid again. Pay date: <b>' + esc(fmt(payDate, true, true)) + '</b>.</p>' +
+        rangeBar('pm', from, to) + '</div>' +
+        '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Pick any From and To dates. Choose Weekly or Monthly, tick the pilots to pay, then approve. Each pilot\'s ' + (wk ? 'weekly' : 'monthly') + ' per-trip amount is used. Trips already paid (weekly or monthly) are never paid again. Pay date: <b>' + esc(fmt(payDate, true, true)) + '</b>.</p>' +
         '<div class="grid k4">' + kpi('<span id="pm-sum">' + inr(0) + '</span>', 'Ticked to pay now') + kpi(inr(paidTotal), 'Already paid in this period') + kpi(done, 'Trips done') + kpi(rows.length, 'Pilots who worked') + '</div>';
-      if (wk) {
+      if (nd <= 31) {
         h += '<div class="card scroll"><h3>Who worked which day</h3><p class="sub" style="margin-top:-4px"><span class="seat s1">1</span>Pilot 1 <span class="seat s2" style="margin-left:10px">2</span>Pilot 2 · faded = already paid</p><table><tr><th>Pilot</th>';
-        for (var i = 0; i < 7; i++) h += '<th class="c">' + esc(fmt(addDays(from, i), true)) + '</th>';
+        for (var i = 0; i < nd; i++) h += '<th class="c">' + esc(fmt(addDays(from, i), true)) + '</th>';
         h += '</tr>' + rows.map(function (x) {
           var all = x.trips.concat(x.paid.filter(function (y) { return y.t; }));
           var s = '<tr><td>' + esc(x.pilot.full_name) + '</td>';
-          for (var i = 0; i < 7; i++) { var d = addDays(from, i); s += '<td class="c">' + all.filter(function (y) { return y.t.travel_date === d; }).map(function (y) { return '<span class="seat s' + y.seat + '"' + (y.item ? ' style="opacity:.35"' : '') + ' title="' + esc(tripLabel(y.t)) + '">' + y.seat + '</span>'; }).join('') + '</td>'; }
+          for (var i = 0; i < nd; i++) { var d = addDays(from, i); s += '<td class="c">' + all.filter(function (y) { return y.t.travel_date === d; }).map(function (y) { return '<span class="seat s' + y.seat + '"' + (y.item ? ' style="opacity:.35"' : '') + ' title="' + esc(tripLabel(y.t)) + '">' + y.seat + '</span>'; }).join('') + '</td>'; }
           return s + '</tr>';
-        }).join('') + '</table>' + (rows.length ? '' : '<p class="empty">No trips in this week.</p>') + '</div>';
+        }).join('') + '</table>' + (rows.length ? '' : '<p class="empty">No trips in these dates.</p>') + '</div>';
       }
       h += '<div class="card scroll"><h3>Not yet paid · ' + (wk ? 'weekly' : 'monthly') + ' amounts</h3>';
-      if (!unpaid.length) h += '<p class="empty">Nothing left to pay in this ' + (wk ? 'week' : 'month') + '.</p>';
+      if (!unpaid.length) h += '<p class="empty">Nothing left to pay in these dates.</p>';
       else h += '<table><tr><th class="c">Pay now</th><th>Pilot</th><th>Mobile</th><th class="r">Trips</th><th class="r">Per trip</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net</th><th></th></tr>' +
         unpaid.map(function (x) {
           return '<tr><td class="c"><input type="checkbox" class="pm-pick" data-id="' + x.pilot.id + '" data-net="' + x.net + '"' + (chosen[x.pilot.id] ? ' checked' : '') + (S.admin ? '' : ' disabled') + ' aria-label="Pay ' + esc(x.pilot.full_name) + '"></td><td>' + esc(x.pilot.full_name) + '</td><td>' + esc(x.pilot.phone || '—') + '</td><td class="r">' + x.trips.length + '</td><td class="r">' + inr(x.rate) + '</td><td class="r">' + inr(x.amount) +
@@ -553,9 +581,8 @@
       main.querySelectorAll('.pm-pick').forEach(function (c) { c.onchange = function () { chosen[c.dataset.id] = c.checked; sum(); }; });
       sum();
       $('pm-mode').onchange = function (e) { S.payMode = e.target.value; route_(); };
-      $('pm-prev').onclick = function () { if (wk) S.payWeek = addDays(from, -7); else S.payMonth = addMonths(from, -1); route_(); };
-      $('pm-next').onclick = function () { if (wk) S.payWeek = addDays(from, 7); else S.payMonth = addMonths(from, 1); route_(); };
-      main.querySelectorAll('[data-slip]').forEach(function (a) { a.onclick = function () { S.slipPilot = +a.dataset.slip; S.slipMode = S.payMode; S.slipWeek = S.payWeek; S.slipMonth = S.payMonth; }; });
+      bindRange('pm', function (f, t) { S.pay = { from: f, to: t }; });
+      main.querySelectorAll('[data-slip]').forEach(function (a) { a.onclick = function () { S.slipPilot = +a.dataset.slip; S.slipMode = S.payMode; }; });
       if ($('pm-dl')) $('pm-dl').onclick = function () {
         var out = [['Pilot', 'Mobile', 'Pay now', 'Trips', 'Per trip', 'Trip pay', 'Bonus / deduction', 'Net', 'Pay date']];
         unpaid.forEach(function (x) { out.push([x.pilot.full_name, x.pilot.phone || '', chosen[x.pilot.id] ? 'Yes' : 'No', x.trips.length, x.rate, x.amount, x.adjTotal, x.net, payDate]); });
@@ -592,20 +619,20 @@
   // ---------- Pay slip ----------
   function vSlip() {
     var wk = S.slipMode === 'week', mode = wk ? 'week' : 'month';
-    var from = wk ? (S.slipWeek || S.payWeek) : (S.slipMonth || S.payMonth), to = wk ? addDays(from, 6) : monthEnd(from);
+    var from = S.pay.from, to = S.pay.to;
     if (!S.slipPilot && S.pilots[0]) S.slipPilot = S.pilots[0].id;
     var p = P(S.slipPilot);
     if (!p) { main.innerHTML = '<div class="card"><p class="empty">Add pilots first.</p></div>'; return; }
     return Promise.all([loadTrips(from, to), loadAdj(from, to), loadItems(from, to)]).then(function (r) {
       var row = payModel(sortTrips(r[0]), r[1], r[2], mode).filter(function (x) { return x.pilot.id === p.id; })[0] ||
         { trips: [], adj: [], paid: [], rate: rateFor(p, wk ? 'weekly' : 'monthly'), amount: 0, adjTotal: 0, net: 0, paidTotal: 0 };
-      var payDate = wk ? weeklyPayDate(from) : monthlyPayDate(from);
-      var period = wk ? 'Week ' + weekLabel(from) : monthName(from);
+      var payDate = payDateFor(mode, to);
+      var period = rangeLabel(from, to);
       var paidTrips = row.paid.filter(function (y) { return y.t; }), paidAdj = row.paid.filter(function (y) { return y.a; });
       var status = !row.trips.length && !row.adj.length ? (row.paid.length ? '<span class="tag t-ok">Paid</span>' : '') : '<span class="tag t-warn">Not yet paid</span>';
       var h = '<div class="row"><h2>Pay slip</h2><span class="sp"></span><select id="sl-p" aria-label="Pilot">' + opts(S.pilots, p.id, function (x) { return x.full_name; }) + '</select>' +
         '<select id="sl-m" aria-label="Weekly or monthly"><option value="week"' + (wk ? ' selected' : '') + '>Weekly</option><option value="month"' + (!wk ? ' selected' : '') + '>Monthly</option></select>' +
-        '<div class="wknav"><button class="iconbtn" id="sl-prev" aria-label="Previous">‹</button><b>' + esc(wk ? weekLabel(from) : monthName(from)) + '</b><button class="iconbtn" id="sl-next" aria-label="Next">›</button></div></div>' +
+        rangeBar('sl', from, to) + '</div>' +
         '<div class="row"><span class="sp"></span>' + (p.phone ? '<a class="btn g" id="sl-wa" target="_blank" rel="noopener">Share on WhatsApp</a>' : '<span class="sub">Add a mobile number to share on WhatsApp</span>') + '<button class="btn" id="sl-print">Download PDF</button></div>' +
         '<div class="card slip"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><img src="../assets/evgo-logo.png" alt="EVGO" style="height:28px">' + status + '</div>' +
         '<h3>' + esc(p.full_name) + '</h3><p class="muted small" style="margin:-4px 0 10px">' + esc(period) + (p.phone ? ' · ' + esc(p.phone) : '') + '</p>' +
@@ -623,8 +650,7 @@
       main.innerHTML = h;
       $('sl-p').onchange = function (e) { S.slipPilot = +e.target.value; route_(); };
       $('sl-m').onchange = function (e) { S.slipMode = e.target.value; route_(); };
-      $('sl-prev').onclick = function () { if (wk) S.slipWeek = addDays(from, -7); else S.slipMonth = addMonths(from, -1); route_(); };
-      $('sl-next').onclick = function () { if (wk) S.slipWeek = addDays(from, 7); else S.slipMonth = addMonths(from, 1); route_(); };
+      bindRange('sl', function (f, t) { S.pay = { from: f, to: t }; });
       $('sl-print').onclick = function () { window.print(); };
       if ($('sl-wa')) {
         var lines = ['*EVGO pay slip*', p.full_name, period, ''];
