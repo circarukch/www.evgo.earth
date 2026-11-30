@@ -34,6 +34,7 @@
     var m = (e && e.message) || String(e);
     if (/already been paid|locked/i.test(m)) return 'This has already been paid, so it can\'t be changed. An admin can unlock that payment in Payments first.';
     if (/Nothing left to pay|Only an admin/i.test(m)) return m;
+    if (/pay_items|pilot_approve_pay|schema cache/i.test(m)) return 'Payments need one more setup step: run the latest pilots.sql in Supabase, then refresh this page.';
     if (/trips_service_day_uq|duplicate key/i.test(m)) return 'That trip (same date, service and coach) is already in the register.';
     if (/trips_two_pilots/i.test(m)) return 'Pilot 1 and Pilot 2 must be different people.';
     if (/row-level security|permission denied/i.test(m)) return 'You do not have permission to do that.';
@@ -107,7 +108,9 @@
   // One completed one-way trip = one paid trip, for Pilot 1 and Pilot 2 alike. Whether a pilot is paid
   // weekly or monthly is chosen in Payments; the matching per-trip amount applies. pay_items records
   // exactly which trip seats were paid, so nothing is paid twice.
-  function loadItems(from, to) { return q(sb.from('pay_items').select('*').gte('on_date', from).lte('on_date', to)); }
+  // Until the latest pilots.sql is run, pay_items doesn't exist: treat it as "nothing paid yet" so trips still show.
+  function noItems(e) { if (/pay_items|schema cache/i.test(String(e && e.message || e))) { S.noPayTable = true; return []; } throw e; }
+  function loadItems(from, to) { return q(sb.from('pay_items').select('*').gte('on_date', from).lte('on_date', to)).catch(noItems); }
   function payModel(trips, adj, items, mode) {
     var cyc = mode === 'month' ? 'monthly' : 'weekly', by = {}, paidSeat = {}, paidAdj = {};
     items.forEach(function (i) { if (i.trip_id) paidSeat[i.trip_id + '-' + i.seat] = i; else paidAdj[i.adj_id] = i; });
@@ -304,7 +307,7 @@
 
   // ---------- Add / edit trip ----------
   function vAdd(id) {
-    var get = id ? Promise.all([q(sb.from('trips').select('*').eq('id', id)), q(sb.from('pay_items').select('id').eq('trip_id', id))]).then(function (r) { if (r[0][0]) r[0][0]._paid = r[1].length > 0; return r[0][0]; }) : Promise.resolve(null);
+    var get = id ? Promise.all([q(sb.from('trips').select('*').eq('id', id)), q(sb.from('pay_items').select('id').eq('trip_id', id)).catch(noItems)]).then(function (r) { if (r[0][0]) r[0][0]._paid = r[1].length > 0; return r[0][0]; }) : Promise.resolve(null);
     return get.then(function (t) {
       if (id && !t) { main.innerHTML = '<div class="card"><p>Trip not found.</p></div>'; return; }
       t = t || { travel_date: S.lastDate || today(), status: 'completed' };
@@ -495,7 +498,7 @@
       var key = mode + from;
       if (!sel[key]) { sel[key] = {}; unpaid.forEach(function (x) { sel[key][x.pilot.id] = true; }); }
       var chosen = sel[key];
-      var h = '<div class="row"><h2>Payments</h2><span class="sp"></span>' +
+      var h = (S.noPayTable ? '<div class="warn" style="margin-bottom:14px">⚠ Payments need one more setup step: run the latest pilots.sql in Supabase, then refresh this page. Until then you can see amounts but not approve them.</div>' : '') + '<div class="row"><h2>Payments</h2><span class="sp"></span>' +
         '<select id="pm-mode" aria-label="Weekly or monthly"><option value="week"' + (wk ? ' selected' : '') + '>Weekly pay</option><option value="month"' + (!wk ? ' selected' : '') + '>Monthly pay</option></select>' +
         '<div class="wknav"><button class="iconbtn" id="pm-prev" aria-label="Previous">‹</button><b>' + esc(wk ? weekLabel(from) : monthName(from)) + '</b><button class="iconbtn" id="pm-next" aria-label="Next">›</button></div></div>' +
         '<p class="muted small" style="margin-top:-6px">Choose Weekly or Monthly, tick the pilots to pay, then approve. Each pilot\'s ' + (wk ? 'weekly' : 'monthly') + ' per-trip amount is used. Trips already paid (weekly or monthly) are never paid again. Pay date: <b>' + esc(fmt(payDate, true, true)) + '</b>.</p>' +
