@@ -440,10 +440,10 @@
     });
   }
 
-  // ---------- Coaches & routes ----------
+  // ---------- Coaches & Services ----------
   function vLists(edit) {
     var ek = edit ? edit.split('-') : [];
-    var h = '<div class="row"><h2>Coaches &amp; routes</h2></div><p class="muted small" style="margin-top:-6px">Anyone in the Command Center can add or change these. Every change is counted and kept in the history.</p>' +
+    var h = '<div class="row"><h2>Coaches &amp; Services</h2></div><p class="muted small" style="margin-top:-6px">Anyone in the Command Center can add or change these. Every change is counted and kept in the history.</p>' +
       '<div class="grid lists"><div class="card"><h3>Coaches</h3><div class="scroll"><table><tr><th>Coach number</th><th>Status</th><th></th></tr>' +
       S.coaches.map(function (c) {
         if (ek[0] === 'c' && +ek[1] === c.id) return '<tr><td colspan="3"><form id="ce" class="row" style="margin:0" novalidate><input id="ce-r" value="' + esc(c.reg_no) + '" aria-label="Coach number"><button class="btn sm">Save</button><a class="linkbtn" href="#lists">Cancel</a></form><p class="err" id="ce-err"></p><div id="ce-hist"></div></td></tr>';
