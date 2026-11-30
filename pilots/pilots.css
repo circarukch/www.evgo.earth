@@ -100,3 +100,10 @@ tr.older td{background:#fafbfd;font-size:.85rem}
 .iconbtn.del.sure{background:var(--red);color:#fff;border-color:var(--red)}
 .btn.red.sure{background:var(--red);color:#fff;border-color:var(--red)}
 .bulk{background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+.chsec{border-top:1px dashed var(--line);padding-top:12px}
+.sec2{font-weight:800;color:var(--navy);margin-bottom:8px}.sec2 .sub{font-weight:400;margin-left:6px}
+.chline{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:10px;align-items:start;margin-bottom:8px}
+.chline select,.chline input{width:100%}
+.chline .iconbtn{margin-top:6px}
+.chfoot{display:flex;justify-content:space-between;align-items:center;gap:10px}.chfoot b{color:var(--navy)}
+@media(max-width:520px){.chline{grid-template-columns:1fr 1fr}.chline>div:first-child{grid-column:1/-1}}

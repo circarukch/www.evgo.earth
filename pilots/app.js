@@ -81,10 +81,20 @@
   // ---------- state ----------
   var S = { email: '', admin: false, pilots: [], coaches: [], services: [], staff: [], settings: null, locks: [],
     reg: { from: weekStart(today()), to: addDays(weekStart(today()), 6) }, payMode: 'week',
-    pay: { from: addDays(weekStart(today()), -7), to: addDays(weekStart(today()), -1) }, slipPilot: null, slipMode: 'week', filt: { coach: '', svc: '', pilot: '' } };
+    pay: { from: addDays(weekStart(today()), -7), to: addDays(weekStart(today()), -1) }, en: { from: monthStart(today()), to: monthEnd(today()) }, slipPilot: null, slipMode: 'week', filt: { coach: '', svc: '', pilot: '' } };
   function P(id) { for (var i = 0; i < S.pilots.length; i++) if (S.pilots[i].id === id) return S.pilots[i]; return null; }
   function C(id) { for (var i = 0; i < S.coaches.length; i++) if (S.coaches[i].id === id) return S.coaches[i]; return null; }
   function V(id) { for (var i = 0; i < S.services.length; i++) if (S.services[i].id === id) return S.services[i]; return null; }
+  function ST(id) { for (var i = 0; i < (S.stations || []).length; i++) if (S.stations[i].id === id) return S.stations[i]; return null; }
+  // Charging entries for a list of trips (fetched in small batches).
+  function loadCharges(trips) {
+    if (S.noEnergy || !trips.length) return Promise.resolve({});
+    var ids = trips.map(function (t) { return t.id; }), parts = [];
+    for (var i = 0; i < ids.length; i += 150) parts.push(q(sb.from('trip_charges').select('*').in('trip_id', ids.slice(i, i + 150)).order('id')));
+    return Promise.all(parts).then(function (rs) { var by = {}; rs.forEach(function (l) { l.forEach(function (c) { (by[c.trip_id] = by[c.trip_id] || []).push(c); }); }); return by; })
+      .catch(function () { return {}; });
+  }
+  function units(n) { return Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
   function pname(id) { var p = P(id); return p ? p.full_name : '—'; }
   function route(v) { return v ? v.origin + ' → ' + v.destination : '—'; }
   function defRate(cycle) { return Number(cycle === 'monthly' ? S.settings.monthly_rate : S.settings.weekly_rate); }
@@ -106,6 +116,8 @@
       q(sb.from('pay_settings').select('*').eq('id', 1)),
       q(sb.from('pay_locks').select('*').order('period_start', { ascending: false }))
     ]).then(function (r) {
+      return q(sb.from('charging_stations').select('*').order('name')).then(function (st) { S.stations = st; S.noEnergy = false; }, function () { S.stations = []; S.noEnergy = true; }).then(function () { return r; });
+    }).then(function (r) {
       S.pilots = r[0]; S.coaches = r[1]; S.services = r[2]; S.staff = r[3]; S.settings = r[4][0] || { weekly_rate: 350, monthly_rate: 450, weekly_pay_day: 1, monthly_pay_day: 1 }; S.locks = r[5];
       var me = S.staff.filter(function (s) { return s.email === S.email; })[0];
       S.admin = !!(me && me.role === 'admin');
@@ -197,7 +209,7 @@
   }
 
   // ---------- routing ----------
-  var views = { trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, settings: vSettings };
+  var views = { trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, settings: vSettings };
   function route_() {
     var h = (location.hash || '#lists').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
     var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'lists';
@@ -253,13 +265,15 @@
       box = document.createElement('div'); box.className = 'addbox';
       var f = kind === 'pilot' ? '<input data-k="full_name" placeholder="Full name"><input data-k="phone" inputmode="tel" placeholder="Mobile (optional)"><label class="fl">Per trip · paid weekly (₹)<input data-k="weekly_rate" inputmode="decimal" value="' + Number(S.settings.weekly_rate) + '"></label><label class="fl">Per trip · paid monthly (₹)<input data-k="monthly_rate" inputmode="decimal" value="' + Number(S.settings.monthly_rate) + '"></label>'
         : kind === 'coach' ? '<input data-k="reg_no" placeholder="AP39 WV 1147">'
+        : kind === 'station' ? '<input data-k="name" placeholder="Station name, e.g. Kodad"><input data-k="place" placeholder="Place, e.g. Suryapet, NH 65">'
         : '<input data-k="dep_time" type="time" aria-label="Departs"><input data-k="origin" placeholder="From"><input data-k="destination" placeholder="To"><input data-k="code" placeholder="Service no. e.g. EVGO-0415-GNT--HYB">';
       box.innerHTML = f + '<div><button type="button" class="btn sm" data-a="add">Add</button> <button type="button" class="linkbtn" data-a="x">Cancel</button></div><p class="err"></p>';
       sel.parentNode.appendChild(box); box.querySelector('input').focus();
       box.querySelector('[data-a=x]').onclick = function () { box.remove(); sel.value = sel.dataset.prev || ''; sel.dispatchEvent(new Event('change')); };
       box.querySelector('[data-a=add]').onclick = function () {
         var row = {}; box.querySelectorAll('[data-k]').forEach(function (i) { row[i.dataset.k] = i.value.trim(); });
-        var table = kind === 'pilot' ? 'pilots' : kind === 'coach' ? 'coaches' : 'services', bad = '';
+        var table = kind === 'pilot' ? 'pilots' : kind === 'coach' ? 'coaches' : kind === 'station' ? 'charging_stations' : 'services', bad = '';
+        if (kind === 'station') { row.name = row.name.replace(/\s+/g, ' '); row.place = row.place || null; if (row.name.length < 2) bad = 'Enter the station name.'; }
         if (kind === 'pilot') { ['weekly_rate', 'monthly_rate'].forEach(function (k) { var n = Number(String(row[k]).replace(/[₹,\s]/g, '')); row[k] = n > 0 ? n : Number(k === 'weekly_rate' ? S.settings.weekly_rate : S.settings.monthly_rate); }); row.full_name = row.full_name.replace(/\s+/g, ' '); row.phone = row.phone.replace(/\D/g, '').replace(/^91(\d{10})$/, '$1') || null; if (row.full_name.length < 2) bad = 'Enter the full name.'; }
         if (kind === 'coach') { row.reg_no = row.reg_no.toUpperCase().replace(/\s+/g, ' '); if (row.reg_no.length < 4) bad = 'Enter the coach number.'; }
         if (kind === 'service') { row.code = row.code.toUpperCase(); if (!row.dep_time || !row.origin || !row.destination || !row.code) bad = 'Fill in time, from, to and service number.'; }
@@ -273,8 +287,9 @@
   // ---------- Trip register ----------
   function vTrips() {
     var ws = S.reg.from, we = S.reg.to;
-    return Promise.all([loadTrips(ws, we), loadItems(ws, we)]).then(function (rr) {
-      var all = rr[0], paid = paidSet(rr[1]);
+    return Promise.all([loadTrips(ws, we), loadItems(ws, we)]).then(function (rr) { return loadCharges(rr[0]).then(function (ch) { rr.push(ch); return rr; }); }).then(function (rr) {
+      var all = rr[0], paid = paidSet(rr[1]), CH = rr[2], EN = !S.noEnergy;
+      var tu = function (t) { return (CH[t.id] || []).reduce(function (n, c) { return n + Number(c.units); }, 0); };
       sortTrips(all);
       var f = S.filt, list = all.filter(function (t) {
         return (!f.coach || String(t.coach_id) === f.coach) && (!f.svc || String(t.service_id) === f.svc) &&
@@ -291,23 +306,23 @@
         '<select id="fl-pilot">' + opts(S.pilots, f.pilot, function (p) { return p.full_name; }, 'All pilots') + '</select><span class="sp"></span>' +
         '<button class="btn g" id="dl">Download Excel</button><a class="btn" href="#add">+ Add trip</a></div>' +
         (lk ? '<div class="lock">✓ Some trips in these dates are already paid, so they can\'t be changed (shown as Paid).</div>' : '') +
-        '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + kpi(done.reduce(function (n, t) { return n + (t.pilot2_id ? 2 : 1); }, 0), 'Pilot trips (paid per trip)') + '</div>';
+        '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + (EN ? kpi(units(list.reduce(function (n, t) { return n + tu(t); }, 0)), 'Units charged (kWh)') : kpi(done.reduce(function (n, t) { return n + (t.pilot2_id ? 2 : 1); }, 0), 'Pilot trips (paid per trip)')) + '</div>';
       if (!list.length) h += '<div class="card"><p class="empty">No trips in these dates yet. Use <a href="#add">Trips</a> to add one.</p></div>';
       else {
         var A = S.admin, del = A ? list.filter(function (t) { return !paid[t.id]; }) : [];
         if (A) h += '<div class="row bulk"><label class="chk"><input type="checkbox" id="tr-all"' + (del.length ? '' : ' disabled') + '> Tick all ' + del.length + ' unpaid trip' + (del.length === 1 ? '' : 's') + ' shown</label><span class="sp"></span><span class="sub">Admins only · paid trips can\'t be deleted</span>' +
           '<button class="btn red sm" id="tr-del" disabled>Delete ticked trips</button></div>';
-        h += '<div class="card scroll"><table><tr>' + (A ? '<th></th>' : '') + '<th>Dep</th><th>Route</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th></th><th></th></tr>';
+        h += '<div class="card scroll"><table><tr>' + (A ? '<th></th>' : '') + '<th>Dep</th><th>Route</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th>' + (EN ? '<th class="r">Units charged</th>' : '') + '<th></th><th></th></tr>';
         var last = '';
         list.forEach(function (t) {
           if (t.travel_date !== last) {
             last = t.travel_date;
             var n = list.filter(function (x) { return x.travel_date === last; }).length;
-            h += '<tr class="day"><td colspan="' + (A ? 9 : 8) + '">' + esc(fmt(last, true, true)) + ' · ' + n + ' trip' + (n > 1 ? 's' : '') + '</td></tr>';
+            h += '<tr class="day"><td colspan="' + (8 + (A ? 1 : 0) + (EN ? 1 : 0)) + '">' + esc(fmt(last, true, true)) + ' · ' + n + ' trip' + (n > 1 ? 's' : '') + '</td></tr>';
           }
           var v = V(t.service_id) || {}, c = C(t.coach_id) || {};
           h += '<tr class="' + (t.status === 'cancelled' ? 'cancel' : '') + '">' + (A ? '<td class="c">' + (paid[t.id] ? '' : '<input type="checkbox" class="tr-pick" data-id="' + t.id + '" aria-label="Tick this trip">') + '</td>' : '') + '<td class="svc">' + hhmm(depOf(t)) + '</td><td>' + esc(tripRoute(t)) + (t.remarks ? '<div class="sub">' + esc(t.remarks) + '</div>' : '') + '</td><td class="sub">' + esc(tripCode(t)) + '</td><td>' + esc(c.reg_no) +
-            '</td><td><span class="seat s1">1</span>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? '<span class="seat s2">2</span>' + esc(pname(t.pilot2_id)) : '<span class="sub">—</span>') +
+            '</td><td><span class="seat s1">1</span>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? '<span class="seat s2">2</span>' + esc(pname(t.pilot2_id)) : '<span class="sub">—</span>') + (EN ? '</td><td class="r">' + (CH[t.id] ? '<b>' + units(tu(t)) + '</b><div class="sub">' + CH[t.id].map(function (c) { return esc((ST(c.station_id) || {}).name || '?') + ' ' + units(c.units); }).join(' · ') + '</div>' : '<span class="sub">—</span>') : '') +
             '</td><td>' + (t.status === 'cancelled' ? '<span class="tag t-bad">Cancelled</span>' : '') + edited(t.edit_count, '#add/' + t.id) +
             '</td><td>' + (paid[t.id] ? '<span class="tag t-ok">Paid</span>' : '<a class="iconbtn" href="#add/' + t.id + '">Edit</a>' + (A ? ' <button class="iconbtn del" data-deltrip="' + t.id + '">Delete</button>' : '')) + '</td></tr>';
         });
@@ -341,10 +356,10 @@
       }
       ['coach', 'svc', 'pilot'].forEach(function (k) { $('fl-' + k).onchange = function (e) { S.filt[k] = e.target.value; route_(); }; });
       $('dl').onclick = function () {
-        var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'Remarks', 'Edits']];
+        var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'Units charged (kWh)', 'Charging stops', 'Remarks', 'Edits']];
         list.forEach(function (t) {
           var v = V(t.service_id) || {}, p1 = P(t.pilot1_id) || {}, p2 = P(t.pilot2_id) || {};
-          rows.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], tripCode(t), hhmm(depOf(t)), tripRoute(t), (C(t.coach_id) || {}).reg_no, p1.full_name, p1.phone, p2.full_name || '', p2.phone || '', t.remarks || '', t.edit_count || 0]);
+          rows.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], tripCode(t), hhmm(depOf(t)), tripRoute(t), (C(t.coach_id) || {}).reg_no, p1.full_name, p1.phone, p2.full_name || '', p2.phone || '', tu(t) || '', (CH[t.id] || []).map(function (c) { return ((ST(c.station_id) || {}).name || '?') + ' ' + Number(c.units); }).join('; '), t.remarks || '', t.edit_count || 0]);
         });
         csv('EVGO-trips-' + ws + '.csv', rows);
       };
@@ -365,6 +380,8 @@
         '<div><label for="t-p1">Pilot 1</label><select id="t-p1" required></select></div>' +
         '<div><label for="t-p2">Pilot 2</label><select id="t-p2"></select></div>' +
         '<div class="full"><label for="t-rem">Remarks</label><input id="t-rem" maxlength="200" value="' + esc(t.remarks || '') + '"></div>' +
+        (S.noEnergy ? '' : '<div class="full chsec"><div class="sec2">🔌 Charging on this trip <span class="sub">units (kWh) as told by the pilot · optional</span></div><div id="t-ch"></div>' +
+          '<div class="chfoot"><button type="button" class="linkbtn" id="t-ch-add">+ Add a charging stop</button><b id="t-ch-tot"></b></div></div>') +
         '<div class="full" id="t-check"></div>' +
         '<div class="full"><button class="btn" id="t-save">' + (id ? 'Save changes' : 'Save trip') + '</button> ' +
         (id ? '<a class="btn g" href="#trips">Back</a>' + (S.admin ? ' <button type="button" class="btn red" id="t-del">Delete trip</button>' : '') : '<button type="button" class="btn g" id="t-save2">Save and add another</button>') +
@@ -386,6 +403,37 @@
         });
       });
       if (id) history('trips', t.id, $('t-hist'));
+      // Charging lines: station + units. Saved with the trip.
+      var chRows = 0;
+      function chLine(c) {
+        var k = ++chRows, d = document.createElement('div'); d.className = 'chline';
+        d.innerHTML = '<div><select class="ch-st" id="ch-st-' + k + '" aria-label="Station"></select></div><div><input class="ch-u" inputmode="decimal" placeholder="Units (kWh)" aria-label="Units charged (kWh)" value="' + (c ? Number(c.units) : '') + '"></div><button type="button" class="iconbtn" aria-label="Remove this stop">Remove</button>';
+        $('t-ch').appendChild(d);
+        var sel = d.querySelector('select'), act = function (l) { return l.filter(function (x) { return x.active || (c && x.id === c.station_id); }); };
+        var fillSt = function (v) { sel.innerHTML = withNew(opts(act(S.stations), null, function (x) { return x.name + (x.place ? ' · ' + x.place : ''); }, 'Choose station'), 'station'); sel.value = v == null ? '' : String(v); sel.dataset.prev = sel.value; };
+        fillSt(c ? c.station_id : null);
+        inlineAdd(sel, 'station', function (nid) { fillSt(nid); chTot(); });
+        d.querySelector('button').onclick = function () { d.remove(); chTot(); };
+        d.querySelector('input').oninput = chTot;
+      }
+      function chTot() { if (!$('t-ch-tot')) return; var n = 0; main.querySelectorAll('.ch-u').forEach(function (i) { n += Number(i.value) || 0; }); $('t-ch-tot').textContent = n ? 'Total: ' + units(n) + ' units' : ''; }
+      function chRead() {
+        var out = [], bad = '';
+        main.querySelectorAll('.chline').forEach(function (d) {
+          var st = +d.querySelector('select').value || 0, u = Number(String(d.querySelector('input').value).replace(/[,\s]/g, ''));
+          if (!st && !d.querySelector('input').value.trim()) return;
+          if (!st) bad = 'Choose the station for each charging stop.'; else if (!(u > 0)) bad = 'Enter the units charged for each stop.';
+          out.push({ station_id: st, units: u });
+        });
+        return bad ? { bad: bad } : { lines: out };
+      }
+      var chOld = [];
+      if ($('t-ch')) {
+        $('t-ch-add').onclick = function () { chLine(null); };
+        (id ? q(sb.from('trip_charges').select('*').eq('trip_id', id).order('id')).catch(function () { return []; }) : Promise.resolve([])).then(function (l) {
+          chOld = l; if (l.length) l.forEach(chLine); else chLine(null); chTot();
+        });
+      }
       var dayTrips = [], dayFor = '';
       function check() {
         var v = V(+$('t-svc').value); $('t-code').textContent = v ? 'Departs ' + hhmm(v.dep_time) + ' · Service no. ' + v.code : '';
@@ -416,10 +464,20 @@
         if (!row.travel_date || !row.service_id || !row.coach_id || !row.pilot1_id) { $('t-err').textContent = 'Please fill in date, service, coach and Pilot 1.'; return; }
         if (id && row.service_id === t.service_id && t.service_code) { row.service_code = t.service_code; row.origin = t.origin; row.destination = t.destination; row.dep_time = t.dep_time || row.dep_time; }
         if (row.pilot1_id === row.pilot2_id) { $('t-err').textContent = 'Pilot 1 and Pilot 2 must be different people.'; return; }
+        var ch = $('t-ch') ? chRead() : { lines: null };
+        if (ch.bad) { $('t-err').textContent = ch.bad; return; }
         var btns = main.querySelectorAll('button'); btns.forEach(function (b) { b.disabled = true; });
         var op = id ? sb.from('trips').update(row).eq('id', id).select() : sb.from('trips').insert(row).select();
         q(op).then(function (r) {
           if (!r || !r.length) throw new Error('permission denied');
+          if (!ch.lines) return r;
+          var tid = r[0].id;
+          var same = ch.lines.length === chOld.length && ch.lines.every(function (l, i) { return l.station_id === chOld[i].station_id && Number(l.units) === Number(chOld[i].units); });
+          if (same) return r;
+          return (chOld.length ? q(sb.from('trip_charges').delete().eq('trip_id', tid).select()) : Promise.resolve())
+            .then(function () { return ch.lines.length ? q(sb.from('trip_charges').insert(ch.lines.map(function (l) { return { trip_id: tid, station_id: l.station_id, units: l.units }; })).select()) : null; })
+            .then(function () { return r; });
+        }).then(function (r) {
           S.lastDate = row.travel_date; if (row.travel_date < S.reg.from || row.travel_date > S.reg.to) S.reg = { from: weekStart(row.travel_date), to: addDays(weekStart(row.travel_date), 6) };
           toast(id ? 'Trip updated' : 'Trip saved');
           if (again) { location.hash = '#add'; route_(); } else location.hash = '#trips';
@@ -599,6 +657,107 @@
   }
   function isAadhaarNote(types) { return types.some(isAadhaar); }
 
+  // ---------- Charging stations ----------
+  function setupNote(what) { return '<div class="card"><div class="warn">⚠ ' + what + ' need one more setup step: run the latest pilots.sql in Supabase, then refresh this page.</div></div>'; }
+  function vStations(edit) {
+    if (S.noEnergy) { main.innerHTML = '<div class="row"><h2>Charging stations</h2></div>' + setupNote('Charging stations'); return; }
+    var eid = edit && S.admin ? +edit : 0;
+    var h = '<div class="row"><h2>Charging stations</h2></div><p class="muted small" style="margin-top:-6px">Where coaches charge. Used when recording units charged on a trip. ' + (S.admin ? 'Only admins can edit, retire or delete a station.' : 'To change or remove a station, ask an admin.') + '</p>' +
+      '<div class="card"><div class="scroll"><table><tr><th>Station</th><th>Place</th><th>Status</th><th></th></tr>' +
+      S.stations.map(function (x) {
+        if (x.id === eid) return '<tr><td colspan="4"><form id="se2" class="row" style="margin:0" novalidate><input id="se2-n" value="' + esc(x.name) + '" aria-label="Station name"><input id="se2-p" value="' + esc(x.place || '') + '" placeholder="Place" aria-label="Place"><button class="btn sm">Save</button><a class="linkbtn" href="#stations">Cancel</a></form><p class="err" id="se2-err"></p></td></tr>';
+        return '<tr><td><b>' + esc(x.name) + '</b></td><td>' + esc(x.place || '—') + '</td><td>' + (x.active ? '<span class="tag t-ok">In use</span>' : '<span class="tag t-grey">Retired</span>') + '</td><td class="r">' +
+          (S.admin ? '<a class="iconbtn" href="#stations/' + x.id + '">Edit</a> <button class="iconbtn" data-stx="' + x.id + '" data-on="' + (x.active ? 0 : 1) + '">' + (x.active ? 'Retire' : 'Restore') + '</button> <button class="iconbtn del" data-delst="' + x.id + '">Delete</button>' : '') + '</td></tr>';
+      }).join('') + '</table></div>' + (S.stations.length ? '' : '<p class="empty">No stations yet.</p>') +
+      '<form id="sf2" class="row" style="margin:12px 0 0" novalidate><input id="sf2-n" placeholder="Station name, e.g. Kodad" aria-label="New station name"><input id="sf2-p" placeholder="Place, e.g. Suryapet, NH 65" aria-label="Place"><button class="btn g">Add station</button></form><p class="err" id="sf2-err"></p></div>';
+    main.innerHTML = h;
+    var dup = function (id) { return function (e) { $(id).textContent = /duplicate|unique|_uq/i.test(e.message || '') ? 'A station with this name already exists.' : friendly(e); }; };
+    $('sf2').addEventListener('submit', function (e) {
+      e.preventDefault(); var n = $('sf2-n').value.trim().replace(/\s+/g, ' ');
+      if (n.length < 2) { $('sf2-err').textContent = 'Enter the station name.'; return; }
+      q(sb.from('charging_stations').insert({ name: n, place: $('sf2-p').value.trim() || null }).select()).then(loadRef).then(function () { toast('Station added'); route_(); }).catch(dup('sf2-err'));
+    });
+    if ($('se2')) { $('se2-n').focus(); $('se2').addEventListener('submit', function (e) {
+      e.preventDefault(); var n = $('se2-n').value.trim().replace(/\s+/g, ' ');
+      if (n.length < 2) { $('se2-err').textContent = 'Enter the station name.'; return; }
+      q(sb.from('charging_stations').update({ name: n, place: $('se2-p').value.trim() || null }).eq('id', eid).select()).then(function (r) { if (!r || !r.length) throw new Error('permission denied'); return loadRef(); }).then(function () { toast('Station saved'); location.hash = '#stations'; }).catch(dup('se2-err'));
+    }); }
+    main.querySelectorAll('[data-stx]').forEach(function (b) { b.onclick = function () { after(sb.from('charging_stations').update({ active: b.dataset.on === '1' }).eq('id', +b.dataset.stx).select(), 'Station updated'); }; });
+    main.querySelectorAll('[data-delst]').forEach(function (b) { b.onclick = function () {
+      var x = ST(+b.dataset.delst), msg = x.name + ' has charging recorded on trips, so it can\'t be deleted. Use Retire instead.';
+      if (b.dataset.sure !== '1') {
+        b.disabled = true;
+        q(sb.from('trip_charges').select('id').eq('station_id', x.id).limit(1)).then(function (r) {
+          b.disabled = false; if (r.length) { toast(msg, true); return; }
+          b.dataset.sure = '1'; b.textContent = 'Sure? Tap to delete'; b.classList.add('sure');
+          setTimeout(function () { if (b.isConnected && b.dataset.sure === '1') { b.dataset.sure = ''; b.textContent = 'Delete'; b.classList.remove('sure'); } }, 5000);
+        }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
+        return;
+      }
+      b.disabled = true;
+      q(sb.from('charging_stations').delete().eq('id', x.id).select()).then(function (r) { if (!r || !r.length) throw new Error('permission denied'); return loadRef(); })
+        .then(function () { toast(x.name + ' deleted'); route_(); }).catch(function (e) { b.disabled = false; toast(/foreign key|violates/i.test(e.message || '') ? msg : friendly(e), true); });
+    }; });
+  }
+
+  // ---------- Energy (units charged) ----------
+  function vEnergy() {
+    if (S.noEnergy) { main.innerHTML = '<div class="row"><h2>Energy</h2></div>' + setupNote('Energy records'); return; }
+    var from = S.en.from, to = S.en.to, nd = Math.round((parse(to) - parse(from)) / 864e5) + 1;
+    return loadTrips(from, to).then(function (trips) {
+      trips = trips.filter(function (t) { return t.status === 'completed'; });
+      return loadCharges(trips).then(function (CH) {
+        var lines = []; trips.forEach(function (t) { (CH[t.id] || []).forEach(function (c) { lines.push({ c: c, t: t }); }); });
+        var total = lines.reduce(function (n, x) { return n + Number(x.c.units); }, 0);
+        var byS = {}, byC = {}, byD = {};
+        lines.forEach(function (x) {
+          var s = byS[x.c.station_id] || (byS[x.c.station_id] = { n: 0, u: 0 }); s.n++; s.u += Number(x.c.units);
+          var cc = byC[x.t.coach_id] || (byC[x.t.coach_id] = { trips: {}, u: 0 }); cc.trips[x.t.id] = 1; cc.u += Number(x.c.units);
+          var d = byD[x.t.travel_date] || (byD[x.t.travel_date] = {}); d[x.c.station_id] = (d[x.c.station_id] || 0) + Number(x.c.units);
+        });
+        var sIds = Object.keys(byS).map(Number).sort(function (a, b) { return byS[b].u - byS[a].u; });
+        var withCh = trips.filter(function (t) { return CH[t.id]; }).length;
+        var sname = function (id) { var x = ST(id); return x ? x.name : 'Unknown'; };
+        var stTable = '<table><tr><th>Station</th><th class="r">Stops</th><th class="r">Units (kWh)</th><th class="r">Share</th></tr>' + sIds.map(function (id) {
+          return '<tr><td>' + esc(sname(id)) + '<div class="sub">' + esc((ST(id) || {}).place || '') + '</div></td><td class="r">' + byS[id].n + '</td><td class="r">' + units(byS[id].u) + '</td><td class="r">' + Math.round(byS[id].u * 100 / total) + '%</td></tr>';
+        }).join('') + '<tr class="total"><td>Total</td><td class="r">' + lines.length + '</td><td class="r">' + units(total) + '</td><td class="r">100%</td></tr></table>';
+        var cIds = Object.keys(byC).map(Number);
+        var coTable = '<table><tr><th>Coach</th><th class="r">Trips with charging</th><th class="r">Units (kWh)</th></tr>' + cIds.map(function (id) {
+          return '<tr><td>' + esc((C(id) || {}).reg_no || '?') + '</td><td class="r">' + Object.keys(byC[id].trips).length + '</td><td class="r">' + units(byC[id].u) + '</td></tr>';
+        }).join('') + '<tr class="total"><td>Total</td><td class="r">' + withCh + '</td><td class="r">' + units(total) + '</td></tr></table>';
+        var days = Object.keys(byD).sort();
+        var dayTable = '<table><tr><th>Date</th>' + sIds.map(function (id) { return '<th class="r">' + esc(sname(id)) + '</th>'; }).join('') + '<th class="r">Total</th></tr>' + days.map(function (d) {
+          var tt = 0; return '<tr><td>' + esc(fmt(d, true)) + '</td>' + sIds.map(function (id) { var v = byD[d][id] || 0; tt += v; return '<td class="r">' + (v ? units(v) : '—') + '</td>'; }).join('') + '<td class="r"><b>' + units(tt) + '</b></td></tr>';
+        }).join('') + '</table>';
+        var h = '<div class="row"><h2>Energy</h2><span class="sp"></span>' + rangeBar('en', from, to) + '</div>' +
+          '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Units (kWh) charged, as recorded on each trip.</p>' +
+          '<div class="grid k4">' + kpi(units(total), 'Units charged (kWh)') + kpi(lines.length, 'Charging stops') + kpi(sIds.length, 'Stations used') + kpi(withCh + ' of ' + trips.length, 'Trips with charging') + '</div>';
+        if (!lines.length) h += '<div class="card"><p class="empty">No charging recorded in these dates. Add units charged when entering or editing a trip.</p></div>';
+        else h += '<div class="grid two"><div class="card scroll"><h3>Units by station</h3>' + stTable + '</div><div class="card scroll"><h3>Units by coach</h3>' + coTable + '</div></div>' +
+          '<div class="card scroll"><h3>Day by day</h3>' + dayTable + '<div class="row" style="margin:12px 0 0"><span class="sp"></span><button class="btn g" id="en-dl">Download Excel</button><button class="btn" id="en-pdf">Download PDF</button></div></div>';
+        main.innerHTML = h;
+        bindRange('en', function (f, t) { S.en = { from: f, to: t }; });
+        if ($('en-dl')) $('en-dl').onclick = function () {
+          var out = [['Travel date', 'Service no.', 'Route', 'Coach', 'Station', 'Place', 'Units (kWh)']];
+          lines.forEach(function (x) { out.push([x.t.travel_date, tripCode(x.t), tripRoute(x.t), (C(x.t.coach_id) || {}).reg_no, sname(x.c.station_id), (ST(x.c.station_id) || {}).place || '', Number(x.c.units)]); });
+          csv('EVGO-energy-' + from + '-to-' + to + '.csv', out);
+        };
+        if ($('en-pdf')) $('en-pdf').onclick = function () {
+          openPdf(function (w, logo) {
+            var body = pdfTop(logo, 'Energy Statement', 'Units charged · ' + rangeLabel(from, to) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')', [['Prepared on', fmt(today(), false, true)], ['Prepared by', S.email]]) +
+              '<div class="kp"><div><span>Units charged</span><b>' + units(total) + '</b><i>kWh</i></div><div><span>Charging stops</span><b>' + lines.length + '</b><i>recorded on trips</i></div><div><span>Stations used</span><b>' + sIds.length + '</b><i>locations</i></div><div><span>Trips with charging</span><b>' + withCh + '</b><i>of ' + trips.length + ' trips</i></div></div>' +
+              '<h2>Units by station</h2>' + stTable.replace('<table>', '<table class="t">') + '<h2>Units by coach</h2>' + coTable.replace('<table>', '<table class="t">') +
+              (days.length <= 62 ? '<h2>Day by day</h2>' + dayTable.replace('<table>', '<table class="t">') : '') +
+              '<p class="note">Units (kWh) as reported by pilots and recorded by the Command Center.</p>' +
+              '<div class="sign"><div><span></span>Prepared by<br><small>Command Center</small></div><div><span></span>Checked by<br><small>Operations</small></div><div><span></span>Approved by<br><small>Authorised signatory</small></div></div>' +
+              '<footer><span>EVGO Private Limited · Energy Statement · ' + esc(rangeLabel(from, to)) + '</span><span>Computer-generated statement</span></footer>';
+            pdfOut(w, 'EVGO Energy ' + from + ' to ' + to, body.replace(/<tr class="total">/g, '<tr class="tot">').replace(/<div class="sub">/g, '<div class="m">'));
+          });
+        };
+      });
+    });
+  }
+
   // ---------- Coaches & Services ----------
   function vLists(edit) {
     var ek = edit && S.admin ? edit.split('-') : [];
@@ -746,14 +905,20 @@
 
   // ---------- Payment statement PDF ----------
   // Opens a print-ready statement in a new tab and the browser's "Save as PDF".
-  function payPdf(o) {
+  function payPdf(o) { openPdf(function (w, logo) { payPdfWrite(w, o, logo); }); }
+  function pdfTop(logo, h1, sub, meta) {
+    return '<header>' + (logo ? '<img src="' + logo + '" alt="EVGO">' : '<b style="font-size:24px;color:#0b1f4d">EVGO</b>') + '<div class="co"><b>EVGO Private Limited</b><br>38-3-11, Indraneela, Punnammathota, MG Road<br>Vijayawada 520010, Andhra Pradesh<br>ukch@evgo.earth · +91 77468 77468</div></header>' +
+      '<div class="band"></div><div class="title"><div><h1>' + esc(h1) + '</h1><div class="sub">' + esc(sub) + '</div></div><table class="meta">' +
+      meta.map(function (m) { return '<tr><td>' + esc(m[0]) + '</td><td>' + esc(m[1]) + '</td></tr>'; }).join('') + '</table></div>';
+  }
+  function openPdf(write) {
     var w = window.open('', '_blank');
     if (!w) { toast('Allow pop-ups for this site to download the PDF.', true); return; }
     w.document.write('<p style="font-family:system-ui;padding:24px">Preparing the PDF…</p>');
     // The logo is embedded in the page so it always shows in the saved PDF.
     fetch(new URL('../assets/evgo-logo.png', location.href).href).then(function (r) { return r.blob(); }).then(function (bl) {
       return new Promise(function (res) { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.onerror = function () { res(''); }; fr.readAsDataURL(bl); });
-    }).catch(function () { return ''; }).then(function (logo) { payPdfWrite(w, o, logo); });
+    }).catch(function () { return ''; }).then(function (logo) { write(w, logo); });
   }
   function payPdfWrite(w, o, logo) {
     var wk = o.mode === 'week', nd = Math.round((parse(o.to) - parse(o.from)) / 864e5) + 1, rows = o.rows;
@@ -777,6 +942,9 @@
     body += '<p class="note">One trip = one one-way run (for example Guntur → Hyderabad). Pilot 1 and Pilot 2 are each counted per trip at their own ' + (wk ? 'weekly' : 'monthly') + ' amount.</p>' +
       '<div class="sign"><div><span></span>Prepared by<br><small>Command Center</small></div><div><span></span>Checked by<br><small>Accounts</small></div><div><span></span>Approved by<br><small>Authorised signatory</small></div></div>' +
       '<footer><span>EVGO Private Limited · Pilot Pay Statement · ' + esc(ref) + '</span><span>Computer-generated statement</span></footer>';
+    pdfOut(w, 'EVGO Pilot Pay ' + o.from + ' to ' + o.to, body);
+  }
+  function pdfOut(w, title, body) {
     var css = '@page{size:A4;margin:14mm 12mm}*{box-sizing:border-box}body{margin:0;font-family:"Plus Jakarta Sans",system-ui,Arial,sans-serif;color:#0f172a;font-size:11.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.pg{max-width:780px;margin:0 auto;padding:24px}header{display:flex;justify-content:space-between;align-items:flex-start}header img{height:46px}.co{text-align:right;color:#4b5875;font-size:10.5px}.co b{color:#0b1f4d;font-size:12.5px}' +
       '.band{height:5px;border-radius:3px;background:linear-gradient(90deg,#0a6fb5,#12a08a 55%,#6cc24a);margin:14px 0 18px}' +
@@ -791,7 +959,6 @@
       '.note{color:#4b5875;font-size:10px;margin:8px 0 0}.sign{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin:46px 0 18px;page-break-inside:avoid}.sign div{text-align:center;font-weight:700;color:#0b1f4d}.sign span{display:block;border-top:1px solid #0f172a;margin-bottom:6px;height:34px}.sign small{font-weight:400;color:#4b5875}' +
       'footer{display:flex;justify-content:space-between;border-top:1px solid #e3e8f0;padding-top:8px;color:#4b5875;font-size:9.5px}.bar{text-align:center;padding:12px;background:#f3f7fb;font-family:system-ui}.bar button{font:inherit;font-weight:700;padding:9px 18px;border-radius:99px;border:0;background:#0b1f4d;color:#fff;cursor:pointer}' +
       '@media print{.bar{display:none}.pg{padding:0}}';
-    var title = 'EVGO Pilot Pay ' + o.from + ' to ' + o.to;
     w.document.open();
     w.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(title) + '</title><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet"><style>' + css + '</style></head><body>' +
       '<div class="bar"><button onclick="window.print()">Save as PDF / Print</button></div><div class="pg">' + body + '</div></body></html>');

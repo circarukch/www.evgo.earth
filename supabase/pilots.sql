@@ -436,6 +436,49 @@ grant select, insert, delete on public.pilot_documents to authenticated;
 grant all on public.pilot_doc_types, public.pilot_documents to service_role;
 revoke all on public.pilot_doc_types, public.pilot_documents from anon;
 
+-- 10. Charging stations and units charged on each trip ------------------------------
+-- Command Center Executives can add stations and record units (kWh) charged per trip, as reported by pilots.
+-- Only admins can edit, retire or delete a station. A station used on a trip cannot be deleted.
+create table if not exists public.charging_stations (
+  id          bigint generated always as identity primary key,
+  name        text not null,
+  place       text,
+  active      boolean not null default true,
+  created_by  text default lower(auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now()
+);
+create unique index if not exists charging_stations_name_uq on public.charging_stations (lower(name));
+create table if not exists public.trip_charges (
+  id          bigint generated always as identity primary key,
+  trip_id     bigint not null references public.trips (id) on delete cascade,
+  station_id  bigint not null references public.charging_stations (id),
+  units       numeric(10,2) not null check (units > 0 and units < 100000),
+  created_by  text default lower(auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now()
+);
+create index if not exists trip_charges_trip_idx on public.trip_charges (trip_id);
+
+insert into public.charging_stations (name, place) values
+  ('Jaggaiahpet', 'NTR district, NH 65'), ('Potturu', 'Guntur, NH 16'), ('Gumpula lounge', 'Suryapet, Telangana, NH 65')
+on conflict do nothing;
+
+alter table public.charging_stations enable row level security;
+alter table public.trip_charges enable row level security;
+drop policy if exists "staff read" on public.charging_stations;
+create policy "staff read" on public.charging_stations for select to authenticated using (public.pilot_is_staff());
+drop policy if exists "staff insert" on public.charging_stations;
+create policy "staff insert" on public.charging_stations for insert to authenticated with check (public.pilot_is_staff());
+drop policy if exists "admin update" on public.charging_stations;
+create policy "admin update" on public.charging_stations for update to authenticated using (public.pilot_is_admin()) with check (public.pilot_is_admin());
+drop policy if exists "admin delete" on public.charging_stations;
+create policy "admin delete" on public.charging_stations for delete to authenticated using (public.pilot_is_admin());
+drop policy if exists "staff all" on public.trip_charges;
+create policy "staff all" on public.trip_charges for all to authenticated using (public.pilot_is_staff()) with check (public.pilot_is_staff());
+
+grant select, insert, update, delete on public.charging_stations, public.trip_charges to authenticated;
+grant all on public.charging_stations, public.trip_charges to service_role;
+revoke all on public.charging_stations, public.trip_charges from anon;
+
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
   ('ukch@evgo.earth', 'Uday Circar', 'admin')
