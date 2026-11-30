@@ -344,10 +344,19 @@ drop policy if exists "admin unlock" on public.pay_locks;
 create policy "admin unlock" on public.pay_locks for delete to authenticated using (public.pilot_is_admin());
 
 -- Coaches and services can be deleted only while no trip uses them (the trips foreign key blocks it otherwise).
+-- Command Center Executives can ADD coaches and services; only admins can edit, retire/stop or delete them.
 drop policy if exists "staff delete" on public.coaches;
-create policy "staff delete" on public.coaches for delete to authenticated using (public.pilot_is_staff());
 drop policy if exists "staff delete" on public.services;
-create policy "staff delete" on public.services for delete to authenticated using (public.pilot_is_staff());
+drop policy if exists "staff update" on public.coaches;
+drop policy if exists "staff update" on public.services;
+drop policy if exists "admin update" on public.coaches;
+create policy "admin update" on public.coaches for update to authenticated using (public.pilot_is_admin()) with check (public.pilot_is_admin());
+drop policy if exists "admin update" on public.services;
+create policy "admin update" on public.services for update to authenticated using (public.pilot_is_admin()) with check (public.pilot_is_admin());
+drop policy if exists "admin delete" on public.coaches;
+create policy "admin delete" on public.coaches for delete to authenticated using (public.pilot_is_admin());
+drop policy if exists "admin delete" on public.services;
+create policy "admin delete" on public.services for delete to authenticated using (public.pilot_is_admin());
 
 -- 7. Table access (row rules above still apply) ------------------------------
 grant usage on schema public to authenticated, service_role;

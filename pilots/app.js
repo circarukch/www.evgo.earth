@@ -564,13 +564,13 @@
 
   // ---------- Coaches & Services ----------
   function vLists(edit) {
-    var ek = edit ? edit.split('-') : [];
-    var h = '<div class="row"><h2>Coaches &amp; Services</h2></div><p class="muted small" style="margin-top:-6px">Anyone in the Command Center can add or change these. Every change is counted and kept in the history.</p>' +
+    var ek = edit && S.admin ? edit.split('-') : [];
+    var h = '<div class="row"><h2>Coaches &amp; Services</h2></div><p class="muted small" style="margin-top:-6px">' + (S.admin ? 'Command Center Executives can add coaches and services. Only admins can edit, retire, stop or delete them. Every change is kept in the history.' : 'You can add new coaches and services. To change, stop or delete one, ask an admin.') + '</p>' +
       '<div class="grid lists"><div class="card"><h3>Coaches</h3><div class="scroll"><table><tr><th>Coach number</th><th>Status</th><th></th></tr>' +
       S.coaches.map(function (c) {
         if (ek[0] === 'c' && +ek[1] === c.id) return '<tr><td colspan="3"><form id="ce" class="row" style="margin:0" novalidate><input id="ce-r" value="' + esc(c.reg_no) + '" aria-label="Coach number"><button class="btn sm">Save</button><a class="linkbtn" href="#lists">Cancel</a></form><p class="err" id="ce-err"></p><div id="ce-hist"></div></td></tr>';
         return '<tr><td>' + esc(c.reg_no) + '</td><td>' + (c.active ? '<span class="tag t-ok">In use</span>' : '<span class="tag t-grey">Retired</span>') +
-          '</td><td class="r"><a class="iconbtn" href="#lists/c-' + c.id + '">Edit</a> <button class="iconbtn" data-coach="' + c.id + '" data-on="' + (c.active ? 0 : 1) + '">' + (c.active ? 'Retire' : 'Restore') + '</button> <button class="iconbtn del" data-delc="' + c.id + '">Delete</button></td></tr>';
+          '</td><td class="r">' + (S.admin ? '<a class="iconbtn" href="#lists/c-' + c.id + '">Edit</a> <button class="iconbtn" data-coach="' + c.id + '" data-on="' + (c.active ? 0 : 1) + '">' + (c.active ? 'Retire' : 'Restore') + '</button> <button class="iconbtn del" data-delc="' + c.id + '">Delete</button>' : '') + '</td></tr>';
       }).join('') + '</table></div>' +
       '<form id="cf" class="row" style="margin:12px 0 0" novalidate><input id="cf-r" placeholder="AP39 WV 1147" aria-label="New coach number"><button class="btn g">Add coach</button></form><p class="err" id="cf-err"></p></div>' +
       '<div class="card"><h3>Services (route and timing)</h3><div class="scroll"><table><tr><th>Departs</th><th>Route</th><th>Service no.</th><th>Status</th><th></th></tr>' +
@@ -580,7 +580,7 @@
           '<label class="full chk"><input type="checkbox" id="se-fix"> Also correct trips already entered with this service (not yet paid). Use this for spelling mistakes.</label>' +
           '<div class="full"><button class="btn sm">Save</button> <a class="linkbtn" href="#lists">Cancel</a><p class="err" id="se-err"></p></div></form><div id="se-hist"></div></td></tr>';
         return '<tr><td class="svc">' + hhmm(v.dep_time) + '</td><td>' + esc(route(v)) + '</td><td class="sub">' + esc(v.code) + '</td><td>' + (v.active ? '<span class="tag t-ok">Running</span>' : '<span class="tag t-grey">Stopped</span>') +
-          '</td><td class="r"><a class="iconbtn" href="#lists/s-' + v.id + '">Edit</a> <button class="iconbtn" data-svc="' + v.id + '" data-on="' + (v.active ? 0 : 1) + '">' + (v.active ? 'Stop' : 'Restore') + '</button> <button class="iconbtn del" data-dels="' + v.id + '">Delete</button></td></tr>';
+          '</td><td class="r">' + (S.admin ? '<a class="iconbtn" href="#lists/s-' + v.id + '">Edit</a> <button class="iconbtn" data-svc="' + v.id + '" data-on="' + (v.active ? 0 : 1) + '">' + (v.active ? 'Stop' : 'Restore') + '</button> <button class="iconbtn del" data-dels="' + v.id + '">Delete</button>' : '') + '</td></tr>';
       }).join('') + '</table></div>' +
       '<form id="vf" class="form" style="margin-top:12px" novalidate><div><label for="vf-t">Departs</label><input id="vf-t" type="time"></div><div><label for="vf-o">From</label><input id="vf-o" placeholder="Guntur"></div><div><label for="vf-d">To</label><input id="vf-d" placeholder="Hyderabad"></div>' +
       '<div class="full"><label for="vf-c">Service number</label><input id="vf-c" placeholder="EVGO-0415-GNT--HYB"></div><div class="full"><button class="btn g">Add service</button><p class="err" id="vf-err"></p></div></form></div></div>';
@@ -810,7 +810,7 @@
       S.staff.map(function (s) { return '<tr><td>' + esc(s.email) + '</td><td>' + esc(s.full_name || '') + '</td><td>' + (s.active ? (s.role === 'admin' ? '<span class="tag t-info">Admin</span>' : 'Command Center Executive') : '<span class="tag t-grey">Removed</span>') + '</td><td>' + (S.admin && s.email !== S.email ? '<button class="iconbtn" data-staff="' + esc(s.email) + '" data-on="' + (s.active ? 0 : 1) + '">' + (s.active ? 'Remove' : 'Restore') + '</button>' : '') + '</td></tr>'; }).join('') + '</table></div>' +
       (S.admin ? '<form id="sf" class="form" style="margin-top:12px;grid-template-columns:1fr 1fr" novalidate><div><label for="sf-e">Email</label><input id="sf-e" type="email"></div><div><label for="sf-n">Name</label><input id="sf-n"></div>' +
         '<div><label for="sf-r">Role</label><select id="sf-r"><option value="executive">Command Center Executive</option><option value="admin">Admin</option></select></div><div style="align-self:end"><button class="btn g">Add executive</button></div><p class="err full" id="sf-err"></p></form>' +
-        '<p class="sub">Command Center Executives can add and edit trips, pilots, coaches, routes, bonuses and deductions. Only admins can delete trips, approve pay, and change pay rules and the executives list.</p>' : '') + '</div></div>';
+        '<p class="sub">Command Center Executives can add and edit trips, pilots, bonuses and deductions, and add coaches and services. Only admins can edit, stop or delete coaches and services, delete trips, approve pay, and change pay rules and the executives list.</p>' : '') + '</div></div>';
     main.innerHTML = h;
     if ($('s-save')) $('s-save').onclick = function () {
       after(sb.from('pay_settings').update({ weekly_pay_day: +$('s-wd').value, monthly_pay_day: +$('s-md').value, updated_by: S.email, updated_at: new Date().toISOString() }).eq('id', 1).select(), 'Pay day saved');
