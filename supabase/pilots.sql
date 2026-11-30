@@ -140,6 +140,54 @@ drop trigger if exists adj_lock_guard on public.pilot_adjustments;
 create trigger adj_lock_guard before insert or update or delete on public.pilot_adjustments
   for each row execute function public.pilot_guard_locked();
 
+-- 5b. Edit counter and change history ----------------------------------------
+-- Every change to a trip, pilot, coach or service adds 1 to edit_count and
+-- keeps the old and new values in pilot_change_log.
+alter table public.trips    add column if not exists dep_time time;
+alter table public.trips    add column if not exists edit_count int not null default 0;
+alter table public.pilots   add column if not exists edit_count int not null default 0;
+alter table public.coaches  add column if not exists edit_count int not null default 0;
+alter table public.services add column if not exists edit_count int not null default 0;
+update public.trips t set dep_time = s.dep_time from public.services s where t.service_id = s.id and t.dep_time is null;
+
+create table if not exists public.pilot_change_log (
+  id         bigint generated always as identity primary key,
+  table_name text not null,
+  row_id     bigint not null,
+  changed_by text,
+  changed_at timestamptz not null default now(),
+  old_values jsonb,
+  new_values jsonb
+);
+create index if not exists change_log_row_idx on public.pilot_change_log (table_name, row_id);
+
+create or replace function public.pilot_track_edits() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare o jsonb; n jsonb; k text; oc jsonb := '{}'; nc jsonb := '{}';
+begin
+  o := to_jsonb(old) - array['edit_count','updated_by','updated_at','created_at','created_by'];
+  n := to_jsonb(new) - array['edit_count','updated_by','updated_at','created_at','created_by'];
+  if o = n then new.edit_count := old.edit_count; return new; end if;
+  for k in select jsonb_object_keys(n) loop
+    if (o -> k) is distinct from (n -> k) then
+      oc := oc || jsonb_build_object(k, o -> k); nc := nc || jsonb_build_object(k, n -> k);
+    end if;
+  end loop;
+  new.edit_count := coalesce(old.edit_count, 0) + 1;
+  insert into pilot_change_log (table_name, row_id, changed_by, old_values, new_values)
+  values (tg_table_name, old.id, lower(coalesce(auth.jwt() ->> 'email', 'system')), oc, nc);
+  return new;
+end $$;
+
+drop trigger if exists a_trips_track on public.trips;
+create trigger a_trips_track before update on public.trips for each row execute function public.pilot_track_edits();
+drop trigger if exists a_pilots_track on public.pilots;
+create trigger a_pilots_track before update on public.pilots for each row execute function public.pilot_track_edits();
+drop trigger if exists a_coaches_track on public.coaches;
+create trigger a_coaches_track before update on public.coaches for each row execute function public.pilot_track_edits();
+drop trigger if exists a_services_track on public.services;
+create trigger a_services_track before update on public.services for each row execute function public.pilot_track_edits();
+
 -- 6. Security rules ----------------------------------------------------------
 alter table public.pilot_staff       enable row level security;
 alter table public.pilots            enable row level security;
@@ -149,6 +197,7 @@ alter table public.trips             enable row level security;
 alter table public.pilot_adjustments enable row level security;
 alter table public.pay_settings      enable row level security;
 alter table public.pay_locks         enable row level security;
+alter table public.pilot_change_log  enable row level security;
 
 do $$
 declare t text;
@@ -163,7 +212,7 @@ begin
     execute format('create policy "staff update" on public.%I for update to authenticated using (public.pilot_is_staff()) with check (public.pilot_is_staff())', t);
   end loop;
   -- staff may read these; only admins change them
-  foreach t in array array['pilot_staff','pay_settings','pay_locks'] loop
+  foreach t in array array['pilot_staff','pay_settings','pay_locks','pilot_change_log'] loop
     execute format('drop policy if exists "staff read" on public.%I', t);
     execute format('create policy "staff read" on public.%I for select to authenticated using (public.pilot_is_staff())', t);
   end loop;
@@ -190,11 +239,12 @@ grant delete on public.trips, public.pilot_adjustments to authenticated;
 grant select, insert, update, delete on public.pilot_staff to authenticated;
 grant select, update on public.pay_settings to authenticated;
 grant select, insert, delete on public.pay_locks to authenticated;
+grant select on public.pilot_change_log to authenticated;
 grant execute on function public.pilot_is_staff(), public.pilot_is_admin() to authenticated;
 grant all on public.pilot_staff, public.pilots, public.coaches, public.services, public.trips,
-             public.pilot_adjustments, public.pay_settings, public.pay_locks to service_role;
+             public.pilot_adjustments, public.pay_settings, public.pay_locks, public.pilot_change_log to service_role;
 revoke all on public.pilot_staff, public.pilots, public.coaches, public.services, public.trips,
-              public.pilot_adjustments, public.pay_settings, public.pay_locks from anon;
+              public.pilot_adjustments, public.pay_settings, public.pay_locks, public.pilot_change_log from anon;
 
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values

@@ -96,8 +96,8 @@
   function sortTrips(t) {
     return t.sort(function (a, b) {
       if (a.travel_date !== b.travel_date) return a.travel_date < b.travel_date ? -1 : 1;
-      var va = V(a.service_id) || {}, vb = V(b.service_id) || {};
-      return (va.dep_time || '') < (vb.dep_time || '') ? -1 : (va.dep_time || '') > (vb.dep_time || '') ? 1 : (va.origin || '') < (vb.origin || '') ? -1 : 1;
+      var da = depOf(a), db = depOf(b), va = V(a.service_id) || {}, vb = V(b.service_id) || {};
+      return da < db ? -1 : da > db ? 1 : (va.origin || '') < (vb.origin || '') ? -1 : 1;
     });
   }
 
@@ -163,7 +163,7 @@
   }
 
   // ---------- routing ----------
-  var views = { trips: vTrips, add: vAdd, pilots: vPilots, pay: vPay, slip: vSlip, settings: vSettings };
+  var views = { trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vSlip, settings: vSettings };
   function route_() {
     var h = (location.hash || '#trips').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
     var v = views[m[1]] ? m[1] : 'trips';
@@ -178,6 +178,60 @@
     return (empty != null ? '<option value="">' + esc(empty) + '</option>' : '') + list.map(function (x) { return '<option value="' + x.id + '"' + (String(x.id) === String(val) ? ' selected' : '') + '>' + esc(label(x)) + '</option>'; }).join('');
   }
   function svcLabel(v) { return hhmm(v.dep_time) + ' · ' + route(v); }
+  function depOf(t) { return t.dep_time || (V(t.service_id) || {}).dep_time || ''; }
+  function tripLabel(t) { return hhmm(depOf(t)) + ' · ' + route(V(t.service_id)); }
+  function edited(n, href) { if (!n) return ''; var tag = '<span class="tag t-warn" title="Changed ' + n + ' time' + (n > 1 ? 's' : '') + '">Edited (' + n + ')</span>'; return ' ' + (href ? '<a href="' + href + '" style="text-decoration:none">' + tag + '</a>' : tag); }
+  function after(p, msg, errEl) { return q(p).then(function (r) { if (r && Array.isArray(r) && !r.length) throw new Error('permission denied'); return loadRef(); }).then(function () { toast(msg); route_(); }).catch(function (e) { if (errEl) $(errEl).textContent = friendly(e); else toast(friendly(e), true); }); }
+  var FIELD = { travel_date: 'Date', service_id: 'Service', coach_id: 'Coach', pilot1_id: 'Pilot 1', pilot2_id: 'Pilot 2', status: 'Status', dep_time: 'Departure', actual_dep: 'Actual departure',
+    actual_arr: 'Actual arrival', remarks: 'Remarks', full_name: 'Name', phone: 'Mobile', pay_cycle: 'Paid', active: 'Active', notes: 'Notes', reg_no: 'Coach number', code: 'Service number', origin: 'From', destination: 'To' };
+  function fval(k, v) {
+    if (v == null || v === '') return '(blank)';
+    if (k === 'service_id') { var x = V(v); return x ? svcLabel(x) : '#' + v; }
+    if (k === 'coach_id') { var c = C(v); return c ? c.reg_no : '#' + v; }
+    if (k === 'pilot1_id' || k === 'pilot2_id') return pname(v);
+    if (/time|_dep|_arr/.test(k)) return hhmm(v);
+    if (k === 'travel_date') return fmt(v, true, true);
+    if (k === 'active') return v ? 'Yes' : 'No';
+    return String(v);
+  }
+  function history(table, id, el) {
+    return q(sb.from('pilot_change_log').select('*').eq('table_name', table).eq('row_id', id).order('changed_at', { ascending: false })).then(function (r) {
+      if (!r.length) { el.innerHTML = ''; return; }
+      el.innerHTML = '<div class="card"><h3>Change history (' + r.length + ' edit' + (r.length > 1 ? 's' : '') + ')</h3><div class="scroll"><table><tr><th>When</th><th>By</th><th>What changed</th></tr>' + r.map(function (h) {
+        var d = new Date(h.changed_at), when = d.getDate() + ' ' + MON[d.getMonth()] + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+        var what = Object.keys(h.new_values || {}).filter(function (k) { return FIELD[k]; }).map(function (k) { return '<b>' + esc(FIELD[k]) + '</b>: ' + esc(fval(k, (h.old_values || {})[k])) + ' → ' + esc(fval(k, h.new_values[k])); }).join('<br>');
+        return '<tr><td>' + esc(when) + '</td><td>' + esc(h.changed_by) + '</td><td style="white-space:normal">' + (what || '—') + '</td></tr>';
+      }).join('') + '</table></div></div>';
+    }).catch(function () { el.innerHTML = ''; });
+  }
+  // "+ Add new…" inside a dropdown: shows a small form right under it.
+  var NEW = '__new';
+  function withNew(html, label) { return html + '<option value="' + NEW + '">+ Add new ' + label + '…</option>'; }
+  function inlineAdd(sel, kind, onAdded) {
+    var prev = sel.dataset.prev || '';
+    sel.addEventListener('focus', function () { if (sel.value !== NEW) sel.dataset.prev = sel.value; });
+    sel.addEventListener('change', function () {
+      var box = sel.parentNode.querySelector('.addbox'); if (box) box.remove();
+      if (sel.value !== NEW) { sel.dataset.prev = sel.value; return; }
+      box = document.createElement('div'); box.className = 'addbox';
+      var f = kind === 'pilot' ? '<input data-k="full_name" placeholder="Full name"><input data-k="phone" inputmode="tel" placeholder="Mobile (optional)"><select data-k="pay_cycle"><option value="weekly">Paid weekly</option><option value="monthly">Paid monthly</option></select>'
+        : kind === 'coach' ? '<input data-k="reg_no" placeholder="AP39 WV 1147">'
+        : '<input data-k="dep_time" type="time" aria-label="Departs"><input data-k="origin" placeholder="From"><input data-k="destination" placeholder="To"><input data-k="code" placeholder="Service no. e.g. EVGO-0415-GNT--HYB">';
+      box.innerHTML = f + '<div><button type="button" class="btn sm" data-a="add">Add</button> <button type="button" class="linkbtn" data-a="x">Cancel</button></div><p class="err"></p>';
+      sel.parentNode.appendChild(box); box.querySelector('input').focus();
+      box.querySelector('[data-a=x]').onclick = function () { box.remove(); sel.value = sel.dataset.prev || ''; sel.dispatchEvent(new Event('change')); };
+      box.querySelector('[data-a=add]').onclick = function () {
+        var row = {}; box.querySelectorAll('[data-k]').forEach(function (i) { row[i.dataset.k] = i.value.trim(); });
+        var table = kind === 'pilot' ? 'pilots' : kind === 'coach' ? 'coaches' : 'services', bad = '';
+        if (kind === 'pilot') { row.full_name = row.full_name.replace(/\s+/g, ' '); row.phone = row.phone.replace(/\D/g, '').replace(/^91(\d{10})$/, '$1') || null; if (row.full_name.length < 2) bad = 'Enter the full name.'; }
+        if (kind === 'coach') { row.reg_no = row.reg_no.toUpperCase().replace(/\s+/g, ' '); if (row.reg_no.length < 4) bad = 'Enter the coach number.'; }
+        if (kind === 'service') { row.code = row.code.toUpperCase(); if (!row.dep_time || !row.origin || !row.destination || !row.code) bad = 'Fill in time, from, to and service number.'; }
+        if (bad) { box.querySelector('.err').textContent = bad; return; }
+        q(sb.from(table).insert(row).select()).then(function (r) { return loadRef().then(function () { box.remove(); toast('Added'); onAdded(r[0].id); }); })
+          .catch(function (e) { box.querySelector('.err').textContent = /duplicate|_uq|unique/i.test(e.message) ? 'That already exists. Pick it from the list.' : friendly(e); });
+      };
+    });
+  }
 
   // ---------- Trip register ----------
   function vTrips() {
@@ -212,10 +266,10 @@
             h += '<tr class="day"><td colspan="8">' + esc(fmt(last, true, true)) + ' · ' + n + ' trip' + (n > 1 ? 's' : '') + '</td></tr>';
           }
           var v = V(t.service_id) || {}, c = C(t.coach_id) || {};
-          var time = hhmm(t.actual_dep) && hhmm(t.actual_dep) !== hhmm(v.dep_time) ? '<div class="sub">left ' + hhmm(t.actual_dep) + '</div>' : '';
-          h += '<tr class="' + (t.status === 'cancelled' ? 'cancel' : '') + '"><td class="svc">' + hhmm(v.dep_time) + time + '</td><td>' + esc(route(v)) + (t.remarks ? '<div class="sub">' + esc(t.remarks) + '</div>' : '') + '</td><td class="sub">' + esc(v.code) + '</td><td>' + esc(c.reg_no) +
+          var time = hhmm(t.actual_dep) && hhmm(t.actual_dep) !== hhmm(depOf(t)) ? '<div class="sub">left ' + hhmm(t.actual_dep) + '</div>' : '';
+          h += '<tr class="' + (t.status === 'cancelled' ? 'cancel' : '') + '"><td class="svc">' + hhmm(depOf(t)) + time + '</td><td>' + esc(route(v)) + (t.remarks ? '<div class="sub">' + esc(t.remarks) + '</div>' : '') + '</td><td class="sub">' + esc(v.code) + '</td><td>' + esc(c.reg_no) +
             '</td><td><span class="seat s1">1</span>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? '<span class="seat s2">2</span>' + esc(pname(t.pilot2_id)) : '<span class="sub">—</span>') +
-            '</td><td>' + (t.status === 'completed' ? '<span class="tag t-ok">Completed</span>' : '<span class="tag t-bad">Cancelled</span>') +
+            '</td><td>' + (t.status === 'completed' ? '<span class="tag t-ok">Completed</span>' : '<span class="tag t-bad">Cancelled</span>') + edited(t.edit_count, '#add/' + t.id) +
             '</td><td>' + (anyLock(t.travel_date) ? '<span class="sub">Locked</span>' : '<a class="iconbtn" href="#add/' + t.id + '">Edit</a>') + '</td></tr>';
         });
         h += '</table></div>';
@@ -226,10 +280,10 @@
       $('wk-now').onclick = function () { S.tripWeek = weekStart(today()); route_(); };
       ['coach', 'svc', 'pilot'].forEach(function (k) { $('fl-' + k).onchange = function (e) { S.filt[k] = e.target.value; route_(); }; });
       $('dl').onclick = function () {
-        var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'Status', 'Actual dep', 'Actual arr', 'Remarks']];
+        var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'Status', 'Actual dep', 'Actual arr', 'Remarks', 'Edits']];
         list.forEach(function (t) {
           var v = V(t.service_id) || {}, p1 = P(t.pilot1_id) || {}, p2 = P(t.pilot2_id) || {};
-          rows.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], v.code, hhmm(v.dep_time), route(v), (C(t.coach_id) || {}).reg_no, p1.full_name, p1.phone, p2.full_name || '', p2.phone || '', t.status, hhmm(t.actual_dep), hhmm(t.actual_arr), t.remarks || '']);
+          rows.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], v.code, hhmm(depOf(t)), route(v), (C(t.coach_id) || {}).reg_no, p1.full_name, p1.phone, p2.full_name || '', p2.phone || '', t.status, hhmm(t.actual_dep), hhmm(t.actual_arr), t.remarks || '', t.edit_count || 0]);
         });
         csv('EVGO-trips-' + ws + '.csv', rows);
       };
@@ -245,10 +299,11 @@
       var act = function (l) { return l.filter(function (x) { return x.active || (t && (x.id === t.pilot1_id || x.id === t.pilot2_id || x.id === t.coach_id || x.id === t.service_id)); }); };
       main.innerHTML = '<div class="row"><h2>' + (id ? 'Edit trip' : 'Add trip') + '</h2></div><div class="card"><form id="tf" class="form" novalidate>' +
         '<div><label for="t-date">Travel date</label><input id="t-date" type="date" value="' + t.travel_date + '" required></div>' +
-        '<div><label for="t-svc">Service</label><select id="t-svc" required>' + opts(act(S.services), t.service_id, svcLabel, 'Choose service') + '</select><div class="hint" id="t-code"></div></div>' +
-        '<div><label for="t-coach">Coach</label><select id="t-coach" required>' + opts(act(S.coaches), t.coach_id, function (c) { return c.reg_no; }, 'Choose coach') + '</select></div>' +
-        '<div><label for="t-p1">Pilot 1</label><select id="t-p1" required>' + opts(act(S.pilots), t.pilot1_id, function (p) { return p.full_name; }, 'Choose pilot') + '</select></div>' +
-        '<div><label for="t-p2">Pilot 2</label><select id="t-p2">' + opts(act(S.pilots), t.pilot2_id, function (p) { return p.full_name; }, 'No second pilot') + '</select></div>' +
+        '<div><label for="t-svc">Service (route)</label><select id="t-svc" required></select><div class="hint" id="t-code"></div></div>' +
+        '<div><label for="t-dt">Departure time</label><input id="t-dt" type="time" value="' + hhmm(t.dep_time) + '" required><div class="hint">Filled from the service. Change it if today\'s timing is different.</div></div>' +
+        '<div><label for="t-coach">Coach</label><select id="t-coach" required></select></div>' +
+        '<div><label for="t-p1">Pilot 1</label><select id="t-p1" required></select></div>' +
+        '<div><label for="t-p2">Pilot 2</label><select id="t-p2"></select></div>' +
         '<div><label for="t-status">Trip status</label><select id="t-status"><option value="completed"' + (t.status === 'completed' ? ' selected' : '') + '>Completed</option><option value="cancelled"' + (t.status === 'cancelled' ? ' selected' : '') + '>Cancelled (not paid)</option></select></div>' +
         '<div><label for="t-dep">Actual departure (optional)</label><input id="t-dep" type="time" value="' + hhmm(t.actual_dep) + '"></div>' +
         '<div><label for="t-arr">Actual arrival (optional)</label><input id="t-arr" type="time" value="' + hhmm(t.actual_arr) + '"></div>' +
@@ -257,7 +312,27 @@
         '<div class="full"><button class="btn" id="t-save">' + (id ? 'Save changes' : 'Save trip') + '</button> ' +
         (id ? '<a class="btn g" href="#trips">Back</a>' + (S.admin ? ' <button type="button" class="btn red" id="t-del">Delete trip</button>' : '') : '<button type="button" class="btn g" id="t-save2">Save and add another</button>') +
         '<p class="err" id="t-err" role="alert"></p></div></form></div>' +
-        (id ? '<p class="sub">Entered by ' + esc(t.created_by || '—') + (t.updated_by ? ' · last changed by ' + esc(t.updated_by) : '') + '</p>' : '');
+        (id ? '<p class="sub">Entered by ' + esc(t.created_by || '—') + (t.updated_by ? ' · last changed by ' + esc(t.updated_by) : '') + edited(t.edit_count) + '</p><div id="t-hist"></div>' : '');
+      var SEL = {
+        't-svc': function () { return withNew(opts(act(S.services), null, svcLabel, 'Choose service'), 'service'); },
+        't-coach': function () { return withNew(opts(act(S.coaches), null, function (c) { return c.reg_no; }, 'Choose coach'), 'coach'); },
+        't-p1': function () { return withNew(opts(act(S.pilots), null, function (p) { return p.full_name; }, 'Choose pilot'), 'pilot'); },
+        't-p2': function () { return withNew(opts(act(S.pilots), null, function (p) { return p.full_name; }, 'No second pilot'), 'pilot'); }
+      };
+      function fill(k, val) { var el = $(k); el.innerHTML = SEL[k](); el.value = val == null ? '' : String(val); if (el.value !== String(val == null ? '' : val)) el.value = ''; el.dataset.prev = el.value; }
+      fill('t-svc', t.service_id); fill('t-coach', t.coach_id); fill('t-p1', t.pilot1_id); fill('t-p2', t.pilot2_id);
+      if (!$('t-dt').value && t.service_id) $('t-dt').value = hhmm((V(t.service_id) || {}).dep_time);
+      var dtTouched = !!id;
+      $('t-dt').addEventListener('input', function () { dtTouched = true; });
+      $('t-svc').addEventListener('change', function () { var v = V(+$('t-svc').value); if (v && (!dtTouched || !$('t-dt').value)) $('t-dt').value = hhmm(v.dep_time); });
+      [['t-svc', 'service'], ['t-coach', 'coach'], ['t-p1', 'pilot'], ['t-p2', 'pilot']].forEach(function (x) {
+        inlineAdd($(x[0]), x[1], function (newId) {
+          if (x[1] === 'pilot') { var o1 = $('t-p1').value, o2 = $('t-p2').value; fill('t-p1', x[0] === 't-p1' ? newId : o1 === NEW ? '' : o1); fill('t-p2', x[0] === 't-p2' ? newId : o2 === NEW ? '' : o2); }
+          else fill(x[0], newId);
+          $(x[0]).dispatchEvent(new Event('change'));
+        });
+      });
+      if (id) history('trips', t.id, $('t-hist'));
       var dayTrips = [], dayFor = '';
       function check() {
         var v = V(+$('t-svc').value); $('t-code').textContent = v ? 'Service no. ' + v.code : '';
@@ -269,7 +344,7 @@
           [p1, p2].forEach(function (pid) {
             if (!pid) return;
             var other = r.filter(function (x) { return x.id !== t.id && x.travel_date === d && x.status === 'completed' && (x.pilot1_id === pid || x.pilot2_id === pid); });
-            if (other.length) msgs.push(esc(pname(pid)) + ' already has ' + other.length + ' trip' + (other.length > 1 ? 's' : '') + ' on this date: ' + other.map(function (x) { return svcLabel(V(x.service_id) || {}); }).map(esc).join(', ') + '.');
+            if (other.length) msgs.push(esc(pname(pid)) + ' already has ' + other.length + ' trip' + (other.length > 1 ? 's' : '') + ' on this date: ' + other.map(function (x) { return tripLabel(x); }).map(esc).join(', ') + '.');
           });
           var dup = r.filter(function (x) { return x.id !== t.id && x.travel_date === d && x.service_id === +$('t-svc').value && x.coach_id === +$('t-coach').value; });
           if (dup.length) msgs.push('This service and coach is already entered for this date.');
@@ -281,10 +356,10 @@
       check();
       function save(again) {
         $('t-err').textContent = '';
-        var row = { travel_date: $('t-date').value, service_id: +$('t-svc').value || null, coach_id: +$('t-coach').value || null,
+        var row = { travel_date: $('t-date').value, dep_time: $('t-dt').value || null, service_id: +$('t-svc').value || null, coach_id: +$('t-coach').value || null,
           pilot1_id: +$('t-p1').value || null, pilot2_id: +$('t-p2').value || null, status: $('t-status').value,
           actual_dep: $('t-dep').value || null, actual_arr: $('t-arr').value || null, remarks: $('t-rem').value.trim() || null };
-        if (!row.travel_date || !row.service_id || !row.coach_id || !row.pilot1_id) { $('t-err').textContent = 'Please fill in date, service, coach and Pilot 1.'; return; }
+        if (!row.travel_date || !row.service_id || !row.coach_id || !row.pilot1_id || !row.dep_time) { $('t-err').textContent = 'Please fill in date, service, departure time, coach and Pilot 1.'; return; }
         if (row.pilot1_id === row.pilot2_id) { $('t-err').textContent = 'Pilot 1 and Pilot 2 must be different people.'; return; }
         var btns = main.querySelectorAll('button'); btns.forEach(function (b) { b.disabled = true; });
         var op = id ? sb.from('trips').update(row).eq('id', id).select() : sb.from('trips').insert(row).select();
@@ -321,11 +396,11 @@
           '<div><label for="p-cycle">Paid</label><select id="p-cycle"><option value="weekly"' + (ed.pay_cycle === 'weekly' ? ' selected' : '') + '>Weekly · ' + inr(S.settings.weekly_rate) + ' per trip</option><option value="monthly"' + (ed.pay_cycle === 'monthly' ? ' selected' : '') + '>Monthly · ' + inr(S.settings.monthly_rate) + ' per trip</option></select></div>' +
           '<div><label for="p-active">Status</label><select id="p-active"><option value="1"' + (ed.active ? ' selected' : '') + '>Active</option><option value="0"' + (!ed.active ? ' selected' : '') + '>Left / inactive</option></select></div>' +
           '<div class="full"><label for="p-notes">Notes (licence no., bank details reference, etc.)</label><input id="p-notes" value="' + esc(ed.notes || '') + '"></div>' +
-          '<div class="full"><button class="btn">Save pilot</button> <a class="btn g" href="#pilots">Cancel</a><p class="err" id="p-err"></p></div></form></div>';
+          '<div class="full"><button class="btn">Save pilot</button> <a class="btn g" href="#pilots">Cancel</a><p class="err" id="p-err"></p></div></form></div><div id="p-hist"></div>';
       }
       h += '<div class="card scroll"><table id="pl-t"><tr><th>Pilot</th><th>Mobile</th><th>Paid</th><th class="r">Rate</th><th class="r">Trips this week</th><th>Status</th><th></th></tr>' +
         S.pilots.map(function (p) {
-          return '<tr data-s="' + esc((p.full_name + ' ' + (p.phone || '')).toLowerCase()) + '"><td>' + esc(p.full_name) + '</td><td>' + (p.phone ? '<a href="tel:+91' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '<span class="tag t-warn">Add mobile</span>') +
+          return '<tr data-s="' + esc((p.full_name + ' ' + (p.phone || '')).toLowerCase()) + '"><td>' + esc(p.full_name) + edited(p.edit_count, '#pilots/' + p.id) + '</td><td>' + (p.phone ? '<a href="tel:+91' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '<span class="tag t-warn">Add mobile</span>') +
             '</td><td>' + (p.pay_cycle === 'monthly' ? '<span class="tag t-ok">Monthly</span>' : '<span class="tag t-info">Weekly</span>') + '</td><td class="r">' + inr(rate(p)) + '/trip</td><td class="r">' + (count[p.id] || 0) +
             '</td><td>' + (p.active ? '<span class="tag t-ok">Active</span>' : '<span class="tag t-grey">Inactive</span>') + '</td><td><a class="iconbtn" href="#pilots/' + p.id + '">Edit</a></td></tr>';
         }).join('') + '</table>' + (S.pilots.length ? '' : '<p class="empty">No pilots yet.</p>') + '</div>';
@@ -333,6 +408,7 @@
       $('pl-q').oninput = function (e) { var s = e.target.value.toLowerCase(); document.querySelectorAll('#pl-t tr[data-s]').forEach(function (r) { r.hidden = s && r.dataset.s.indexOf(s) < 0; }); };
       if (ed) {
         $('p-name').focus();
+        if (ed.id) history('pilots', ed.id, $('p-hist'));
         $('pf').addEventListener('submit', function (e) {
           e.preventDefault();
           var row = { full_name: $('p-name').value.trim().replace(/\s+/g, ' '), phone: $('p-phone').value.replace(/\D/g, '').replace(/^(91)(\d{10})$/, '$2') || null,
@@ -344,6 +420,55 @@
         });
       }
     });
+  }
+
+  // ---------- Coaches & routes ----------
+  function vLists(edit) {
+    var ek = edit ? edit.split('-') : [];
+    var h = '<div class="row"><h2>Coaches &amp; routes</h2></div><p class="muted small" style="margin-top:-6px">Anyone in the Command Center can add or change these. Every change is counted and kept in the history.</p>' +
+      '<div class="grid two"><div class="card"><h3>Coaches</h3><div class="scroll"><table><tr><th>Coach number</th><th>Status</th><th></th></tr>' +
+      S.coaches.map(function (c) {
+        if (ek[0] === 'c' && +ek[1] === c.id) return '<tr><td colspan="3"><form id="ce" class="row" style="margin:0" novalidate><input id="ce-r" value="' + esc(c.reg_no) + '" aria-label="Coach number"><button class="btn sm">Save</button><a class="linkbtn" href="#lists">Cancel</a></form><p class="err" id="ce-err"></p><div id="ce-hist"></div></td></tr>';
+        return '<tr><td>' + esc(c.reg_no) + edited(c.edit_count, '#lists/c-' + c.id) + '</td><td>' + (c.active ? '<span class="tag t-ok">In use</span>' : '<span class="tag t-grey">Retired</span>') +
+          '</td><td class="r"><a class="iconbtn" href="#lists/c-' + c.id + '">Edit</a> <button class="iconbtn" data-coach="' + c.id + '" data-on="' + (c.active ? 0 : 1) + '">' + (c.active ? 'Retire' : 'Restore') + '</button></td></tr>';
+      }).join('') + '</table></div>' +
+      '<form id="cf" class="row" style="margin:12px 0 0" novalidate><input id="cf-r" placeholder="AP39 WV 1147" aria-label="New coach number"><button class="btn g">Add coach</button></form><p class="err" id="cf-err"></p></div>' +
+      '<div class="card"><h3>Services (route and timing)</h3><div class="scroll"><table><tr><th>Departs</th><th>Route</th><th>Service no.</th><th>Status</th><th></th></tr>' +
+      S.services.map(function (v) {
+        if (ek[0] === 's' && +ek[1] === v.id) return '<tr><td colspan="5"><form id="se" class="form" novalidate><div><label for="se-t">Departs</label><input id="se-t" type="time" value="' + hhmm(v.dep_time) + '"></div><div><label for="se-o">From</label><input id="se-o" value="' + esc(v.origin) + '"></div><div><label for="se-d">To</label><input id="se-d" value="' + esc(v.destination) + '"></div>' +
+          '<div class="full"><label for="se-c">Service number</label><input id="se-c" value="' + esc(v.code) + '"></div><div class="full hint">Trips already entered keep their own departure time. If the route itself changes, it is better to add a new service and stop this one, so past trips stay correct.</div>' +
+          '<div class="full"><button class="btn sm">Save</button> <a class="linkbtn" href="#lists">Cancel</a><p class="err" id="se-err"></p></div></form><div id="se-hist"></div></td></tr>';
+        return '<tr><td class="svc">' + hhmm(v.dep_time) + '</td><td>' + esc(route(v)) + '</td><td class="sub">' + esc(v.code) + edited(v.edit_count, '#lists/s-' + v.id) + '</td><td>' + (v.active ? '<span class="tag t-ok">Running</span>' : '<span class="tag t-grey">Stopped</span>') +
+          '</td><td class="r"><a class="iconbtn" href="#lists/s-' + v.id + '">Edit</a> <button class="iconbtn" data-svc="' + v.id + '" data-on="' + (v.active ? 0 : 1) + '">' + (v.active ? 'Stop' : 'Restore') + '</button></td></tr>';
+      }).join('') + '</table></div>' +
+      '<form id="vf" class="form" style="margin-top:12px" novalidate><div><label for="vf-t">Departs</label><input id="vf-t" type="time"></div><div><label for="vf-o">From</label><input id="vf-o" placeholder="Guntur"></div><div><label for="vf-d">To</label><input id="vf-d" placeholder="Hyderabad"></div>' +
+      '<div class="full"><label for="vf-c">Service number</label><input id="vf-c" placeholder="EVGO-0415-GNT--HYB"></div><div class="full"><button class="btn g">Add service</button><p class="err" id="vf-err"></p></div></form></div></div>';
+    main.innerHTML = h;
+    main.querySelectorAll('[data-coach]').forEach(function (b) { b.onclick = function () { after(sb.from('coaches').update({ active: b.dataset.on === '1' }).eq('id', +b.dataset.coach).select(), 'Coach updated'); }; });
+    main.querySelectorAll('[data-svc]').forEach(function (b) { b.onclick = function () { after(sb.from('services').update({ active: b.dataset.on === '1' }).eq('id', +b.dataset.svc).select(), 'Service updated'); }; });
+    function dupMsg(id) { return function (e) { $(id).textContent = /duplicate|unique/i.test(e.message || '') ? 'That number already exists.' : friendly(e); }; }
+    $('cf').addEventListener('submit', function (e) {
+      e.preventDefault(); var r = $('cf-r').value.trim().toUpperCase().replace(/\s+/g, ' ');
+      if (r.length < 4) { $('cf-err').textContent = 'Enter the coach registration number.'; return; }
+      q(sb.from('coaches').insert({ reg_no: r }).select()).then(loadRef).then(function () { toast('Coach added'); route_(); }).catch(dupMsg('cf-err'));
+    });
+    $('vf').addEventListener('submit', function (e) {
+      e.preventDefault(); var row = { dep_time: $('vf-t').value, origin: $('vf-o').value.trim(), destination: $('vf-d').value.trim(), code: $('vf-c').value.trim().toUpperCase() };
+      if (!row.dep_time || !row.origin || !row.destination || !row.code) { $('vf-err').textContent = 'Fill in departure time, from, to and service number.'; return; }
+      q(sb.from('services').insert(row).select()).then(loadRef).then(function () { toast('Service added'); route_(); }).catch(dupMsg('vf-err'));
+    });
+    if ($('ce')) { history('coaches', +ek[1], $('ce-hist')); $('ce-r').focus();
+      $('ce').addEventListener('submit', function (e) {
+        e.preventDefault(); var r = $('ce-r').value.trim().toUpperCase().replace(/\s+/g, ' ');
+        if (r.length < 4) { $('ce-err').textContent = 'Enter the coach registration number.'; return; }
+        q(sb.from('coaches').update({ reg_no: r }).eq('id', +ek[1]).select()).then(loadRef).then(function () { toast('Coach saved'); location.hash = '#lists'; }).catch(dupMsg('ce-err'));
+      }); }
+    if ($('se')) { history('services', +ek[1], $('se-hist'));
+      $('se').addEventListener('submit', function (e) {
+        e.preventDefault(); var row = { dep_time: $('se-t').value, origin: $('se-o').value.trim(), destination: $('se-d').value.trim(), code: $('se-c').value.trim().toUpperCase() };
+        if (!row.dep_time || !row.origin || !row.destination || !row.code) { $('se-err').textContent = 'Fill in departure time, from, to and service number.'; return; }
+        q(sb.from('services').update(row).eq('id', +ek[1]).select()).then(loadRef).then(function () { toast('Service saved'); location.hash = '#lists'; }).catch(dupMsg('se-err'));
+      }); }
   }
 
   // ---------- Payments ----------
@@ -372,7 +497,7 @@
         for (var i = 0; i < 7; i++) { var d = addDays(from, i); h += '<th class="c">' + esc(fmt(d, true)) + '</th>'; }
         h += '</tr>' + rows.map(function (x) {
           var s = '<tr><td>' + esc(x.pilot.full_name) + '</td>';
-          for (var i = 0; i < 7; i++) { var d = addDays(from, i); s += '<td class="c">' + x.trips.filter(function (y) { return y.t.travel_date === d; }).map(function (y) { return '<span class="seat s' + y.seat + '" title="' + esc(svcLabel(V(y.t.service_id) || {})) + '">' + y.seat + '</span>'; }).join('') + '</td>'; }
+          for (var i = 0; i < 7; i++) { var d = addDays(from, i); s += '<td class="c">' + x.trips.filter(function (y) { return y.t.travel_date === d; }).map(function (y) { return '<span class="seat s' + y.seat + '" title="' + esc(tripLabel(y.t)) + '">' + y.seat + '</span>'; }).join('') + '</td>'; }
           return s + '</tr>';
         }).join('') + '</table>' + (rows.length ? '' : '<p class="empty">No trips in this week.</p>') + '</div>';
       }
@@ -457,7 +582,7 @@
         (lock ? '<span class="tag t-ok">Approved</span>' : '<span class="tag t-warn">Not yet approved</span>') + '</div>' +
         '<h3>' + esc(p.full_name) + '</h3><p class="muted small" style="margin:-4px 0 10px">' + esc(period) + ' · paid ' + p.pay_cycle + (cycleMatch ? ' · pay date ' + esc(fmt(payDate, true, true)) : '') + (p.phone ? ' · ' + esc(p.phone) : '') + '</p>' +
         (row.trips.length ? '<div class="scroll"><table style="margin-bottom:10px"><tr><th>Date</th><th>Service</th><th>Coach</th><th>Seat</th></tr>' + row.trips.map(function (y) {
-          var v = V(y.t.service_id) || {}; return '<tr><td>' + esc(fmt(y.t.travel_date, true)) + '</td><td>' + esc(svcLabel(v)) + '</td><td>' + esc((C(y.t.coach_id) || {}).reg_no) + '</td><td>Pilot ' + y.seat + '</td></tr>';
+          return '<tr><td>' + esc(fmt(y.t.travel_date, true)) + '</td><td>' + esc(tripLabel(y.t)) + '</td><td>' + esc((C(y.t.coach_id) || {}).reg_no) + '</td><td>Pilot ' + y.seat + '</td></tr>';
         }).join('') + '</table></div>' : '<p class="empty">No trips in this period.</p>') +
         '<div class="ln"><span>Trips (' + row.trips.length + ' × ' + inr(row.rate) + ')</span><span>' + inr(row.amount) + '</span></div>' +
         row.adj.map(function (a) { return '<div class="ln' + (a.amount < 0 ? ' minus' : '') + '"><span>' + esc(a.reason) + ' (' + esc(fmt(a.on_date)) + ')</span><span>' + inr(a.amount) + '</span></div>'; }).join('') +
@@ -474,7 +599,7 @@
         row.adj.forEach(function (a) { lines.push(a.reason + ': ' + inr(a.amount)); });
         lines.push('*Net payable: ' + inr(row.net) + '*');
         if (cycleMatch) lines.push('Pay date: ' + fmt(payDate, true, true));
-        lines.push('', 'Trips:'); row.trips.forEach(function (y) { lines.push(fmt(y.t.travel_date, true) + ' ' + svcLabel(V(y.t.service_id) || {})); });
+        lines.push('', 'Trips:'); row.trips.forEach(function (y) { lines.push(fmt(y.t.travel_date, true) + ' ' + tripLabel(y.t)); });
         $('sl-wa').href = 'https://wa.me/91' + p.phone + '?text=' + encodeURIComponent(lines.join('\n'));
       }
     });
@@ -497,36 +622,18 @@
       S.staff.map(function (s) { return '<tr><td>' + esc(s.email) + '</td><td>' + esc(s.full_name || '') + '</td><td>' + (s.active ? (s.role === 'admin' ? '<span class="tag t-info">Admin</span>' : 'Command Center') : '<span class="tag t-grey">Removed</span>') + '</td><td>' + (S.admin && s.email !== S.email ? '<button class="iconbtn" data-staff="' + esc(s.email) + '" data-on="' + (s.active ? 0 : 1) + '">' + (s.active ? 'Remove' : 'Restore') + '</button>' : '') + '</td></tr>'; }).join('') + '</table></div>' +
       (S.admin ? '<form id="sf" class="form" style="margin-top:12px;grid-template-columns:1fr 1fr" novalidate><div><label for="sf-e">Email</label><input id="sf-e" type="email"></div><div><label for="sf-n">Name</label><input id="sf-n"></div>' +
         '<div><label for="sf-r">Role</label><select id="sf-r"><option value="executive">Command Center</option><option value="admin">Admin</option></select></div><div style="align-self:end"><button class="btn g">Add staff</button></div><p class="err full" id="sf-err"></p></form>' +
-        '<p class="sub">Command Center staff can add and edit trips, pilots, bonuses and deductions. Only admins can delete trips, approve pay, change pay rules and staff.</p>' : '') + '</div></div>' +
-      '<div class="grid two"><div class="card"><h3>Coaches</h3><table>' + S.coaches.map(function (c) { return '<tr><td>' + esc(c.reg_no) + '</td><td>' + (c.active ? '' : '<span class="tag t-grey">Retired</span>') + '</td><td class="r"><button class="iconbtn" data-coach="' + c.id + '" data-on="' + (c.active ? 0 : 1) + '">' + (c.active ? 'Retire' : 'Restore') + '</button></td></tr>'; }).join('') + '</table>' +
-      '<form id="cf" class="row" style="margin:12px 0 0" novalidate><input id="cf-r" placeholder="AP39 WV 1147" aria-label="Coach number"><button class="btn g">Add coach</button></form><p class="err" id="cf-err"></p></div>' +
-      '<div class="card"><h3>Services</h3><div class="scroll"><table>' + S.services.map(function (v) { return '<tr><td class="svc">' + hhmm(v.dep_time) + '</td><td>' + esc(route(v)) + '</td><td class="sub">' + esc(v.code) + '</td><td>' + (v.active ? '' : '<span class="tag t-grey">Stopped</span>') + '</td><td class="r"><button class="iconbtn" data-svc="' + v.id + '" data-on="' + (v.active ? 0 : 1) + '">' + (v.active ? 'Stop' : 'Restore') + '</button></td></tr>'; }).join('') + '</table></div>' +
-      '<form id="vf" class="form" style="margin-top:12px" novalidate><div><label for="vf-t">Departs</label><input id="vf-t" type="time"></div><div><label for="vf-o">From</label><input id="vf-o" placeholder="Guntur"></div><div><label for="vf-d">To</label><input id="vf-d" placeholder="Hyderabad"></div>' +
-      '<div class="full"><label for="vf-c">Service number</label><input id="vf-c" placeholder="EVGO-0415-GNT--HYB"></div><div class="full"><button class="btn g">Add service</button><p class="err" id="vf-err"></p></div></form></div></div>';
+        '<p class="sub">Command Center staff can add and edit trips, pilots, coaches, routes, bonuses and deductions. Only admins can delete trips, approve pay, change pay rules and staff.</p>' : '') + '</div></div>';
     main.innerHTML = h;
-    function after(p, msg, errEl) { return q(p).then(function (r) { if (r && Array.isArray(r) && !r.length) throw new Error('permission denied'); return loadRef(); }).then(function () { toast(msg); route_(); }).catch(function (e) { if (errEl) $(errEl).textContent = friendly(e); else toast(friendly(e), true); }); }
     if ($('s-save')) $('s-save').onclick = function () {
       var wr = Number($('s-wr').value), mr = Number($('s-mr').value);
       if (!(wr > 0) || !(mr > 0)) { toast('Rates must be numbers above zero.', true); return; }
       after(sb.from('pay_settings').update({ weekly_rate: wr, monthly_rate: mr, weekly_pay_day: +$('s-wd').value, monthly_pay_day: +$('s-md').value, updated_by: S.email, updated_at: new Date().toISOString() }).eq('id', 1).select(), 'Pay rules saved');
     };
     main.querySelectorAll('[data-staff]').forEach(function (b) { b.onclick = function () { after(sb.from('pilot_staff').update({ active: b.dataset.on === '1' }).eq('email', b.dataset.staff).select(), 'Staff updated'); }; });
-    main.querySelectorAll('[data-coach]').forEach(function (b) { b.onclick = function () { after(sb.from('coaches').update({ active: b.dataset.on === '1' }).eq('id', +b.dataset.coach).select(), 'Coach updated'); }; });
-    main.querySelectorAll('[data-svc]').forEach(function (b) { b.onclick = function () { after(sb.from('services').update({ active: b.dataset.on === '1' }).eq('id', +b.dataset.svc).select(), 'Service updated'); }; });
     if ($('sf')) $('sf').addEventListener('submit', function (e) {
       e.preventDefault(); var em = $('sf-e').value.trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { $('sf-err').textContent = 'Please enter a valid email.'; return; }
       after(sb.from('pilot_staff').upsert({ email: em, full_name: $('sf-n').value.trim() || null, role: $('sf-r').value, active: true }).select(), 'Staff added', 'sf-err');
-    });
-    $('cf').addEventListener('submit', function (e) {
-      e.preventDefault(); var r = $('cf-r').value.trim().toUpperCase().replace(/\s+/g, ' ');
-      if (r.length < 4) { $('cf-err').textContent = 'Enter the coach registration number.'; return; }
-      after(sb.from('coaches').insert({ reg_no: r }).select(), 'Coach added', 'cf-err');
-    });
-    $('vf').addEventListener('submit', function (e) {
-      e.preventDefault(); var row = { dep_time: $('vf-t').value, origin: $('vf-o').value.trim(), destination: $('vf-d').value.trim(), code: $('vf-c').value.trim().toUpperCase() };
-      if (!row.dep_time || !row.origin || !row.destination || !row.code) { $('vf-err').textContent = 'Fill in departure time, from, to and service number.'; return; }
-      after(sb.from('services').insert(row).select(), 'Service added', 'vf-err');
     });
   }
 
