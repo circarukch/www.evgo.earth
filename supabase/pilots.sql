@@ -458,9 +458,7 @@ create table if not exists public.trip_charges (
 );
 create index if not exists trip_charges_trip_idx on public.trip_charges (trip_id);
 
-insert into public.charging_stations (name, place) values
-  ('Jaggaiahpet', 'NTR district, NH 65'), ('Potturu', 'Guntur, NH 16'), ('Gumpula lounge', 'Suryapet, Telangana, NH 65')
-on conflict do nothing;
+-- Stations are added in the portal (Charging stations tab).
 
 alter table public.charging_stations enable row level security;
 alter table public.trip_charges enable row level security;
@@ -484,16 +482,6 @@ insert into public.pilot_staff (email, full_name, role) values
   ('ukch@evgo.earth', 'Uday Circar', 'admin')
 on conflict (email) do nothing;
 
-insert into public.coaches (reg_no) values ('AP39 WV 1127'), ('AP39 WV 1137')
-on conflict (reg_no) do nothing;
-
-insert into public.services (code, dep_time, origin, destination) values
-  ('EVGO-0415-GNT--HYB', '04:15', 'Guntur', 'Hyderabad'),
-  ('EVGO-1215-GNT--HYB', '12:15', 'Guntur', 'Hyderabad'),
-  ('EVGO-2115-GNT--HYB', '21:15', 'Guntur', 'Hyderabad'),
-  ('EVGO-0415-HYB--GNT', '04:15', 'Hyderabad', 'Guntur'),
-  ('EVGO-1215-HYB--GNT', '12:15', 'Hyderabad', 'Guntur'),
-  ('EVGO-2115-HYB--GNT', '21:15', 'Hyderabad', 'Guntur')
-on conflict (code) do nothing;
+-- Coaches and services are added in the portal (Coaches & Services tab).
 
 -- Pilot names and phone numbers are added in the portal (Pilots tab), never stored in this public repo.
