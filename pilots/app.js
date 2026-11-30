@@ -179,7 +179,10 @@
   }
   function svcLabel(v) { return hhmm(v.dep_time) + ' · ' + route(v); }
   function depOf(t) { return t.dep_time || (V(t.service_id) || {}).dep_time || ''; }
-  function tripLabel(t) { return hhmm(depOf(t)) + ' · ' + route(V(t.service_id)); }
+  // Each trip keeps the service number and route it was entered with, so later edits to a service don't rewrite old trips.
+  function tripRoute(t) { return t.origin ? t.origin + ' → ' + t.destination : route(V(t.service_id)); }
+  function tripCode(t) { return t.service_code || (V(t.service_id) || {}).code || ''; }
+  function tripLabel(t) { return hhmm(depOf(t)) + ' · ' + tripRoute(t); }
   function edited(n, href) { if (!n) return ''; var tag = '<span class="tag t-warn" title="Changed ' + n + ' time' + (n > 1 ? 's' : '') + '">Edited (' + n + ')</span>'; return ' ' + (href ? '<a href="' + href + '" style="text-decoration:none">' + tag + '</a>' : tag); }
   function after(p, msg, errEl) { return q(p).then(function (r) { if (r && Array.isArray(r) && !r.length) throw new Error('permission denied'); return loadRef(); }).then(function () { toast(msg); route_(); }).catch(function (e) { if (errEl) $(errEl).textContent = friendly(e); else toast(friendly(e), true); }); }
   var FIELD = { travel_date: 'Date', service_id: 'Service', coach_id: 'Coach', pilot1_id: 'Pilot 1', pilot2_id: 'Pilot 2', status: 'Status', dep_time: 'Departure', actual_dep: 'Actual departure',
@@ -267,7 +270,7 @@
           }
           var v = V(t.service_id) || {}, c = C(t.coach_id) || {};
           var time = hhmm(t.actual_dep) && hhmm(t.actual_dep) !== hhmm(depOf(t)) ? '<div class="sub">left ' + hhmm(t.actual_dep) + '</div>' : '';
-          h += '<tr class="' + (t.status === 'cancelled' ? 'cancel' : '') + '"><td class="svc">' + hhmm(depOf(t)) + time + '</td><td>' + esc(route(v)) + (t.remarks ? '<div class="sub">' + esc(t.remarks) + '</div>' : '') + '</td><td class="sub">' + esc(v.code) + '</td><td>' + esc(c.reg_no) +
+          h += '<tr class="' + (t.status === 'cancelled' ? 'cancel' : '') + '"><td class="svc">' + hhmm(depOf(t)) + time + '</td><td>' + esc(tripRoute(t)) + (t.remarks ? '<div class="sub">' + esc(t.remarks) + '</div>' : '') + '</td><td class="sub">' + esc(tripCode(t)) + '</td><td>' + esc(c.reg_no) +
             '</td><td><span class="seat s1">1</span>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? '<span class="seat s2">2</span>' + esc(pname(t.pilot2_id)) : '<span class="sub">—</span>') +
             '</td><td>' + (t.status === 'completed' ? '<span class="tag t-ok">Completed</span>' : '<span class="tag t-bad">Cancelled</span>') + edited(t.edit_count, '#add/' + t.id) +
             '</td><td>' + (anyLock(t.travel_date) ? '<span class="sub">Locked</span>' : '<a class="iconbtn" href="#add/' + t.id + '">Edit</a>') + '</td></tr>';
@@ -283,7 +286,7 @@
         var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'Status', 'Actual dep', 'Actual arr', 'Remarks', 'Edits']];
         list.forEach(function (t) {
           var v = V(t.service_id) || {}, p1 = P(t.pilot1_id) || {}, p2 = P(t.pilot2_id) || {};
-          rows.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], v.code, hhmm(depOf(t)), route(v), (C(t.coach_id) || {}).reg_no, p1.full_name, p1.phone, p2.full_name || '', p2.phone || '', t.status, hhmm(t.actual_dep), hhmm(t.actual_arr), t.remarks || '', t.edit_count || 0]);
+          rows.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], tripCode(t), hhmm(depOf(t)), tripRoute(t), (C(t.coach_id) || {}).reg_no, p1.full_name, p1.phone, p2.full_name || '', p2.phone || '', t.status, hhmm(t.actual_dep), hhmm(t.actual_arr), t.remarks || '', t.edit_count || 0]);
         });
         csv('EVGO-trips-' + ws + '.csv', rows);
       };
@@ -356,10 +359,13 @@
       check();
       function save(again) {
         $('t-err').textContent = '';
-        var row = { travel_date: $('t-date').value, dep_time: $('t-dt').value || null, service_id: +$('t-svc').value || null, coach_id: +$('t-coach').value || null,
+        var sv = V(+$('t-svc').value) || {};
+        var row = { travel_date: $('t-date').value, dep_time: $('t-dt').value || null, service_id: +$('t-svc').value || null,
+          service_code: sv.code || null, origin: sv.origin || null, destination: sv.destination || null, coach_id: +$('t-coach').value || null,
           pilot1_id: +$('t-p1').value || null, pilot2_id: +$('t-p2').value || null, status: $('t-status').value,
           actual_dep: $('t-dep').value || null, actual_arr: $('t-arr').value || null, remarks: $('t-rem').value.trim() || null };
         if (!row.travel_date || !row.service_id || !row.coach_id || !row.pilot1_id || !row.dep_time) { $('t-err').textContent = 'Please fill in date, service, departure time, coach and Pilot 1.'; return; }
+        if (id && row.service_id === t.service_id && t.service_code) { row.service_code = t.service_code; row.origin = t.origin; row.destination = t.destination; }
         if (row.pilot1_id === row.pilot2_id) { $('t-err').textContent = 'Pilot 1 and Pilot 2 must be different people.'; return; }
         var btns = main.querySelectorAll('button'); btns.forEach(function (b) { b.disabled = true; });
         var op = id ? sb.from('trips').update(row).eq('id', id).select() : sb.from('trips').insert(row).select();
@@ -400,7 +406,7 @@
       }
       h += '<div class="card scroll"><table id="pl-t"><tr><th>Pilot</th><th>Mobile</th><th>Paid</th><th class="r">Rate</th><th class="r">Trips this week</th><th>Status</th><th></th></tr>' +
         S.pilots.map(function (p) {
-          return '<tr data-s="' + esc((p.full_name + ' ' + (p.phone || '')).toLowerCase()) + '"><td>' + esc(p.full_name) + edited(p.edit_count, '#pilots/' + p.id) + '</td><td>' + (p.phone ? '<a href="tel:+91' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '<span class="tag t-warn">Add mobile</span>') +
+          return '<tr data-s="' + esc((p.full_name + ' ' + (p.phone || '')).toLowerCase()) + '"><td>' + esc(p.full_name) + '</td><td>' + (p.phone ? '<a href="tel:+91' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '<span class="tag t-warn">Add mobile</span>') +
             '</td><td>' + (p.pay_cycle === 'monthly' ? '<span class="tag t-ok">Monthly</span>' : '<span class="tag t-info">Weekly</span>') + '</td><td class="r">' + inr(rate(p)) + '/trip</td><td class="r">' + (count[p.id] || 0) +
             '</td><td>' + (p.active ? '<span class="tag t-ok">Active</span>' : '<span class="tag t-grey">Inactive</span>') + '</td><td><a class="iconbtn" href="#pilots/' + p.id + '">Edit</a></td></tr>';
         }).join('') + '</table>' + (S.pilots.length ? '' : '<p class="empty">No pilots yet.</p>') + '</div>';
@@ -429,7 +435,7 @@
       '<div class="grid lists"><div class="card"><h3>Coaches</h3><div class="scroll"><table><tr><th>Coach number</th><th>Status</th><th></th></tr>' +
       S.coaches.map(function (c) {
         if (ek[0] === 'c' && +ek[1] === c.id) return '<tr><td colspan="3"><form id="ce" class="row" style="margin:0" novalidate><input id="ce-r" value="' + esc(c.reg_no) + '" aria-label="Coach number"><button class="btn sm">Save</button><a class="linkbtn" href="#lists">Cancel</a></form><p class="err" id="ce-err"></p><div id="ce-hist"></div></td></tr>';
-        return '<tr><td>' + esc(c.reg_no) + edited(c.edit_count, '#lists/c-' + c.id) + '</td><td>' + (c.active ? '<span class="tag t-ok">In use</span>' : '<span class="tag t-grey">Retired</span>') +
+        return '<tr><td>' + esc(c.reg_no) + '</td><td>' + (c.active ? '<span class="tag t-ok">In use</span>' : '<span class="tag t-grey">Retired</span>') +
           '</td><td class="r"><a class="iconbtn" href="#lists/c-' + c.id + '">Edit</a> <button class="iconbtn" data-coach="' + c.id + '" data-on="' + (c.active ? 0 : 1) + '">' + (c.active ? 'Retire' : 'Restore') + '</button></td></tr>';
       }).join('') + '</table></div>' +
       '<form id="cf" class="row" style="margin:12px 0 0" novalidate><input id="cf-r" placeholder="AP39 WV 1147" aria-label="New coach number"><button class="btn g">Add coach</button></form><p class="err" id="cf-err"></p></div>' +
@@ -438,7 +444,7 @@
         if (ek[0] === 's' && +ek[1] === v.id) return '<tr><td colspan="5"><form id="se" class="form" novalidate><div><label for="se-t">Departs</label><input id="se-t" type="time" value="' + hhmm(v.dep_time) + '"></div><div><label for="se-o">From</label><input id="se-o" value="' + esc(v.origin) + '"></div><div><label for="se-d">To</label><input id="se-d" value="' + esc(v.destination) + '"></div>' +
           '<div class="full"><label for="se-c">Service number</label><input id="se-c" value="' + esc(v.code) + '"></div><div class="full hint">Trips already entered keep their own departure time. If the route itself changes, it is better to add a new service and stop this one, so past trips stay correct.</div>' +
           '<div class="full"><button class="btn sm">Save</button> <a class="linkbtn" href="#lists">Cancel</a><p class="err" id="se-err"></p></div></form><div id="se-hist"></div></td></tr>';
-        return '<tr><td class="svc">' + hhmm(v.dep_time) + '</td><td>' + esc(route(v)) + '</td><td class="sub">' + esc(v.code) + edited(v.edit_count, '#lists/s-' + v.id) + '</td><td>' + (v.active ? '<span class="tag t-ok">Running</span>' : '<span class="tag t-grey">Stopped</span>') +
+        return '<tr><td class="svc">' + hhmm(v.dep_time) + '</td><td>' + esc(route(v)) + '</td><td class="sub">' + esc(v.code) + '</td><td>' + (v.active ? '<span class="tag t-ok">Running</span>' : '<span class="tag t-grey">Stopped</span>') +
           '</td><td class="r"><a class="iconbtn" href="#lists/s-' + v.id + '">Edit</a> <button class="iconbtn" data-svc="' + v.id + '" data-on="' + (v.active ? 0 : 1) + '">' + (v.active ? 'Stop' : 'Restore') + '</button></td></tr>';
       }).join('') + '</table></div>' +
       '<form id="vf" class="form" style="margin-top:12px" novalidate><div><label for="vf-t">Departs</label><input id="vf-t" type="time"></div><div><label for="vf-o">From</label><input id="vf-o" placeholder="Guntur"></div><div><label for="vf-d">To</label><input id="vf-d" placeholder="Hyderabad"></div>' +

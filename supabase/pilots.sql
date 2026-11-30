@@ -188,6 +188,48 @@ create trigger a_coaches_track before update on public.coaches for each row exec
 drop trigger if exists a_services_track on public.services;
 create trigger a_services_track before update on public.services for each row execute function public.pilot_track_edits();
 
+-- 5c. Each trip keeps the service number and route it was entered with ------
+alter table public.trips add column if not exists service_code text;
+alter table public.trips add column if not exists origin text;
+alter table public.trips add column if not exists destination text;
+
+create or replace function public.pilot_trip_fill() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare s record;
+begin
+  if tg_op = 'INSERT' or new.service_id is distinct from old.service_id or new.service_code is null then
+    select * into s from services where id = new.service_id;
+    if found then
+      if tg_op = 'INSERT' or new.service_id is distinct from old.service_id or new.service_code is null then
+        new.service_code := coalesce(new.service_code, s.code);
+        new.origin := coalesce(new.origin, s.origin);
+        new.destination := coalesce(new.destination, s.destination);
+      end if;
+      new.dep_time := coalesce(new.dep_time, s.dep_time);
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists a0_trips_fill on public.trips;
+create trigger a0_trips_fill before insert or update on public.trips for each row execute function public.pilot_trip_fill();
+
+-- Fill older trips with the service number and route as they were when the trip was entered
+-- (uses the change history, so trips entered before a service was edited keep the old values).
+alter table public.trips disable trigger user;
+update public.trips t set
+  service_code = coalesce((select l.old_values ->> 'code' from public.pilot_change_log l
+      where l.table_name = 'services' and l.row_id = t.service_id and l.old_values ? 'code' and l.changed_at > t.created_at
+      order by l.changed_at limit 1), s.code),
+  origin = coalesce((select l.old_values ->> 'origin' from public.pilot_change_log l
+      where l.table_name = 'services' and l.row_id = t.service_id and l.old_values ? 'origin' and l.changed_at > t.created_at
+      order by l.changed_at limit 1), s.origin),
+  destination = coalesce((select l.old_values ->> 'destination' from public.pilot_change_log l
+      where l.table_name = 'services' and l.row_id = t.service_id and l.old_values ? 'destination' and l.changed_at > t.created_at
+      order by l.changed_at limit 1), s.destination)
+from public.services s
+where s.id = t.service_id and t.service_code is null;
+alter table public.trips enable trigger user;
+
 -- 6. Security rules ----------------------------------------------------------
 alter table public.pilot_staff       enable row level security;
 alter table public.pilots            enable row level security;
