@@ -91,3 +91,8 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--teal);outline-of
 .range input{width:auto}
 .chk{display:flex;gap:8px;align-items:flex-start;font-size:.88rem;color:var(--ink);font-weight:600}
 .chk input{width:auto;margin-top:3px}
+.docs{display:grid;grid-template-columns:120px minmax(0,1fr);gap:16px;align-items:start}
+.dphoto{width:120px;height:150px;border-radius:12px;background:var(--tint);border:1px solid var(--line);display:grid;place-items:center;overflow:hidden;color:var(--muted);font-size:.8rem}
+.dphoto img{width:100%;height:100%;object-fit:cover}
+tr.older td{background:#fafbfd;font-size:.85rem}
+@media(max-width:620px){.docs{grid-template-columns:1fr}.dphoto{width:96px;height:120px}}

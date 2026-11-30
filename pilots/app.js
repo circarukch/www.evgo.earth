@@ -51,6 +51,8 @@
     var m = (e && e.message) || String(e);
     if (/already been paid|locked/i.test(m)) return 'This has already been paid, so it can\'t be changed. An admin can unlock that payment in Payments first.';
     if (/Nothing left to pay|Only an admin/i.test(m)) return m;
+    if (/bigger than 10 MB|Payload too large|exceeded the maximum/i.test(m)) return 'That file is bigger than 10 MB. Take a smaller photo or scan.';
+    if (/mime type|not supported/i.test(m)) return 'Only photos (JPG, PNG) or PDF files can be uploaded.';
     if (/pay_items|pilot_approve_pay|schema cache/i.test(m)) return 'Payments need one more setup step: run the latest pilots.sql in Supabase, then refresh this page.';
     if (/trips_service_day_uq|duplicate key/i.test(m)) return 'That trip (same date, service and coach) is already in the register.';
     if (/trips_two_pilots/i.test(m)) return 'Pilot 1 and Pilot 2 must be different people.';
@@ -411,8 +413,8 @@
   // ---------- Pilots ----------
   function vPilots(editId) {
     var ws = weekStart(today());
-    return loadTrips(ws, addDays(ws, 6)).then(function (tr) {
-      var count = {}; tr.forEach(function (t) { if (t.status !== 'completed') return; [t.pilot1_id, t.pilot2_id].forEach(function (id) { if (id) count[id] = (count[id] || 0) + 1; }); });
+    return Promise.all([loadTrips(ws, addDays(ws, 6)), loadDocs()]).then(function (rr) {
+      var tr = rr[0], D = rr[1], count = {}; tr.forEach(function (t) { if (t.status !== 'completed') return; [t.pilot1_id, t.pilot2_id].forEach(function (id) { if (id) count[id] = (count[id] || 0) + 1; }); });
       var ed = editId === 'new' ? { active: true } : (editId ? P(+editId) : null);
       var h = '<div class="row"><h2>Pilots</h2><span class="sp"></span><input id="pl-q" placeholder="Search name or phone" aria-label="Search pilots"><a class="btn" href="#pilots/new">+ Add pilot</a></div>';
       if (ed) {
@@ -424,19 +426,20 @@
           '<div class="hint" style="align-self:center">Weekly or monthly is chosen when paying, in Payments. Trips already paid keep the amount they were paid.</div>' +
           '<div><label for="p-active">Status</label><select id="p-active"><option value="1"' + (ed.active ? ' selected' : '') + '>Active</option><option value="0"' + (!ed.active ? ' selected' : '') + '>Left / inactive</option></select></div>' +
           '<div class="full"><label for="p-notes">Notes (licence no., bank details reference, etc.)</label><input id="p-notes" value="' + esc(ed.notes || '') + '"></div>' +
-          '<div class="full"><button class="btn">Save pilot</button> <a class="btn g" href="#pilots">Cancel</a><p class="err" id="p-err"></p></div></form></div><div id="p-hist"></div>';
+          '<div class="full"><button class="btn">Save pilot</button> <a class="btn g" href="#pilots">Cancel</a><p class="err" id="p-err"></p></div></form></div>' +
+          '<div class="card" id="p-docs">' + (ed.id ? '' : '<h3>Documents</h3><p class="sub">Save the pilot first, then add the photo, driving licence, Aadhaar card and other documents here.</p>') + '</div><div id="p-hist"></div>';
       }
-      h += '<div class="card scroll"><table id="pl-t"><tr><th>Pilot</th><th>Mobile</th><th class="r">Per trip · weekly</th><th class="r">Per trip · monthly</th><th class="r">Trips this week</th><th>Status</th><th></th></tr>' +
+      h += '<div class="card scroll"><table id="pl-t"><tr><th>Pilot</th><th>Mobile</th><th class="r">Per trip · weekly</th><th class="r">Per trip · monthly</th><th class="r">Trips this week</th>' + (D ? '<th>Documents</th>' : '') + '<th>Status</th><th></th></tr>' +
         S.pilots.map(function (p) {
           return '<tr data-s="' + esc((p.full_name + ' ' + (p.phone || '')).toLowerCase()) + '"><td>' + esc(p.full_name) + '</td><td>' + (p.phone ? '<a href="tel:+91' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '<span class="tag t-warn">Add mobile</span>') +
-            '</td><td class="r">' + inr(rateFor(p, 'weekly')) + '</td><td class="r">' + inr(rateFor(p, 'monthly')) + '</td><td class="r">' + (count[p.id] || 0) +
-            '</td><td>' + (p.active ? '<span class="tag t-ok">Active</span>' : '<span class="tag t-grey">Inactive</span>') + '</td><td><a class="iconbtn" href="#pilots/' + p.id + '">Edit</a></td></tr>';
+            '</td><td class="r">' + inr(rateFor(p, 'weekly')) + '</td><td class="r">' + inr(rateFor(p, 'monthly')) + '</td><td class="r">' + (count[p.id] || 0) + '</td>' + (D ? '<td>' + docSummary(D, p.id) + '</td>' : '') +
+            '<td>' + (p.active ? '<span class="tag t-ok">Active</span>' : '<span class="tag t-grey">Inactive</span>') + '</td><td><a class="iconbtn" href="#pilots/' + p.id + '">Edit</a></td></tr>';
         }).join('') + '</table>' + (S.pilots.length ? '' : '<p class="empty">No pilots yet.</p>') + '</div>';
       main.innerHTML = h;
       $('pl-q').oninput = function (e) { var s = e.target.value.toLowerCase(); document.querySelectorAll('#pl-t tr[data-s]').forEach(function (r) { r.hidden = s && r.dataset.s.indexOf(s) < 0; }); };
       if (ed) {
         $('p-name').focus();
-        if (ed.id) history('pilots', ed.id, $('p-hist'));
+        if (ed.id) { history('pilots', ed.id, $('p-hist')); docsCard(ed, $('p-docs'), D); }
         $('pf').addEventListener('submit', function (e) {
           e.preventDefault();
           var row = { full_name: $('p-name').value.trim().replace(/\s+/g, ' '), phone: $('p-phone').value.replace(/\D/g, '').replace(/^(91)(\d{10})$/, '$2') || null,
@@ -452,6 +455,112 @@
       }
     });
   }
+
+  // ---------- Pilot documents ----------
+  // Files are in the private "pilot-docs" bucket; links are signed and expire after 2 minutes.
+  var BUCKET = 'pilot-docs';
+  function loadDocs() {
+    return Promise.all([q(sb.from('pilot_doc_types').select('*').order('sort').order('name')), q(sb.from('pilot_documents').select('*').order('uploaded_at', { ascending: false }))])
+      .then(function (r) { return { types: r[0], docs: r[1] }; })
+      .catch(function (e) { if (/pilot_doc|schema cache|does not exist/i.test(String(e && e.message))) return null; throw e; });
+  }
+  function latestDocs(D, pid) { var by = {}; D.docs.forEach(function (d) { if (d.pilot_id === pid) (by[d.doc_type_id] = by[d.doc_type_id] || []).push(d); }); return by; }
+  function daysTo(d) { return Math.round((parse(d) - parse(today())) / 864e5); }
+  function expiryTag(d) {
+    if (!d) return ''; var n = daysTo(d);
+    return n < 0 ? '<span class="tag t-bad">Expired ' + esc(fmt(d, false, true)) + '</span>' : n <= 30 ? '<span class="tag t-warn">Expires ' + esc(fmt(d, false, true)) + '</span>' : '<span class="sub">Valid till ' + esc(fmt(d, false, true)) + '</span>';
+  }
+  function docSummary(D, pid) {
+    var by = latestDocs(D, pid), types = D.types.filter(function (t) { return t.active; }), have = types.filter(function (t) { return by[t.id]; }).length;
+    var bad = types.some(function (t) { var d = by[t.id] && by[t.id][0]; return d && d.expires_on && daysTo(d.expires_on) <= 30; });
+    return '<span class="tag ' + (bad ? 't-bad' : have === types.length ? 't-ok' : have ? 't-warn' : 't-grey') + '">' + have + ' of ' + types.length + (bad ? ' · check expiry' : '') + '</span>';
+  }
+  function isAadhaar(t) { return /aadh?aa?r/i.test(t.name); }
+  function maskNo(t, n) { return n ? (isAadhaar(t) ? 'XXXX XXXX ' + esc(n) : esc(n)) : ''; }
+  function signed(path) { return sb.storage.from(BUCKET).createSignedUrl(path, 120).then(function (r) { if (r.error) throw r.error; return r.data.signedUrl; }); }
+  // Phone photos are often large: shrink images to at most 1600px before upload.
+  function shrink(file) {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 900000) return Promise.resolve(file);
+    return new Promise(function (res) {
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function () {
+        var k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url); c.toBlob(function (b) { res(b && b.size < file.size ? new File([b], 'photo.jpg', { type: 'image/jpeg' }) : file); }, 'image/jpeg', 0.85);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); res(file); };
+      img.src = url;
+    });
+  }
+  function docsCard(p, el, D) {
+    if (!D) { el.innerHTML = '<h3>Documents</h3><div class="warn">⚠ Documents need one more setup step: run the latest pilots.sql in Supabase, then refresh this page.</div>'; return; }
+    var by = latestDocs(D, p.id), open = S.docOpen || '';
+    var types = D.types.filter(function (t) { return t.active || by[t.id]; });
+    var h = '<div class="row" style="margin-bottom:6px"><h3 style="margin:0">Documents</h3><span class="sp"></span><span class="sub">🔒 Private. Only signed-in Command Center Executives can open these.</span></div>' +
+      '<div class="docs"><div class="dphoto" id="d-photo">' + (by[(types.filter(function (t) { return t.name === 'Photo'; })[0] || {}).id] ? '' : '<span>No photo</span>') + '</div><div class="scroll"><table><tr><th>Document</th><th>Details</th><th>Uploaded</th><th></th></tr>';
+    types.forEach(function (t) {
+      var list = by[t.id] || [], d = list[0];
+      h += '<tr><td><b>' + esc(t.name) + '</b></td><td>' + (d ? [maskNo(t, d.doc_no), expiryTag(d.expires_on)].filter(Boolean).join('<br>') || '<span class="sub">—</span>' : '<span class="tag t-warn">Missing</span>') +
+        '</td><td class="sub">' + (d ? esc(fmt(d.uploaded_at.slice(0, 10), false, true)) + '<br>' + esc(d.uploaded_by || '') + (list.length > 1 ? '<br><button class="linkbtn" data-older="' + t.id + '">' + (list.length - 1) + ' earlier upload' + (list.length > 2 ? 's' : '') + '</button>' : '') : '') +
+        '</td><td class="r">' + (d ? '<button class="iconbtn" data-view="' + d.id + '">View</button> ' : '') + '<button class="iconbtn" data-up="' + t.id + '">' + (d ? 'Replace' : 'Upload') + '</button>' +
+        (d && S.admin ? ' <button class="iconbtn" data-rm="' + d.id + '">Remove</button>' : '') + '</td></tr>';
+      if (open === 'o' + t.id) h += list.slice(1).map(function (o) { return '<tr class="older"><td></td><td>' + [maskNo(t, o.doc_no), o.expires_on ? 'Valid till ' + esc(fmt(o.expires_on, false, true)) : ''].filter(Boolean).join(' · ') + '</td><td class="sub">' + esc(fmt(o.uploaded_at.slice(0, 10), false, true)) + ' · ' + esc(o.uploaded_by || '') + '</td><td class="r"><button class="iconbtn" data-view="' + o.id + '">View</button>' + (S.admin ? ' <button class="iconbtn" data-rm="' + o.id + '">Remove</button>' : '') + '</td></tr>'; }).join('');
+      if (open === 'u' + t.id) h += '<tr><td colspan="4"><form id="du" class="form addbox" novalidate>' +
+        '<div class="full"><label for="du-f">' + esc(t.name) + ' · photo or PDF (up to 10 MB)</label><input id="du-f" type="file" accept="image/*,application/pdf"' + (t.name === 'Photo' ? ' capture="user"' : '') + '></div>' +
+        (t.has_number ? '<div><label for="du-n">' + (isAadhaar(t) ? 'Last 4 digits of Aadhaar' : esc(t.name) + ' number') + '</label><input id="du-n"' + (isAadhaar(t) ? ' inputmode="numeric" maxlength="14" placeholder="1234"' : ' maxlength="40"') + ' value="' + esc(d && d.doc_no || '') + '"></div>' : '') +
+        (t.has_expiry ? '<div><label for="du-x">Valid till</label><input id="du-x" type="date" value="' + (d && d.expires_on || '') + '"></div>' : '') +
+        '<div class="full"><button class="btn sm" id="du-go">Upload</button> <button type="button" class="linkbtn" id="du-x0">Cancel</button><p class="err" id="du-err"></p></div></form></td></tr>';
+    });
+    h += '</table></div></div>' + (isAadhaarNote(types) ? '<p class="sub">For Aadhaar, only the last 4 digits are typed in. The full number stays only on the uploaded card image.</p>' : '') +
+      '<form id="dt" class="row" style="margin:12px 0 0" novalidate><input id="dt-n" placeholder="New document type, e.g. Bank passbook" maxlength="60" aria-label="New document type">' +
+      '<label class="chk"><input type="checkbox" id="dt-num" checked> Has a number</label><label class="chk"><input type="checkbox" id="dt-exp"> Has an expiry date</label><button class="btn g sm">Add document type</button></form><p class="err" id="dt-err"></p>';
+    el.innerHTML = h;
+    var photoT = types.filter(function (t) { return t.name === 'Photo'; })[0], ph = photoT && by[photoT.id] && by[photoT.id][0];
+    if (ph && /^image\//.test(ph.mime || 'image/')) signed(ph.path).then(function (u) { $('d-photo').innerHTML = '<img src="' + esc(u) + '" alt="Photo of ' + esc(p.full_name) + '">'; }).catch(function () {});
+    function re(o) { S.docOpen = o; return loadDocs().then(function (nd) { D = nd; docsCard(p, el, D); }); }
+    el.querySelectorAll('[data-view]').forEach(function (b) { b.onclick = function () {
+      var d = D.docs.filter(function (x) { return x.id === +b.dataset.view; })[0], w = window.open('', '_blank');
+      signed(d.path).then(function (u) { if (w) w.location = u; else location.href = u; }).catch(function (e) { if (w) w.close(); toast(friendly(e), true); });
+    }; });
+    el.querySelectorAll('[data-up]').forEach(function (b) { b.onclick = function () { re(open === 'u' + b.dataset.up ? '' : 'u' + b.dataset.up); }; });
+    el.querySelectorAll('[data-older]').forEach(function (b) { b.onclick = function () { re(open === 'o' + b.dataset.older ? '' : 'o' + b.dataset.older); }; });
+    el.querySelectorAll('[data-rm]').forEach(function (b) { b.onclick = function () {
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; }
+      var d = D.docs.filter(function (x) { return x.id === +b.dataset.rm; })[0];
+      sb.storage.from(BUCKET).remove([d.path]).then(function (r) { if (r.error) throw r.error; return q(sb.from('pilot_documents').delete().eq('id', d.id).select()); })
+        .then(function () { toast('Document removed'); re(open); }).catch(function (e) { toast(friendly(e), true); });
+    }; });
+    if ($('du')) {
+      var t = types.filter(function (x) { return 'u' + x.id === open; })[0];
+      $('du-x0').onclick = function () { re(''); };
+      $('du').addEventListener('submit', function (e) {
+        e.preventDefault(); $('du-err').textContent = '';
+        var f = $('du-f').files[0], no = $('du-n') ? $('du-n').value.trim() : '', ex = $('du-x') ? $('du-x').value : '';
+        if (!f) { $('du-err').textContent = 'Choose a photo or PDF first.'; return; }
+        if (!/^image\/|application\/pdf/.test(f.type || '')) { $('du-err').textContent = 'Only photos (JPG, PNG) or PDF files.'; return; }
+        if (isAadhaar(t) && no && !/^\d{4}$/.test(no)) { $('du-err').textContent = 'Type only the last 4 digits of the Aadhaar number.'; return; }
+        $('du-go').disabled = true; $('du-go').textContent = 'Uploading…';
+        shrink(f).then(function (file) {
+          if (file.size > 10485760) throw new Error('That file is bigger than 10 MB. Take a smaller photo or scan.');
+          var ext = file.type === 'application/pdf' ? 'pdf' : (file.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
+          var path = p.id + '/' + t.id + '-' + Date.now() + '.' + ext;
+          return sb.storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false }).then(function (r) {
+            if (r.error) throw r.error;
+            return q(sb.from('pilot_documents').insert({ pilot_id: p.id, doc_type_id: t.id, doc_no: no || null, expires_on: ex || null, path: path, mime: file.type, size_bytes: file.size }).select());
+          });
+        }).then(function () { toast(t.name + ' uploaded'); re(''); })
+          .catch(function (er) { $('du-go').disabled = false; $('du-go').textContent = 'Upload'; $('du-err').textContent = friendly(er); });
+      });
+    }
+    $('dt').addEventListener('submit', function (e) {
+      e.preventDefault(); var n = $('dt-n').value.trim().replace(/\s+/g, ' ');
+      if (n.length < 2) { $('dt-err').textContent = 'Type the name of the document.'; return; }
+      q(sb.from('pilot_doc_types').insert({ name: n, has_number: $('dt-num').checked, has_expiry: $('dt-exp').checked }).select())
+        .then(function () { toast(n + ' added for all pilots'); re(''); })
+        .catch(function (er) { $('dt-err').textContent = /duplicate|unique/i.test(er.message || '') ? 'That document type already exists.' : friendly(er); });
+    });
+  }
+  function isAadhaarNote(types) { return types.some(isAadhaar); }
 
   // ---------- Coaches & Services ----------
   function vLists(edit) {

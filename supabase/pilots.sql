@@ -357,6 +357,71 @@ grant all on public.pilot_staff, public.pilots, public.coaches, public.services,
 revoke all on public.pilot_staff, public.pilots, public.coaches, public.services, public.trips,
               public.pilot_adjustments, public.pay_settings, public.pay_locks, public.pilot_change_log, public.pay_items from anon;
 
+-- 9. Pilot documents (photo, driving licence, Aadhaar card, and more types added in the portal) --
+-- Files go in a PRIVATE storage bucket. Only signed-in Command Center Executives can see them,
+-- through links that expire after 2 minutes. Website visitors who sign in on the Download Center cannot.
+create table if not exists public.pilot_doc_types (
+  id          bigint generated always as identity primary key,
+  name        text not null unique,
+  has_number  boolean not null default true,
+  has_expiry  boolean not null default false,
+  sort        int not null default 100,
+  active      boolean not null default true,
+  created_by  text default lower(auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now()
+);
+create table if not exists public.pilot_documents (
+  id           bigint generated always as identity primary key,
+  pilot_id     bigint not null references public.pilots (id) on delete cascade,
+  doc_type_id  bigint not null references public.pilot_doc_types (id),
+  doc_no       text,
+  expires_on   date,
+  path         text not null unique,
+  mime         text,
+  size_bytes   int,
+  uploaded_by  text default lower(auth.jwt() ->> 'email'),
+  uploaded_at  timestamptz not null default now()
+);
+create index if not exists pilot_documents_pilot_idx on public.pilot_documents (pilot_id, doc_type_id, uploaded_at desc);
+
+insert into public.pilot_doc_types (name, has_number, has_expiry, sort) values
+  ('Photo', false, false, 1), ('Driving licence', true, true, 2), ('Aadhaar card', true, false, 3)
+on conflict (name) do nothing;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('pilot-docs', 'pilot-docs', false, 10485760, array['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "pilot docs staff read" on storage.objects;
+create policy "pilot docs staff read" on storage.objects for select to authenticated
+  using (bucket_id = 'pilot-docs' and public.pilot_is_staff());
+drop policy if exists "pilot docs staff upload" on storage.objects;
+create policy "pilot docs staff upload" on storage.objects for insert to authenticated
+  with check (bucket_id = 'pilot-docs' and public.pilot_is_staff());
+drop policy if exists "pilot docs admin delete" on storage.objects;
+create policy "pilot docs admin delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'pilot-docs' and public.pilot_is_admin());
+
+alter table public.pilot_doc_types enable row level security;
+alter table public.pilot_documents enable row level security;
+drop policy if exists "staff read" on public.pilot_doc_types;
+create policy "staff read" on public.pilot_doc_types for select to authenticated using (public.pilot_is_staff());
+drop policy if exists "staff insert" on public.pilot_doc_types;
+create policy "staff insert" on public.pilot_doc_types for insert to authenticated with check (public.pilot_is_staff());
+drop policy if exists "staff update" on public.pilot_doc_types;
+create policy "staff update" on public.pilot_doc_types for update to authenticated using (public.pilot_is_staff()) with check (public.pilot_is_staff());
+drop policy if exists "staff read" on public.pilot_documents;
+create policy "staff read" on public.pilot_documents for select to authenticated using (public.pilot_is_staff());
+drop policy if exists "staff insert" on public.pilot_documents;
+create policy "staff insert" on public.pilot_documents for insert to authenticated with check (public.pilot_is_staff());
+drop policy if exists "admin delete" on public.pilot_documents;
+create policy "admin delete" on public.pilot_documents for delete to authenticated using (public.pilot_is_admin());
+
+grant select, insert, update on public.pilot_doc_types to authenticated;
+grant select, insert, delete on public.pilot_documents to authenticated;
+grant all on public.pilot_doc_types, public.pilot_documents to service_role;
+revoke all on public.pilot_doc_types, public.pilot_documents from anon;
+
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
   ('ukch@evgo.earth', 'Uday Circar', 'admin')
