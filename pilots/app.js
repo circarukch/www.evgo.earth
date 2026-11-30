@@ -249,7 +249,7 @@
       var box = sel.parentNode.querySelector('.addbox'); if (box) box.remove();
       if (sel.value !== NEW) { sel.dataset.prev = sel.value; return; }
       box = document.createElement('div'); box.className = 'addbox';
-      var f = kind === 'pilot' ? '<input data-k="full_name" placeholder="Full name"><input data-k="phone" inputmode="tel" placeholder="Mobile (optional)"><input data-k="weekly_rate" inputmode="decimal" placeholder="Per trip, paid weekly (₹' + Number(S.settings.weekly_rate) + ')"><input data-k="monthly_rate" inputmode="decimal" placeholder="Per trip, paid monthly (₹' + Number(S.settings.monthly_rate) + ')">'
+      var f = kind === 'pilot' ? '<input data-k="full_name" placeholder="Full name"><input data-k="phone" inputmode="tel" placeholder="Mobile (optional)"><label class="fl">Per trip · paid weekly (₹)<input data-k="weekly_rate" inputmode="decimal" value="' + Number(S.settings.weekly_rate) + '"></label><label class="fl">Per trip · paid monthly (₹)<input data-k="monthly_rate" inputmode="decimal" value="' + Number(S.settings.monthly_rate) + '"></label>'
         : kind === 'coach' ? '<input data-k="reg_no" placeholder="AP39 WV 1147">'
         : '<input data-k="dep_time" type="time" aria-label="Departs"><input data-k="origin" placeholder="From"><input data-k="destination" placeholder="To"><input data-k="code" placeholder="Service no. e.g. EVGO-0415-GNT--HYB">';
       box.innerHTML = f + '<div><button type="button" class="btn sm" data-a="add">Add</button> <button type="button" class="linkbtn" data-a="x">Cancel</button></div><p class="err"></p>';
@@ -671,14 +671,11 @@
     var st = S.settings, dis = S.admin ? '' : ' disabled';
     var dayOpts = [1, 2, 3, 4, 5, 6, 7].map(function (d) { return '<option value="' + d + '"' + (Number(st.weekly_pay_day) === d ? ' selected' : '') + '>' + DOWL[d % 7] + '</option>'; }).join('');
     var mdOpts = []; for (var d = 1; d <= 28; d++) mdOpts.push('<option value="' + d + '"' + (Number(st.monthly_pay_day) === d ? ' selected' : '') + '>' + d + (d === 1 ? 'st' : d === 2 ? 'nd' : d === 3 ? 'rd' : 'th') + ' of next month</option>');
-    var h = '<div class="row"><h2>Settings</h2></div>' + (S.admin ? '' : '<div class="warn" style="margin-bottom:14px">Only an admin can change pay rules and the Command Center Executives list.</div>') +
-      '<div class="grid two"><div class="card"><h3>Pay per trip</h3><p class="sub" style="margin-top:-4px">One trip = one one-way run, for example Guntur → Hyderabad. Same for Pilot 1 and Pilot 2. Cancelled trips are not paid. These are the usual amounts for new pilots; each pilot has their own two amounts on the Pilots tab. Weekly or monthly is chosen in Payments.</p>' +
-      '<div class="setrow"><label for="s-wr">Usual amount per trip · paid weekly (₹)</label><input id="s-wr" inputmode="decimal" value="' + Number(st.weekly_rate) + '"' + dis + '></div>' +
-      '<div class="setrow"><label for="s-mr">Usual amount per trip · paid monthly (₹)</label><input id="s-mr" inputmode="decimal" value="' + Number(st.monthly_rate) + '"' + dis + '></div>' +
-      '<h3 style="margin-top:16px">Pay day</h3><div class="setrow"><span>Week runs</span><span>Monday – Sunday</span></div>' +
-      '<div class="setrow"><label for="s-wd">Weekly pay day (after the week ends)</label><select id="s-wd"' + dis + '>' + dayOpts + '</select></div>' +
+    var h = '<div class="row"><h2>Settings</h2></div>' + (S.admin ? '' : '<div class="warn" style="margin-bottom:14px">Only an admin can change the pay day and the Command Center Executives list.</div>') +
+      '<div class="grid two"><div class="card"><h3>Pay day</h3><p class="sub" style="margin-top:-4px">Per trip amounts are set for each pilot on the Pilots tab.</p>' +
+      '<div class="setrow"><label for="s-wd">Weekly pay day (after the To date)</label><select id="s-wd"' + dis + '>' + dayOpts + '</select></div>' +
       '<div class="setrow"><label for="s-md">Monthly pay day</label><select id="s-md"' + dis + '>' + mdOpts.join('') + '</select></div>' +
-      (S.admin ? '<button class="btn" id="s-save" style="margin-top:14px">Save pay rules</button><p class="sub">Trips already paid keep the amount they were paid.</p>' : '') + '</div>' +
+      (S.admin ? '<button class="btn" id="s-save" style="margin-top:14px">Save pay day</button>' : '') + '</div>' +
       '<div class="card"><h3>Command Center Executives who can sign in</h3><div class="scroll"><table><tr><th>Email</th><th>Name</th><th>Role</th><th></th></tr>' +
       S.staff.map(function (s) { return '<tr><td>' + esc(s.email) + '</td><td>' + esc(s.full_name || '') + '</td><td>' + (s.active ? (s.role === 'admin' ? '<span class="tag t-info">Admin</span>' : 'Command Center Executive') : '<span class="tag t-grey">Removed</span>') + '</td><td>' + (S.admin && s.email !== S.email ? '<button class="iconbtn" data-staff="' + esc(s.email) + '" data-on="' + (s.active ? 0 : 1) + '">' + (s.active ? 'Remove' : 'Restore') + '</button>' : '') + '</td></tr>'; }).join('') + '</table></div>' +
       (S.admin ? '<form id="sf" class="form" style="margin-top:12px;grid-template-columns:1fr 1fr" novalidate><div><label for="sf-e">Email</label><input id="sf-e" type="email"></div><div><label for="sf-n">Name</label><input id="sf-n"></div>' +
@@ -686,9 +683,7 @@
         '<p class="sub">Command Center Executives can add and edit trips, pilots, coaches, routes, bonuses and deductions. Only admins can delete trips, approve pay, and change pay rules and the executives list.</p>' : '') + '</div></div>';
     main.innerHTML = h;
     if ($('s-save')) $('s-save').onclick = function () {
-      var wr = Number($('s-wr').value), mr = Number($('s-mr').value);
-      if (!(wr > 0) || !(mr > 0)) { toast('Rates must be numbers above zero.', true); return; }
-      after(sb.from('pay_settings').update({ weekly_rate: wr, monthly_rate: mr, weekly_pay_day: +$('s-wd').value, monthly_pay_day: +$('s-md').value, updated_by: S.email, updated_at: new Date().toISOString() }).eq('id', 1).select(), 'Pay rules saved');
+      after(sb.from('pay_settings').update({ weekly_pay_day: +$('s-wd').value, monthly_pay_day: +$('s-md').value, updated_by: S.email, updated_at: new Date().toISOString() }).eq('id', 1).select(), 'Pay day saved');
     };
     main.querySelectorAll('[data-staff]').forEach(function (b) { b.onclick = function () { after(sb.from('pilot_staff').update({ active: b.dataset.on === '1' }).eq('email', b.dataset.staff).select(), 'Executive updated'); }; });
     if ($('sf')) $('sf').addEventListener('submit', function (e) {
