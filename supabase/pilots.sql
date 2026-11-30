@@ -343,10 +343,16 @@ create policy "admin lock" on public.pay_locks for insert to authenticated with 
 drop policy if exists "admin unlock" on public.pay_locks;
 create policy "admin unlock" on public.pay_locks for delete to authenticated using (public.pilot_is_admin());
 
+-- Coaches and services can be deleted only while no trip uses them (the trips foreign key blocks it otherwise).
+drop policy if exists "staff delete" on public.coaches;
+create policy "staff delete" on public.coaches for delete to authenticated using (public.pilot_is_staff());
+drop policy if exists "staff delete" on public.services;
+create policy "staff delete" on public.services for delete to authenticated using (public.pilot_is_staff());
+
 -- 7. Table access (row rules above still apply) ------------------------------
 grant usage on schema public to authenticated, service_role;
 grant select, insert, update on public.pilots, public.coaches, public.services, public.trips, public.pilot_adjustments to authenticated;
-grant delete on public.trips, public.pilot_adjustments to authenticated;
+grant delete on public.trips, public.pilot_adjustments, public.coaches, public.services to authenticated;
 grant select, insert, update, delete on public.pilot_staff to authenticated;
 grant select, update on public.pay_settings to authenticated;
 grant select, insert, delete on public.pay_locks to authenticated;

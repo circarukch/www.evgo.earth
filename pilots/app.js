@@ -570,7 +570,7 @@
       S.coaches.map(function (c) {
         if (ek[0] === 'c' && +ek[1] === c.id) return '<tr><td colspan="3"><form id="ce" class="row" style="margin:0" novalidate><input id="ce-r" value="' + esc(c.reg_no) + '" aria-label="Coach number"><button class="btn sm">Save</button><a class="linkbtn" href="#lists">Cancel</a></form><p class="err" id="ce-err"></p><div id="ce-hist"></div></td></tr>';
         return '<tr><td>' + esc(c.reg_no) + '</td><td>' + (c.active ? '<span class="tag t-ok">In use</span>' : '<span class="tag t-grey">Retired</span>') +
-          '</td><td class="r"><a class="iconbtn" href="#lists/c-' + c.id + '">Edit</a> <button class="iconbtn" data-coach="' + c.id + '" data-on="' + (c.active ? 0 : 1) + '">' + (c.active ? 'Retire' : 'Restore') + '</button></td></tr>';
+          '</td><td class="r"><a class="iconbtn" href="#lists/c-' + c.id + '">Edit</a> <button class="iconbtn" data-coach="' + c.id + '" data-on="' + (c.active ? 0 : 1) + '">' + (c.active ? 'Retire' : 'Restore') + '</button> <button class="iconbtn del" data-delc="' + c.id + '">Delete</button></td></tr>';
       }).join('') + '</table></div>' +
       '<form id="cf" class="row" style="margin:12px 0 0" novalidate><input id="cf-r" placeholder="AP39 WV 1147" aria-label="New coach number"><button class="btn g">Add coach</button></form><p class="err" id="cf-err"></p></div>' +
       '<div class="card"><h3>Services (route and timing)</h3><div class="scroll"><table><tr><th>Departs</th><th>Route</th><th>Service no.</th><th>Status</th><th></th></tr>' +
@@ -580,13 +580,34 @@
           '<label class="full chk"><input type="checkbox" id="se-fix"> Also correct trips already entered with this service (not yet paid). Use this for spelling mistakes.</label>' +
           '<div class="full"><button class="btn sm">Save</button> <a class="linkbtn" href="#lists">Cancel</a><p class="err" id="se-err"></p></div></form><div id="se-hist"></div></td></tr>';
         return '<tr><td class="svc">' + hhmm(v.dep_time) + '</td><td>' + esc(route(v)) + '</td><td class="sub">' + esc(v.code) + '</td><td>' + (v.active ? '<span class="tag t-ok">Running</span>' : '<span class="tag t-grey">Stopped</span>') +
-          '</td><td class="r"><a class="iconbtn" href="#lists/s-' + v.id + '">Edit</a> <button class="iconbtn" data-svc="' + v.id + '" data-on="' + (v.active ? 0 : 1) + '">' + (v.active ? 'Stop' : 'Restore') + '</button></td></tr>';
+          '</td><td class="r"><a class="iconbtn" href="#lists/s-' + v.id + '">Edit</a> <button class="iconbtn" data-svc="' + v.id + '" data-on="' + (v.active ? 0 : 1) + '">' + (v.active ? 'Stop' : 'Restore') + '</button> <button class="iconbtn del" data-dels="' + v.id + '">Delete</button></td></tr>';
       }).join('') + '</table></div>' +
       '<form id="vf" class="form" style="margin-top:12px" novalidate><div><label for="vf-t">Departs</label><input id="vf-t" type="time"></div><div><label for="vf-o">From</label><input id="vf-o" placeholder="Guntur"></div><div><label for="vf-d">To</label><input id="vf-d" placeholder="Hyderabad"></div>' +
       '<div class="full"><label for="vf-c">Service number</label><input id="vf-c" placeholder="EVGO-0415-GNT--HYB"></div><div class="full"><button class="btn g">Add service</button><p class="err" id="vf-err"></p></div></form></div></div>';
     main.innerHTML = h;
     main.querySelectorAll('[data-coach]').forEach(function (b) { b.onclick = function () { after(sb.from('coaches').update({ active: b.dataset.on === '1' }).eq('id', +b.dataset.coach).select(), 'Coach updated'); }; });
     main.querySelectorAll('[data-svc]').forEach(function (b) { b.onclick = function () { after(sb.from('services').update({ active: b.dataset.on === '1' }).eq('id', +b.dataset.svc).select(), 'Service updated'); }; });
+    // Delete: only when no trip uses it; otherwise suggest Retire / Stop. Asks to confirm first.
+    function delBtn(b, table, col, id, name, alt) {
+      if (b.dataset.sure !== '1') {
+        b.disabled = true;
+        q(sb.from('trips').select('id').eq(col, id).limit(1)).then(function (r) {
+          b.disabled = false;
+          if (r.length) { toast(name + ' is used in past trips, so it can\'t be deleted. Use ' + alt + ' instead.', true); return; }
+          b.dataset.sure = '1'; b.textContent = 'Sure? Tap to delete'; b.classList.add('sure');
+          setTimeout(function () { if (b.isConnected && b.dataset.sure === '1') { b.dataset.sure = ''; b.textContent = 'Delete'; b.classList.remove('sure'); } }, 5000);
+        }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
+        return;
+      }
+      b.disabled = true;
+      q(sb.from(table).delete().eq('id', id).select()).then(function (r) {
+        if (!r || !r.length) throw new Error('permission denied');
+        return loadRef();
+      }).then(function () { toast(name + ' deleted'); route_(); })
+        .catch(function (e) { b.disabled = false; toast(/foreign key|violates/i.test(e.message || '') ? name + ' is used in past trips, so it can\'t be deleted. Use ' + alt + ' instead.' : friendly(e), true); });
+    }
+    main.querySelectorAll('[data-delc]').forEach(function (b) { b.onclick = function () { var c = C(+b.dataset.delc); delBtn(b, 'coaches', 'coach_id', c.id, 'Coach ' + c.reg_no, 'Retire'); }; });
+    main.querySelectorAll('[data-dels]').forEach(function (b) { b.onclick = function () { var v = V(+b.dataset.dels); delBtn(b, 'services', 'service_id', v.id, 'Service ' + v.code, 'Stop'); }; });
     function dupMsg(id) { return function (e) { $(id).textContent = /duplicate|unique/i.test(e.message || '') ? 'That number already exists.' : friendly(e); }; }
     $('cf').addEventListener('submit', function (e) {
       e.preventDefault(); var r = $('cf-r').value.trim().toUpperCase().replace(/\s+/g, ' ');

@@ -96,3 +96,5 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--teal);outline-of
 .dphoto img{width:100%;height:100%;object-fit:cover}
 tr.older td{background:#fafbfd;font-size:.85rem}
 @media(max-width:620px){.docs{grid-template-columns:1fr}.dphoto{width:96px;height:120px}}
+.iconbtn.del{color:var(--red);border-color:#f3c7b5}
+.iconbtn.del.sure{background:var(--red);color:#fff;border-color:var(--red)}
