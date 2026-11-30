@@ -229,7 +229,7 @@
   function tripRoute(t) { return t.origin ? t.origin + ' → ' + t.destination : route(V(t.service_id)); }
   function tripCode(t) { return t.service_code || (V(t.service_id) || {}).code || ''; }
   function tripLabel(t) { return hhmm(depOf(t)) + ' · ' + tripRoute(t); }
-  function edited(n, href) { if (!n) return ''; var tag = '<span class="tag t-warn" title="Changed ' + n + ' time' + (n > 1 ? 's' : '') + '">Edited (' + n + ')</span>'; return ' ' + (href ? '<a href="' + href + '" style="text-decoration:none">' + tag + '</a>' : tag); }
+  function edited() { return ''; } // "Edited (N)" tag removed at user request (2026-11-30)
   function after(p, msg, errEl) { return q(p).then(function (r) { if (r && Array.isArray(r) && !r.length) throw new Error('permission denied'); return loadRef(); }).then(function () { toast(msg); route_(); }).catch(function (e) { if (errEl) $(errEl).textContent = friendly(e); else toast(friendly(e), true); }); }
   var FIELD = { travel_date: 'Date', service_id: 'Service', coach_id: 'Coach', pilot1_id: 'Pilot 1', pilot2_id: 'Pilot 2', status: 'Status', dep_time: 'Departure', actual_dep: 'Actual departure',
     actual_arr: 'Actual arrival', remarks: 'Remarks', full_name: 'Name', phone: 'Mobile', weekly_rate: 'Per trip · weekly', monthly_rate: 'Per trip · monthly', active: 'Active', notes: 'Notes', reg_no: 'Coach number', code: 'Service number', origin: 'From', destination: 'To' };
