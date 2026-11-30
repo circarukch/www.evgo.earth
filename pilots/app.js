@@ -709,13 +709,13 @@
         }).join('') + '</table>' + (rows.length ? '' : '<p class="empty">No trips in these dates.</p>') + '</div>';
       }
       h += '<div class="card scroll"><h3>Not yet paid · ' + (wk ? 'weekly' : 'monthly') + ' amounts</h3>';
-      if (!unpaid.length) h += '<p class="empty">Nothing left to pay in these dates.</p>';
+      if (!unpaid.length) h += '<p class="empty">Nothing left to pay in these dates.</p>' + (rows.length ? '<div class="row" style="margin:0"><span class="sp"></span><button class="btn g" id="pm-pdf">Download PDF</button></div>' : '');
       else h += '<table><tr><th class="c">Pay now</th><th>Pilot</th><th>Mobile</th><th class="r">Trips</th><th class="r">Per trip</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net</th><th></th></tr>' +
         unpaid.map(function (x) {
           return '<tr><td class="c"><input type="checkbox" class="pm-pick" data-id="' + x.pilot.id + '" data-net="' + x.net + '"' + (chosen[x.pilot.id] ? ' checked' : '') + (S.admin ? '' : ' disabled') + ' aria-label="Pay ' + esc(x.pilot.full_name) + '"></td><td>' + esc(x.pilot.full_name) + '</td><td>' + esc(x.pilot.phone || '—') + '</td><td class="r">' + x.trips.length + '</td><td class="r">' + inr(x.rate) + '</td><td class="r">' + inr(x.amount) +
             '</td><td class="r' + (x.adjTotal < 0 ? ' minus' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td><td><a class="iconbtn" href="#slip" data-slip="' + x.pilot.id + '">Slip</a></td></tr>';
         }).join('') + '</table>' +
-        '<div class="row" style="margin:12px 0 0"><span class="sp"></span><button class="btn g" id="pm-dl">Download Excel</button>' + (S.admin ? '<button class="btn" id="pm-lock">Approve &amp; pay ticked pilots</button>' : '<span class="sub">Only an admin can approve pay.</span>') + '</div>';
+        '<div class="row" style="margin:12px 0 0"><span class="sp"></span><button class="btn g" id="pm-dl">Download Excel</button><button class="btn g" id="pm-pdf">Download PDF</button>' + (S.admin ? '<button class="btn" id="pm-lock">Approve &amp; pay ticked pilots</button>' : '<span class="sub">Only an admin can approve pay.</span>') + '</div>';
       h += '</div>';
       // already paid
       var runs = {}; items.forEach(function (i) { (runs[i.run_id] = runs[i.run_id] || []).push(i); });
@@ -755,6 +755,7 @@
         unpaid.forEach(function (x) { out.push([x.pilot.full_name, x.pilot.phone || '', chosen[x.pilot.id] ? 'Yes' : 'No', x.trips.length, x.rate, x.amount, x.adjTotal, x.net, payDate]); });
         csv('EVGO-pilot-pay-' + mode + '-' + from + '.csv', out);
       };
+      if ($('pm-pdf')) $('pm-pdf').onclick = function () { payPdf({ mode: mode, from: from, to: to, payDate: payDate, rows: rows, unpaid: unpaid, chosen: chosen, items: items, trips: done }); };
       if ($('pm-lock')) $('pm-lock').onclick = function () {
         var b = $('pm-lock'), ids = []; main.querySelectorAll('.pm-pick:checked').forEach(function (c) { ids.push(+c.dataset.id); });
         if (!ids.length) { toast('Tick at least one pilot.', true); return; }
@@ -781,6 +782,77 @@
         q(sb.from('pilot_adjustments').insert(row).select()).then(function () { toast('Added'); route_(); }).catch(function (er) { $('a-err').textContent = friendly(er); });
       });
     });
+  }
+
+  // ---------- Payment statement PDF ----------
+  // Opens a print-ready statement in a new tab and the browser's "Save as PDF".
+  function payPdf(o) {
+    var w = window.open('', '_blank');
+    if (!w) { toast('Allow pop-ups for this site to download the PDF.', true); return; }
+    w.document.write('<p style="font-family:system-ui;padding:24px">Preparing the PDF…</p>');
+    // The logo is embedded in the page so it always shows in the saved PDF.
+    fetch(new URL('../assets/evgo-logo.png', location.href).href).then(function (r) { return r.blob(); }).then(function (bl) {
+      return new Promise(function (res) { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.onerror = function () { res(''); }; fr.readAsDataURL(bl); });
+    }).catch(function () { return ''; }).then(function (logo) { payPdfWrite(w, o, logo); });
+  }
+  function payPdfWrite(w, o, logo) {
+    var wk = o.mode === 'week', nd = Math.round((parse(o.to) - parse(o.from)) / 864e5) + 1;
+    var toPay = o.unpaid.filter(function (x) { return o.chosen[x.pilot.id]; }), hold = o.unpaid.filter(function (x) { return !o.chosen[x.pilot.id]; });
+    var sumF = function (l, f) { return l.reduce(function (s, x) { return s + Number(f(x)); }, 0); };
+    var paidRows = o.rows.filter(function (x) { return x.paid.length; });
+    var paidByRun = {}; o.items.forEach(function (i) { var r = paidByRun[i.run_id] || (paidByRun[i.run_id] = {}); r[i.pilot_id] = 1; });
+    var ref = 'EVGO/PP/' + o.from.replace(/-/g, '') + '-' + o.to.replace(/-/g, '').slice(4) + '/' + (wk ? 'W' : 'M');
+    var unpaidTable = function (list, status) {
+      return list.map(function (x, i) {
+        return '<tr><td class="n">' + (i + 1) + '</td><td><b>' + esc(x.pilot.full_name) + '</b>' + (x.pilot.phone ? '<div class="m">+91 ' + esc(x.pilot.phone) + '</div>' : '') + '</td><td class="r">' + x.trips.length + '</td><td class="r">' + inr(x.rate) + '</td><td class="r">' + inr(x.amount) +
+          '</td><td class="r' + (x.adjTotal < 0 ? ' neg' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td><td class="c"><span class="st ' + status[0] + '">' + status[1] + '</span></td></tr>';
+      }).join('');
+    };
+    var head = '<tr><th class="n">#</th><th>Pilot</th><th class="r">Trips</th><th class="r">Per trip</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net payable</th><th class="c">Status</th></tr>';
+    var all = toPay.concat(hold);
+    var body = '<header><img src="' + logo + '" alt="EVGO"><div class="co"><b>EVGO Private Limited</b><br>38-3-11, Indraneela, Punnammathota, MG Road<br>Vijayawada 520010, Andhra Pradesh<br>ukch@evgo.earth · +91 77468 77468</div></header>' +
+      '<div class="band"></div>' +
+      '<div class="title"><div><h1>Pilot Payment Statement</h1><div class="sub">' + (wk ? 'Weekly pay' : 'Monthly pay') + ' · ' + esc(rangeLabel(o.from, o.to)) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')</div></div>' +
+      '<table class="meta"><tr><td>Reference</td><td>' + esc(ref) + '</td></tr><tr><td>Pay date</td><td>' + esc(fmt(o.payDate, true, true)) + '</td></tr><tr><td>Prepared on</td><td>' + esc(fmt(today(), false, true)) + '</td></tr><tr><td>Prepared by</td><td>' + esc(S.email) + '</td></tr></table></div>' +
+      '<div class="kp"><div><span>Net payable now</span><b>' + inr(sumF(toPay, function (x) { return x.net; })) + '</b><i>' + toPay.length + ' pilot' + (toPay.length === 1 ? '' : 's') + '</i></div>' +
+      '<div><span>Trips in period</span><b>' + o.trips + '</b><i>one-way runs</i></div>' +
+      '<div><span>Pilot trips to pay</span><b>' + sumF(toPay, function (x) { return x.trips.length; }) + '</b><i>at ' + (wk ? 'weekly' : 'monthly') + ' rate</i></div>' +
+      '<div><span>Already paid</span><b>' + inr(sumF(o.rows, function (x) { return x.paidTotal; })) + '</b><i>earlier approvals</i></div></div>';
+    if (all.length) body += '<h2>Payable for this period</h2><table class="t">' + head + unpaidTable(toPay, ['ok', 'To pay']) + unpaidTable(hold, ['hold', 'On hold']).replace(/<td class="n">(\d+)<\/td>/g, function (m, n) { return '<td class="n">' + (toPay.length + +n) + '</td>'; }) +
+      '<tr class="tot"><td></td><td>Total to pay now</td><td class="r">' + sumF(toPay, function (x) { return x.trips.length; }) + '</td><td></td><td class="r">' + inr(sumF(toPay, function (x) { return x.amount; })) + '</td><td class="r">' + inr(sumF(toPay, function (x) { return x.adjTotal; })) + '</td><td class="r">' + inr(sumF(toPay, function (x) { return x.net; })) + '</td><td></td></tr></table>' +
+      (hold.length ? '<p class="note">Pilots marked “On hold” are not included in the total and stay unpaid.</p>' : '');
+    else body += '<h2>Payable for this period</h2><p class="note">Nothing left to pay in these dates.</p>';
+    if (paidRows.length) body += '<h2>Already paid in this period</h2><table class="t"><tr><th class="n">#</th><th>Pilot</th><th class="r">Trips</th><th>Paid in</th><th class="r">Amount paid</th></tr>' +
+      paidRows.map(function (x, i) {
+        var runs = Object.keys(paidByRun).filter(function (r) { return paidByRun[r][x.pilot.id]; }).map(function (r) { return runLabel(runOf(+r)); });
+        return '<tr><td class="n">' + (i + 1) + '</td><td><b>' + esc(x.pilot.full_name) + '</b></td><td class="r">' + x.paid.filter(function (y) { return y.t; }).length + '</td><td class="m">' + esc(runs.join('; ')) + '</td><td class="r">' + inr(x.paidTotal) + '</td></tr>';
+      }).join('') + '<tr class="tot"><td></td><td>Total already paid</td><td></td><td></td><td class="r">' + inr(sumF(paidRows, function (x) { return x.paidTotal; })) + '</td></tr></table>';
+    body += '<p class="note">One trip = one one-way run (for example Guntur → Hyderabad). Pilot 1 and Pilot 2 are each paid per trip at their own ' + (wk ? 'weekly' : 'monthly') + ' amount. A trip is never paid twice.</p>' +
+      '<div class="sign"><div><span></span>Prepared by<br><small>Command Center</small></div><div><span></span>Checked by<br><small>Accounts</small></div><div><span></span>Approved by<br><small>Authorised signatory</small></div></div>' +
+      '<footer><span>EVGO Private Limited · Pilot Payment Statement · ' + esc(ref) + '</span><span>Computer-generated statement</span></footer>';
+    var css = '@page{size:A4;margin:14mm 12mm}*{box-sizing:border-box}body{margin:0;font-family:"Plus Jakarta Sans",system-ui,Arial,sans-serif;color:#0f172a;font-size:11.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      '.pg{max-width:780px;margin:0 auto;padding:24px}header{display:flex;justify-content:space-between;align-items:flex-start}header img{height:46px}.co{text-align:right;color:#4b5875;font-size:10.5px}.co b{color:#0b1f4d;font-size:12.5px}' +
+      '.band{height:5px;border-radius:3px;background:linear-gradient(90deg,#0a6fb5,#12a08a 55%,#6cc24a);margin:14px 0 18px}' +
+      '.title{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}h1{margin:0;font-size:22px;color:#0b1f4d;letter-spacing:-.01em}.title .sub{color:#12a08a;font-weight:700;margin-top:2px}' +
+      '.meta{border-collapse:collapse;font-size:10.5px}.meta td{padding:2px 0 2px 14px;white-space:nowrap}.meta td:first-child{color:#4b5875}.meta td:last-child{font-weight:700;text-align:right}' +
+      '.kp{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0 6px}.kp div{border:1px solid #e3e8f0;border-radius:10px;padding:10px 12px;background:#f6f9fc}.kp span{display:block;color:#4b5875;font-size:10px;text-transform:uppercase;letter-spacing:.05em}.kp b{display:block;font-size:18px;color:#0b1f4d;margin:2px 0}.kp i{font-style:normal;color:#4b5875;font-size:10px}' +
+      '.kp div:first-child{background:#0b1f4d;border-color:#0b1f4d}.kp div:first-child span,.kp div:first-child i{color:#b9c7e4}.kp div:first-child b{color:#fff}' +
+      'h2{font-size:13px;color:#0b1f4d;margin:20px 0 8px;padding-bottom:4px;border-bottom:2px solid #12a08a;display:inline-block}' +
+      '.t{width:100%;border-collapse:collapse}.t th{background:#0b1f4d;color:#fff;font-size:9.5px;text-transform:uppercase;letter-spacing:.05em;padding:7px 8px;text-align:left}.t th:first-child{border-radius:6px 0 0 6px}.t th:last-child{border-radius:0 6px 6px 0}' +
+      '.t td{padding:7px 8px;border-bottom:1px solid #e3e8f0;vertical-align:top}.t tr:nth-child(even) td{background:#f8fafc}.t tr{page-break-inside:avoid}.r{text-align:right;white-space:nowrap}.c{text-align:center}.n{width:26px;color:#4b5875}.m{color:#4b5875;font-size:10px}.neg{color:#c2410c}' +
+      '.t tr.tot td{background:#e6f6ef!important;font-weight:800;color:#0b1f4d;border-bottom:0}.st{display:inline-block;padding:1px 8px;border-radius:99px;font-size:9.5px;font-weight:700}.st.ok{background:#e6f6ef;color:#0f7a55}.st.hold{background:#fff4e0;color:#b45309}' +
+      '.note{color:#4b5875;font-size:10px;margin:8px 0 0}.sign{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin:46px 0 18px;page-break-inside:avoid}.sign div{text-align:center;font-weight:700;color:#0b1f4d}.sign span{display:block;border-top:1px solid #0f172a;margin-bottom:6px;height:34px}.sign small{font-weight:400;color:#4b5875}' +
+      'footer{display:flex;justify-content:space-between;border-top:1px solid #e3e8f0;padding-top:8px;color:#4b5875;font-size:9.5px}.bar{text-align:center;padding:12px;background:#f3f7fb;font-family:system-ui}.bar button{font:inherit;font-weight:700;padding:9px 18px;border-radius:99px;border:0;background:#0b1f4d;color:#fff;cursor:pointer}' +
+      '@media print{.bar{display:none}.pg{padding:0}}';
+    var title = 'EVGO Pilot Payments ' + o.from + ' to ' + o.to;
+    w.document.open();
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(title) + '</title><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet"><style>' + css + '</style></head><body>' +
+      '<div class="bar"><button onclick="window.print()">Save as PDF / Print</button></div><div class="pg">' + body + '</div></body></html>');
+    w.document.close();
+    var go = function () { try { w.focus(); w.print(); } catch (e) {} };
+    var img = w.document.images[0];
+    var ready = function () { (w.document.fonts && w.document.fonts.ready ? w.document.fonts.ready : Promise.resolve()).then(function () { setTimeout(go, 250); }); };
+    if (img && !img.complete) { img.onload = ready; img.onerror = ready; } else ready();
   }
 
   // ---------- Pay slip ----------
