@@ -36,7 +36,7 @@
     return '<div class="range" id="' + px + '-range" data-f="' + f + '" data-t="' + t + '"><div class="chips">' + presets().map(function (p) {
       return '<button type="button" class="chip' + (p[2] === f && p[3] === t ? ' on' : '') + '" data-pre="' + p[0] + '">' + p[1] + '</button>';
     }).join('') + '</div><div class="rpick"><button type="button" class="rstep" id="' + px + '-prev" aria-label="Earlier">‹</button>' +
-      '<button type="button" class="rbtn" id="' + px + '-open" aria-haspopup="dialog">📅 ' + esc(rangeLabel(f, t)) + '</button>' +
+      '<button type="button" class="rbtn" id="' + px + '-open" aria-haspopup="dialog">' + esc(rangeLabel(f, t)) + '</button>' +
       '<button type="button" class="rstep" id="' + px + '-next" aria-label="Later">›</button><div class="cal" id="' + px + '-cal" hidden></div></div></div>';
   }
   function bindRange(px, set) {
