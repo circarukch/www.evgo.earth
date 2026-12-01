@@ -249,7 +249,7 @@
   }
 
   // ---------- routing ----------
-  var views = { trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, settings: vSettings };
+  var views = { trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings };
   function route_() {
     var h = (location.hash || '#lists').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
     var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'lists';
@@ -948,6 +948,181 @@
         if (!row.pilot_id || !row.on_date || !amt || !row.reason) { $('a-err').textContent = 'Please choose a pilot and fill in date, amount and reason.'; return; }
         q(sb.from('pilot_adjustments').insert(row).select()).then(function () { toast('Added'); route_(); }).catch(function (er) { $('a-err').textContent = friendly(er); });
       });
+    });
+  }
+
+
+  // ---------- Reschedule ----------
+  // Reads the Trip register only (never writes). Works out where each coach is, its next session,
+  // and, when a coach can't do its next trip, which sessions to cancel and when all sessions run again.
+  var RS_RUN = 8 * 36e5, RS_REST = 5 * 36e5; // run 8 h, rest and charge 5 h
+  function rsMs(d, t) { var p = d.split('-'), h = String(t || '00:00').split(':'); return new Date(+p[0], +p[1] - 1, +p[2], +h[0], +h[1]).getTime(); }
+  function rsDate(ms) { var d = new Date(ms); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function rsHm(ms) { var d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function rsWhen(ms) { return fmt(rsDate(ms), true) + ', ' + rsHm(ms); }
+  function rsCity(x) { return String(x || '').trim().toLowerCase(); }
+  function rsSlotLabel(sl) { return fmt(sl.date, true) + ' ' + hhmm(sl.svc.dep_time) + ' · ' + route(sl.svc); }
+  function rsLoad() {
+    var t0 = today();
+    return loadTrips(addDays(t0, -7), addDays(t0, 6)).then(function (trips) {
+      var now = Date.now(), list = trips.filter(function (t) { return t.status !== 'cancelled'; }).map(function (t) {
+        var v = V(t.service_id) || {};
+        return { t: t, ms: rsMs(t.travel_date, depOf(t)), from: t.origin || v.origin, to: t.destination || v.destination, code: tripCode(t) };
+      }).sort(function (a, b) { return a.ms - b.ms; });
+      var rec = {}; list.forEach(function (x) { var k = x.t.travel_date + '|' + x.t.service_id; if (!rec[k]) rec[k] = x; });
+      var svcs = S.services.filter(function (v) { return v.active; }).sort(function (a, b) { return a.dep_time < b.dep_time ? -1 : a.dep_time > b.dep_time ? 1 : a.origin < b.origin ? -1 : 1; });
+      var slots = [];
+      for (var i = -1; i <= 6; i++) { var d = addDays(t0, i); svcs.forEach(function (v) { slots.push({ key: d + '|' + v.id, date: d, svc: v, ms: rsMs(d, v.dep_time), rec: rec[d + '|' + v.id] || null }); }); }
+      slots.sort(function (a, b) { return a.ms - b.ms || (a.svc.origin < b.svc.origin ? -1 : 1); });
+      var coaches = S.coaches.filter(function (c) { return c.active; }).map(function (c) {
+        var last = null; list.forEach(function (x) { if (x.t.coach_id === c.id && x.ms <= now) last = x; });
+        var st = { c: c, last: last };
+        if (last) { st.loc = last.to; st.arr = last.ms + RS_RUN; st.free = last.ms + RS_RUN + RS_REST; st.moving = now < st.arr; }
+        return st;
+      });
+      return { now: now, slots: slots, coaches: coaches, svcs: svcs, t0: t0 };
+    });
+  }
+  // Fills each future session with a coach: the one at that city that has rested longest. Recorded trips are kept as they are.
+  function rsPlan(D, over) {
+    var st = {}, asg = {};
+    D.coaches.forEach(function (x) { if (x.last) st[x.c.id] = { loc: rsCity(x.loc), free: x.free }; });
+    if (over) st[over.id] = { loc: rsCity(over.loc), free: over.free };
+    D.slots.forEach(function (sl) {
+      if (sl.ms <= D.now) return;
+      if (sl.rec) { var cid = sl.rec.t.coach_id; asg[sl.key] = cid; if (st[cid]) { st[cid].loc = rsCity(sl.rec.to); st[cid].free = sl.ms + RS_RUN + RS_REST; } return; }
+      var best = null;
+      Object.keys(st).forEach(function (id) { var x = st[id]; if (x.loc === rsCity(sl.svc.origin) && x.free <= sl.ms && (!best || x.free < st[best].free)) best = id; });
+      if (best) { asg[sl.key] = +best; st[best].loc = rsCity(sl.svc.destination); st[best].free = sl.ms + RS_RUN + RS_REST; } else asg[sl.key] = null;
+    });
+    return asg;
+  }
+  // Coach X can't run its next trip. Option A keeps everyone else as planned and cancels X's sessions until X can rejoin its own.
+  // Option B re-plans everything. The one with fewer cancellations wins (A on a tie, so fewer people are disturbed).
+  function rsBreak(D, base, cid, ready, loc) {
+    var mine = D.slots.filter(function (sl) { return sl.ms > D.now && base[sl.key] === cid; });
+    var a = Object.assign({}, base), joined = null, ok = true;
+    mine.forEach(function (sl) {
+      if (joined) return;
+      if (rsCity(sl.svc.origin) === rsCity(loc) && ready <= sl.ms && !sl.rec) joined = sl; else if (!sl.rec) a[sl.key] = null;
+    });
+    var b = rsPlan(D, { id: cid, loc: loc, free: ready });
+    function lost(p) { return D.slots.filter(function (sl) { return sl.ms > D.now && base[sl.key] && !p[sl.key]; }); }
+    function moved(p) { return D.slots.filter(function (sl) { return sl.ms > D.now && base[sl.key] && p[sl.key] && p[sl.key] !== base[sl.key]; }); }
+    var la = lost(a), lb = lost(b), useB = lb.length < la.length;
+    var plan = useB ? b : a, cx = useB ? lb : la, mv = useB ? moved(b) : [];
+    if (useB) { joined = D.slots.filter(function (sl) { return sl.ms > D.now && b[sl.key] === cid; })[0] || null; }
+    var lastCx = cx.length ? cx[cx.length - 1] : null;
+    var full = lastCx ? D.slots.filter(function (sl) { return sl.ms > lastCx.ms; })[0] : null;
+    return { plan: plan, cancel: cx, moved: mv, joined: joined, full: full, next: mine[0] || null, swapped: useB };
+  }
+  function rsBoard(D, plan, base, opt) {
+    var days = []; for (var i = -1; i <= 3; i++) days.push(addDays(D.t0, i));
+    var h = '<div class="scroll"><table class="rsb"><tr><th>Departs</th><th>Route</th>' + days.map(function (d) {
+      return '<th>' + esc(fmt(d, true)) + '<div class="src ' + (d < D.t0 ? 'r">Trip register' : d === D.t0 ? 'm">Today' : 'p">Planned') + '</div></th>';
+    }).join('') + '</tr>';
+    D.svcs.forEach(function (v) {
+      h += '<tr><td class="svc">' + hhmm(v.dep_time) + '</td><td>' + esc(route(v)) + '</td>';
+      days.forEach(function (d) {
+        var sl = D.slots.filter(function (x) { return x.key === d + '|' + v.id; })[0], cls = '', in_ = '';
+        if (!sl) { h += '<td></td>'; return; }
+        if (sl.rec) in_ = '<span class="cbg">' + esc((C(sl.rec.t.coach_id) || {}).reg_no || '?') + '</span>';
+        else if (sl.ms <= D.now) in_ = '<span class="sub">not entered</span>';
+        else {
+          var c = plan[sl.key], o = base && base[sl.key];
+          cls = 'pl';
+          if (c) in_ = '<span class="cbg dash">' + esc((C(c) || {}).reg_no || '?') + '</span>' + (base && o && o !== c ? '<i>was ' + esc((C(o) || {}).reg_no || '?') + '</i>' : '');
+          else in_ = '<span class="cbg off">' + (base && o ? 'Cancel' : 'No coach') + '</span>';
+          if (base && o && !c) cls += ' cx'; else if (base && o && c && o !== c) cls += ' chg';
+          if (opt && opt.sel === sl.key) cls += ' sel';
+        }
+        h += '<td class="' + cls + '">' + in_ + '</td>';
+      });
+      h += '</tr>';
+    });
+    return h + '</table></div><p class="sub" style="margin:8px 0 0"><span class="cbg">AP39 …</span> from the Trip register &nbsp; <span class="cbg dash">AP39 …</span> planned by the portal (run 8 h, rest and charge 5 h)</p>';
+  }
+  function vResched(sub) {
+    return rsLoad().then(function (D) {
+      var base = rsPlan(D), R = S.rs && S.rs.d0 === D.t0 ? S.rs : null;
+      var tabs = '<div class="chips" style="margin-bottom:14px"><a class="chip' + (sub !== 'plan' ? ' on' : '') + '" href="#resched">Coach status</a><a class="chip' + (sub === 'plan' ? ' on' : '') + '" href="#resched/plan">Reschedule plan</a></div>';
+      var h = '<div class="row"><h2>Reschedule</h2></div><p class="muted small" style="margin-top:-6px">Read from the Trip register only. Nothing in the Trip register is changed. Rules: run 8 hours, then 5 hours rest and charging before the next trip.</p>' + tabs;
+      function nextOf(cid) { return D.slots.filter(function (sl) { return sl.ms > D.now && base[sl.key] === cid; })[0] || null; }
+      if (sub !== 'plan') {
+        h += '<div class="card"><h3>Coach status · ' + esc(rsWhen(D.now)) + '</h3><div class="scroll"><table class="rsst"><tr><th>Coach</th><th>Now</th><th>Last trip (Trip register)</th><th>Next trip</th><th></th></tr>' +
+          D.coaches.map(function (x) {
+            var c = x.c, nx = x.last ? nextOf(c.id) : null;
+            var now = !x.last ? '<span class="tag t-grey">No trip in the last 7 days</span>' : x.moving ? '<b>On the way to ' + esc(x.loc) + '</b><div class="sub">reaches about ' + rsHm(x.arr) + '</div>' : '<b>At ' + esc(x.loc) + '</b><div class="sub">since ' + esc(rsWhen(x.arr)) + (x.free > D.now ? ' · ready ' + rsHm(x.free) : '') + '</div>';
+            var last = x.last ? esc(fmt(x.last.t.travel_date, true)) + ' ' + hhmm(depOf(x.last.t)) + ' · ' + esc(x.last.from + ' → ' + x.last.to) + '<div class="sub">' + esc(x.last.code) + '</div>' : '—';
+            var nxt = nx ? '<b>' + esc(rsSlotLabel(nx)) + '</b><div class="sub">' + esc(nx.svc.code) + '</div>' : (x.last ? '<span class="sub">No session found</span>' : '—');
+            var open = R && R.cid === c.id && R.editing;
+            var row = '<tr' + (open ? ' class="rsopen"' : '') + '><td><b>' + esc(c.reg_no) + '</b>' + (c.mobile ? '<div class="sub"><a href="tel:+91' + esc(c.mobile) + '">' + esc(c.mobile) + '</a></div>' : '') + '</td><td>' + now + '</td><td>' + last + '</td><td>' + nxt + '</td><td class="r">' +
+              (nx ? '<button type="button" class="iconbtn del" data-cant="' + c.id + '">Can\'t do next trip</button>' : '') + '</td></tr>';
+            if (open) {
+              var defR = Math.max(D.now, nx.ms) + 6 * 36e5, dv = rsDate(defR) + 'T' + rsHm(defR);
+              var cities = {}; D.svcs.forEach(function (v) { cities[v.origin] = 1; cities[v.destination] = 1; });
+              var here = x.loc || nx.svc.origin;
+              row += '<tr class="rsopen"><td colspan="5"><div class="rsbox"><b>' + esc(c.reg_no) + ' can\'t do ' + esc(rsSlotLabel(nx)) + '</b><div class="form" style="margin-top:10px">' +
+                '<div><label for="rs-ready">Ready again by</label><input id="rs-ready" type="datetime-local" value="' + dv + '"></div>' +
+                '<div><label for="rs-loc">Ready at</label><select id="rs-loc">' + Object.keys(cities).map(function (k) { return '<option' + (rsCity(k) === rsCity(here) ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select></div>' +
+                '<div class="full"><label for="rs-why">Reason (optional, for the shared message)</label><input id="rs-why" maxlength="120" placeholder="e.g. tyre puncture"></div></div>' +
+                '<p style="margin:12px 0 0"><button type="button" class="btn" id="rs-go">Show reschedule plan</button> <button type="button" class="btn g" id="rs-x">Cancel</button></p><p class="err" id="rs-err"></p></div></td></tr>';
+            }
+            return row;
+          }).join('') + '</table></div></div>' +
+          '<div class="card"><h3>Planned sessions</h3>' + rsBoard(D, base) + '</div>';
+        main.innerHTML = h;
+        main.querySelectorAll('[data-cant]').forEach(function (b) { b.onclick = function () { S.rs = { d0: D.t0, cid: +b.dataset.cant, editing: true }; vResched(); }; });
+        if ($('rs-x')) $('rs-x').onclick = function () { S.rs = null; vResched(); };
+        if ($('rs-go')) $('rs-go').onclick = function () {
+          var v = $('rs-ready').value; if (!v) { $('rs-err').textContent = 'Enter when the coach will be ready again.'; return; }
+          var p = v.split('T'), ready = rsMs(p[0], p[1]);
+          S.rs = { d0: D.t0, cid: R.cid, ready: ready, loc: $('rs-loc').value, why: $('rs-why').value.trim() };
+          location.hash = '#resched/plan';
+        };
+        return;
+      }
+      if (!R || R.editing) {
+        h += '<div class="card"><p class="empty">No coach marked yet. Go to <a href="#resched">Coach status</a> and tap "Can\'t do next trip" on the coach that can\'t run.</p></div><div class="card"><h3>Planned sessions</h3>' + rsBoard(D, base) + '</div>';
+        main.innerHTML = h; return;
+      }
+      var X = C(R.cid) || {}, out = rsBreak(D, base, R.cid, R.ready, R.loc), nx = out.next;
+      if (!nx) { main.innerHTML = h + '<div class="card"><p class="empty">' + esc(X.reg_no) + ' has no upcoming session to reschedule.</p></div>'; return; }
+      var others = D.coaches.filter(function (x) { return x.c.id !== R.cid; }).map(function (x) { return x.c.reg_no; });
+      var items = [];
+      out.cancel.forEach(function (sl, i) {
+        var why = i === 0 && sl.key === nx.key ? esc(X.reg_no) + ' can\'t run, and no other coach at ' + esc(sl.svc.origin) + ' is free and rested in time.' :
+          base[sl.key] === R.cid ? 'Knock-on: this was ' + esc(X.reg_no) + '\'s session, but it is not at ' + esc(sl.svc.origin) + ' or not ready in time, and no other coach is free there.' : 'No coach is free at ' + esc(sl.svc.origin) + ' in time.';
+        items.push('<li><b>' + esc(rsSlotLabel(sl)) + '</b> <span class="tag t-bad">Cancel</span><div class="sub">' + esc(sl.svc.code) + ' · ' + why + '</div></li>');
+      });
+      out.moved.forEach(function (sl) { items.push('<li><b>' + esc(rsSlotLabel(sl)) + '</b> <span class="tag t-warn">' + esc((C(out.plan[sl.key]) || {}).reg_no) + ' instead of ' + esc((C(base[sl.key]) || {}).reg_no) + '</span></li>'); });
+      if (out.joined && out.joined.key === nx.key) items = ['<li><b>' + esc(X.reg_no) + '</b> is ready by ' + esc(rsWhen(R.ready)) + ' at ' + esc(R.loc) + ', in time for its next trip. <span class="tag t-ok">No change needed</span></li>'];
+      else items.push(out.joined ? '<li><b>' + esc(X.reg_no) + '</b> is ready by ' + esc(rsWhen(R.ready)) + ' at ' + esc(R.loc) + ' and rejoins with <b>' + esc(rsSlotLabel(out.joined)) + '</b>. <span class="tag t-ok">Back in rotation</span></li>' : '<li><b>' + esc(X.reg_no) + '</b> does not rejoin within the days shown. Check the ready time and place.</li>');
+      if (!out.swapped) items.push('<li>' + esc(others.join(', ')) + ' keep their planned sessions. Nothing changes for them.</li>');
+      h += '<div class="card rsflag"><h3>Can\'t do next trip</h3><div class="scroll"><table><tr><th>Coach</th><th>Next trip (cannot run)</th><th>Ready again</th><th></th></tr><tr><td><b>' + esc(X.reg_no) + '</b></td><td><b>' + esc(rsSlotLabel(nx)) + '</b><div class="sub">' + esc(nx.svc.code) + '</div></td><td>' + esc(rsWhen(R.ready)) + ' · ' + esc(R.loc) + (R.why ? '<div class="sub">' + esc(R.why) + '</div>' : '') + '</td><td class="r"><a class="iconbtn" href="#resched" id="rs-edit">Change</a></td></tr></table></div></div>' +
+        '<div class="grid k3">' + kpi(out.cancel.length, 'Sessions to cancel') + kpi(out.moved.length, 'Other coaches changed') + kpi(out.full ? esc(fmt(out.full.date, true) + ', ' + hhmm(out.full.svc.dep_time)) : (out.cancel.length ? '—' : 'No gap'), 'All sessions run again from') + '</div>' +
+        '<div class="card"><h3>What changes</h3><ol class="rsl">' + items.join('') + '</ol></div>' +
+        '<div class="card"><h3>New plan</h3>' + rsBoard(D, out.plan, base, {}) +
+        '<div class="row" style="margin-top:14px"><button class="btn" id="rs-wa">Share on WhatsApp</button><button class="btn g" id="rs-pdf">Download PDF</button><span class="sp"></span><button class="btn g" id="rs-clear">Clear</button></div></div>';
+      main.innerHTML = h;
+      $('rs-edit').onclick = function (e) { e.preventDefault(); S.rs = { d0: D.t0, cid: R.cid, editing: true }; location.hash = '#resched'; };
+      $('rs-clear').onclick = function () { S.rs = null; location.hash = '#resched'; };
+      var txt = 'EVGO reschedule (' + rsWhen(D.now) + ')\n' + X.reg_no + ' can\'t do ' + rsSlotLabel(nx) + ' (' + nx.svc.code + ')' + (R.why ? ' – ' + R.why : '') + '.\n' +
+        (out.cancel.length ? 'Cancel:\n' + out.cancel.map(function (sl) { return '• ' + rsSlotLabel(sl) + ' (' + sl.svc.code + ')'; }).join('\n') + '\n' : 'No sessions need to be cancelled.\n') +
+        (out.moved.length ? 'Coach changes:\n' + out.moved.map(function (sl) { return '• ' + rsSlotLabel(sl) + ': ' + (C(out.plan[sl.key]) || {}).reg_no + ' instead of ' + (C(base[sl.key]) || {}).reg_no; }).join('\n') + '\n' : '') +
+        (out.joined ? X.reg_no + ' rejoins: ' + rsSlotLabel(out.joined) + '.\n' : '') + (out.full ? 'All sessions run again from ' + fmt(out.full.date, true) + ', ' + hhmm(out.full.svc.dep_time) + '.' : '');
+      $('rs-wa').onclick = function () { window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank'); };
+      $('rs-pdf').onclick = function () {
+        openPdf(function (w, logo) {
+          var body = pdfTop(logo, 'Reschedule Plan', X.reg_no + ' can\'t do ' + rsSlotLabel(nx), [['Prepared on', rsWhen(D.now)], ['Prepared by', S.email]]) +
+            '<div class="kp"><div><span>Sessions to cancel</span><b>' + out.cancel.length + '</b><i>' + (out.swapped ? 're-planned' : 'others unchanged') + '</i></div><div><span>Coach ready</span><b style="font-size:13px">' + esc(rsWhen(R.ready)) + '</b><i>at ' + esc(R.loc) + '</i></div><div><span>Rejoins</span><b style="font-size:13px">' + (out.joined ? esc(fmt(out.joined.date, true) + ' ' + hhmm(out.joined.svc.dep_time)) : '—') + '</b><i>' + (out.joined ? esc(route(out.joined.svc)) : '') + '</i></div><div><span>All sessions from</span><b style="font-size:13px">' + (out.full ? esc(fmt(out.full.date, true) + ' ' + hhmm(out.full.svc.dep_time)) : '—') + '</b><i>back to normal</i></div></div>' +
+            '<h2>Sessions to cancel</h2>' + (out.cancel.length ? '<table class="t"><tr><th>Session</th><th>Service no.</th><th>Planned coach</th></tr>' + out.cancel.map(function (sl) { return '<tr><td>' + esc(rsSlotLabel(sl)) + '</td><td>' + esc(sl.svc.code) + '</td><td>' + esc((C(base[sl.key]) || {}).reg_no || '') + '</td></tr>'; }).join('') + '</table>' : '<p class="note">None.</p>') +
+            (out.moved.length ? '<h2>Coach changes</h2><table class="t"><tr><th>Session</th><th>Coach</th><th>Instead of</th></tr>' + out.moved.map(function (sl) { return '<tr><td>' + esc(rsSlotLabel(sl)) + '</td><td>' + esc((C(out.plan[sl.key]) || {}).reg_no) + '</td><td>' + esc((C(base[sl.key]) || {}).reg_no) + '</td></tr>'; }).join('') + '</table>' : '') +
+            (R.why ? '<p class="note">Reason: ' + esc(R.why) + '</p>' : '') + '<p class="note">Worked out from the Trip register with run 8 hours and 5 hours rest and charging. Planned sessions are a forecast.</p>' +
+            '<footer><span>EVGO Private Limited · Reschedule Plan</span><span>Computer-generated</span></footer>';
+          pdfOut(w, 'EVGO Reschedule ' + X.reg_no + ' ' + nx.date, body);
+        });
+      };
     });
   }
 
