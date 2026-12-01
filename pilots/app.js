@@ -964,7 +964,7 @@
   function rsSlotLabel(sl) { return fmt(sl.date, true) + ' ' + hhmm(sl.svc.dep_time) + ' · ' + route(sl.svc); }
   function rsLoad() {
     var t0 = today();
-    return loadTrips(addDays(t0, -7), addDays(t0, 6)).then(function (trips) {
+    return loadTrips(addDays(t0, -7), addDays(t0, 10)).then(function (trips) {
       var now = Date.now(), list = trips.filter(function (t) { return t.status !== 'cancelled'; }).map(function (t) {
         var v = V(t.service_id) || {};
         return { t: t, ms: rsMs(t.travel_date, depOf(t)), from: t.origin || v.origin, to: t.destination || v.destination, code: tripCode(t) };
@@ -972,7 +972,7 @@
       var rec = {}; list.forEach(function (x) { var k = x.t.travel_date + '|' + x.t.service_id; if (!rec[k]) rec[k] = x; });
       var svcs = S.services.filter(function (v) { return v.active; }).sort(function (a, b) { return a.dep_time < b.dep_time ? -1 : a.dep_time > b.dep_time ? 1 : a.origin < b.origin ? -1 : 1; });
       var slots = [];
-      for (var i = -1; i <= 6; i++) { var d = addDays(t0, i); svcs.forEach(function (v) { slots.push({ key: d + '|' + v.id, date: d, svc: v, ms: rsMs(d, v.dep_time), rec: rec[d + '|' + v.id] || null }); }); }
+      for (var i = -1; i <= 10; i++) { var d = addDays(t0, i); svcs.forEach(function (v) { slots.push({ key: d + '|' + v.id, date: d, svc: v, ms: rsMs(d, v.dep_time), rec: rec[d + '|' + v.id] || null }); }); }
       slots.sort(function (a, b) { return a.ms - b.ms || (a.svc.origin < b.svc.origin ? -1 : 1); });
       var coaches = S.coaches.filter(function (c) { return c.active; }).map(function (c) {
         var last = null; list.forEach(function (x) { if (x.t.coach_id === c.id && x.ms <= now) last = x; });
@@ -1017,7 +1017,11 @@
     return { plan: plan, cancel: cx, moved: mv, joined: joined, full: full, next: mine[0] || null, swapped: useB };
   }
   function rsBoard(D, plan, base, opt) {
-    var days = []; for (var i = -1; i <= 3; i++) days.push(addDays(D.t0, i));
+    // Coach numbers are shortened to the last part (e.g. 1127) when all coaches share the same start (e.g. AP39 WV).
+    var regs = S.coaches.map(function (c) { return c.reg_no; }), pre = regs.length ? regs[0].replace(/\S+$/, '') : '';
+    var same = pre && regs.every(function (r) { return r.indexOf(pre) === 0; });
+    function nm(id) { var r = (C(id) || {}).reg_no || '?'; return same ? r.slice(pre.length) : r; }
+    var days = []; for (var i = -1; i <= 7; i++) days.push(addDays(D.t0, i));
     var h = '<div class="scroll"><table class="rsb"><tr><th>Departs</th><th>Route</th>' + days.map(function (d) {
       return '<th>' + esc(fmt(d, true)) + '<div class="src ' + (d < D.t0 ? 'r">Trip register' : d === D.t0 ? 'm">Today' : 'p">Planned') + '</div></th>';
     }).join('') + '</tr>';
@@ -1026,12 +1030,12 @@
       days.forEach(function (d) {
         var sl = D.slots.filter(function (x) { return x.key === d + '|' + v.id; })[0], cls = '', in_ = '';
         if (!sl) { h += '<td></td>'; return; }
-        if (sl.rec) in_ = '<span class="cbg">' + esc((C(sl.rec.t.coach_id) || {}).reg_no || '?') + '</span>';
+        if (sl.rec) in_ = '<span class="cbg">' + esc(nm(sl.rec.t.coach_id)) + '</span>';
         else if (sl.ms <= D.now) in_ = '<span class="sub">not entered</span>';
         else {
           var c = plan[sl.key], o = base && base[sl.key];
           cls = 'pl';
-          if (c) in_ = '<span class="cbg dash">' + esc((C(c) || {}).reg_no || '?') + '</span>' + (base && o && o !== c ? '<i>was ' + esc((C(o) || {}).reg_no || '?') + '</i>' : '');
+          if (c) in_ = '<span class="cbg dash">' + esc(nm(c)) + '</span>' + (base && o && o !== c ? '<i>was ' + esc(nm(o)) + '</i>' : '');
           else in_ = '<span class="cbg off">' + (base && o ? 'Cancel' : 'No coach') + '</span>';
           if (base && o && !c) cls += ' cx'; else if (base && o && c && o !== c) cls += ' chg';
           if (opt && opt.sel === sl.key) cls += ' sel';
@@ -1040,7 +1044,7 @@
       });
       h += '</tr>';
     });
-    return h + '</table></div><p class="sub" style="margin:8px 0 0"><span class="cbg">AP39 …</span> from the Trip register &nbsp; <span class="cbg dash">AP39 …</span> planned by the portal (run 8 h, rest and charge 5 h)</p>';
+    return h + '</table></div><p class="sub" style="margin:8px 0 0"><span class="cbg">' + esc(nm(S.coaches[0] && S.coaches[0].id)) + '</span> from the Trip register &nbsp; <span class="cbg dash">' + esc(nm(S.coaches[0] && S.coaches[0].id)) + '</span> planned by the portal (run 8 h, rest and charge 5 h)' + (same ? ' · coach numbers shown without ' + esc(pre.trim()) : '') + '</p>';
   }
   function vResched(sub) {
     return rsLoad().then(function (D) {
