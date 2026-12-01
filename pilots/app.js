@@ -324,7 +324,7 @@
     });
   }
 
-  // ---------- Trip register ----------
+  // ---------- Trip Register ----------
   function vTrips() {
     var ws = S.reg.from, we = S.reg.to;
     return Promise.all([loadTrips(ws, we), loadItems(ws, we)]).then(function (rr) { return loadCharges(rr[0]).then(function (ch) { rr.push(ch); return rr; }); }).then(function (rr) {
@@ -339,7 +339,7 @@
       var people = {}; done.forEach(function (t) { people[t.pilot1_id] = 1; if (t.pilot2_id) people[t.pilot2_id] = 1; });
       var coaches = {}; done.forEach(function (t) { coaches[t.coach_id] = 1; });
       var lk = Object.keys(paid).length;
-      var h = '<div class="row"><h2>Trip register</h2><span class="sp"></span>' +
+      var h = '<div class="row"><h2>Trip Register</h2><span class="sp"></span>' +
         rangeBar('rg', ws, we) + '</div>' +
         '<div class="row"><select id="fl-coach">' + opts(S.coaches, f.coach, function (c) { return c.reg_no; }, 'All coaches') + '</select>' +
         '<select id="fl-svc">' + opts(S.services, f.svc, svcLabel, 'All services') + '</select>' +
@@ -767,7 +767,7 @@
         var h = '<div class="row"><h2>Energy</h2><span class="sp"></span><select id="en-st" aria-label="Station"><option value="">All stations</option>' + S.stations.map(function (x) { return '<option value="' + x.id + '"' + (x.id === stF ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' + rangeBar('en', from, to) + '</div>' +
           '<p class="muted small" style="margin-top:-6px">' + (stO ? '<b>' + esc(stO.name) + '</b>' + (stO.place ? ' · ' + esc(stO.place) : '') + ' · ' : '') + '<b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Units (kWh) charged, as recorded on each trip.' + (stO ? ' <a href="#energy" id="en-all">Show all stations</a>' : ' Click a station to see its details.') + '</p>' +
           '<div class="grid k4">' + kpi(units(total), 'Units charged (kWh)') + kpi(lines.length, 'Charging stops') + (stO ? kpi(units(lines.length ? total / lines.length : 0), 'Average units per stop') + kpi(Object.keys(byC).length, 'Coaches charged') : kpi(sIds.length, 'Stations used') + kpi(withCh + ' of ' + trips.length, 'Trips with charging')) + '</div>';
-        if (!lines.length) h += '<div class="card"><p class="empty">No charging recorded in these dates. Add it with the ⚡ button in the Trip register.</p></div>';
+        if (!lines.length) h += '<div class="card"><p class="empty">No charging recorded in these dates. Add it with the ⚡ button in the Trip Register.</p></div>';
         else if (stO) h += '<div class="card scroll"><h3>Charging at ' + esc(stO.name) + '</h3>' + entTable + '</div>' +
           '<div class="grid two"><div class="card scroll"><h3>Units by coach</h3>' + coTable + '</div><div class="card scroll"><h3>Day by day</h3>' + dayTable + '</div></div>' +
           '<div class="card"><div class="row" style="margin:0"><span class="sp"></span><button class="btn g" id="en-dl">Download Excel</button><button class="btn" id="en-pdf">Download PDF</button></div></div>';
@@ -953,7 +953,7 @@
 
 
   // ---------- Reschedule ----------
-  // Reads the Trip register only (never writes). Works out where each coach is, its next session,
+  // Reads the Trip Register only (never writes). Works out where each coach is, its next session,
   // and, when a coach can't do its next trip, which sessions to cancel and when all sessions run again.
   var RS_RUN = 8 * 36e5, RS_REST = 5 * 36e5; // run 8 h, rest and charge 5 h
   function rsMs(d, t) { var p = d.split('-'), h = String(t || '00:00').split(':'); return new Date(+p[0], +p[1] - 1, +p[2], +h[0], +h[1]).getTime(); }
@@ -1023,7 +1023,7 @@
     function nm(id) { var r = (C(id) || {}).reg_no || '?'; return same ? r.slice(pre.length) : r; }
     var days = []; for (var i = -1; i <= 7; i++) days.push(addDays(D.t0, i));
     var h = '<div class="scroll"><table class="rsb"><tr><th>Departs</th><th>Route</th>' + days.map(function (d) {
-      return '<th>' + esc(fmt(d, true)) + '<div class="src ' + (d < D.t0 ? 'r">Trip register' : d === D.t0 ? 'm">Today' : 'p">Planned') + '</div></th>';
+      return '<th>' + esc(fmt(d, true)) + '<div class="src ' + (d < D.t0 ? 'r">Trip Register' : d === D.t0 ? 'm">Today' : 'p">Planned') + '</div></th>';
     }).join('') + '</tr>';
     D.svcs.forEach(function (v) {
       h += '<tr><td class="svc">' + hhmm(v.dep_time) + '</td><td>' + esc(route(v)) + '</td>';
@@ -1044,16 +1044,16 @@
       });
       h += '</tr>';
     });
-    return h + '</table></div><p class="sub" style="margin:8px 0 0"><span class="cbg">' + esc(nm(S.coaches[0] && S.coaches[0].id)) + '</span> from the Trip register &nbsp; <span class="cbg dash">' + esc(nm(S.coaches[0] && S.coaches[0].id)) + '</span> planned by the portal (run 8 h, rest and charge 5 h)' + (same ? ' · coach numbers shown without ' + esc(pre.trim()) : '') + '</p>';
+    return h + '</table></div><p class="sub" style="margin:8px 0 0"><span class="cbg">' + esc(nm(S.coaches[0] && S.coaches[0].id)) + '</span> from the Trip Register &nbsp; <span class="cbg dash">' + esc(nm(S.coaches[0] && S.coaches[0].id)) + '</span> planned by the portal (run 8 h, rest and charge 5 h)' + (same ? ' · coach numbers shown without ' + esc(pre.trim()) : '') + '</p>';
   }
   function vResched(sub) {
     return rsLoad().then(function (D) {
       var base = rsPlan(D), R = S.rs && S.rs.d0 === D.t0 ? S.rs : null;
       var tabs = '<div class="chips" style="margin-bottom:14px"><a class="chip' + (sub !== 'plan' ? ' on' : '') + '" href="#resched">Coach status</a><a class="chip' + (sub === 'plan' ? ' on' : '') + '" href="#resched/plan">Reschedule plan</a></div>';
-      var h = '<div class="row"><h2>Reschedule</h2></div><p class="muted small" style="margin-top:-6px">Read from the Trip register only. Nothing in the Trip register is changed. Rules: run 8 hours, then 5 hours rest and charging before the next trip.</p>' + tabs;
+      var h = '<div class="row"><h2>Reschedule</h2></div><p class="muted small" style="margin-top:-6px">Read from the Trip Register only. Nothing in the Trip Register is changed. Rules: run 8 hours, then 5 hours rest and charging before the next trip.</p>' + tabs;
       function nextOf(cid) { return D.slots.filter(function (sl) { return sl.ms > D.now && base[sl.key] === cid; })[0] || null; }
       if (sub !== 'plan') {
-        h += '<div class="card"><h3>Coach status · ' + esc(rsWhen(D.now)) + '</h3><div class="scroll"><table class="rsst"><tr><th>Coach</th><th>Now</th><th>Last trip (Trip register)</th><th>Next trip</th><th></th></tr>' +
+        h += '<div class="card"><h3>Coach status · ' + esc(rsWhen(D.now)) + '</h3><div class="scroll"><table class="rsst"><tr><th>Coach</th><th>Now</th><th>Last trip (Trip Register)</th><th>Next trip</th><th></th></tr>' +
           D.coaches.map(function (x) {
             var c = x.c, nx = x.last ? nextOf(c.id) : null;
             var now = !x.last ? '<span class="tag t-grey">No trip in the last 7 days</span>' : x.moving ? '<b>On the way to ' + esc(x.loc) + '</b><div class="sub">reaches about ' + rsHm(x.arr) + '</div>' : '<b>At ' + esc(x.loc) + '</b><div class="sub">since ' + esc(rsWhen(x.arr)) + (x.free > D.now ? ' · ready ' + rsHm(x.free) : '') + '</div>';
@@ -1122,7 +1122,7 @@
             '<div class="kp"><div><span>Sessions to cancel</span><b>' + out.cancel.length + '</b><i>' + (out.swapped ? 're-planned' : 'others unchanged') + '</i></div><div><span>Coach ready</span><b style="font-size:13px">' + esc(rsWhen(R.ready)) + '</b><i>at ' + esc(R.loc) + '</i></div><div><span>Rejoins</span><b style="font-size:13px">' + (out.joined ? esc(fmt(out.joined.date, true) + ' ' + hhmm(out.joined.svc.dep_time)) : '—') + '</b><i>' + (out.joined ? esc(route(out.joined.svc)) : '') + '</i></div><div><span>All sessions from</span><b style="font-size:13px">' + (out.full ? esc(fmt(out.full.date, true) + ' ' + hhmm(out.full.svc.dep_time)) : '—') + '</b><i>back to normal</i></div></div>' +
             '<h2>Sessions to cancel</h2>' + (out.cancel.length ? '<table class="t"><tr><th>Session</th><th>Service no.</th><th>Planned coach</th></tr>' + out.cancel.map(function (sl) { return '<tr><td>' + esc(rsSlotLabel(sl)) + '</td><td>' + esc(sl.svc.code) + '</td><td>' + esc((C(base[sl.key]) || {}).reg_no || '') + '</td></tr>'; }).join('') + '</table>' : '<p class="note">None.</p>') +
             (out.moved.length ? '<h2>Coach changes</h2><table class="t"><tr><th>Session</th><th>Coach</th><th>Instead of</th></tr>' + out.moved.map(function (sl) { return '<tr><td>' + esc(rsSlotLabel(sl)) + '</td><td>' + esc((C(out.plan[sl.key]) || {}).reg_no) + '</td><td>' + esc((C(base[sl.key]) || {}).reg_no) + '</td></tr>'; }).join('') + '</table>' : '') +
-            (R.why ? '<p class="note">Reason: ' + esc(R.why) + '</p>' : '') + '<p class="note">Worked out from the Trip register with run 8 hours and 5 hours rest and charging. Planned sessions are a forecast.</p>' +
+            (R.why ? '<p class="note">Reason: ' + esc(R.why) + '</p>' : '') + '<p class="note">Worked out from the Trip Register with run 8 hours and 5 hours rest and charging. Planned sessions are a forecast.</p>' +
             '<footer><span>EVGO Private Limited · Reschedule Plan</span><span>Computer-generated</span></footer>';
           pdfOut(w, 'EVGO Reschedule ' + X.reg_no + ' ' + nx.date, body);
         });
