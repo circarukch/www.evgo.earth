@@ -144,10 +144,9 @@ begin
 end $$;
 
 -- 30 Nov 2026: the portal no longer approves or pays (it records activity and works out amounts),
--- so trips and bonuses are never locked, and any old test approvals are removed.
+-- so trips and bonuses are never locked. (Old approvals were cleared once on 30 Nov; this file never deletes data.)
 drop trigger if exists trips_lock_guard on public.trips;
 drop trigger if exists adj_lock_guard on public.pilot_adjustments;
-delete from public.pay_locks;
 
 -- 5b. Edit counter and change history ----------------------------------------
 -- Every change to a trip, pilot, coach or service adds 1 to edit_count and
