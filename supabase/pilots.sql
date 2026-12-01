@@ -42,6 +42,8 @@ create table if not exists public.coaches (
   reg_no text not null unique,
   active boolean not null default true
 );
+-- 1 Dec 2026: each coach has a mobile number (optional, 10 digits). Adds a column only; existing data is untouched.
+alter table public.coaches add column if not exists mobile text check (mobile is null or mobile ~ '^[6-9][0-9]{9}$');
 
 create table if not exists public.services (
   id          bigint generated always as identity primary key,

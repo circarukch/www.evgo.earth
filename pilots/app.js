@@ -272,7 +272,7 @@
   function edited() { return ''; } // "Edited (N)" tag removed at user request (2026-11-30)
   function after(p, msg, errEl) { return q(p).then(function (r) { if (r && Array.isArray(r) && !r.length) throw new Error('permission denied'); return loadRef(); }).then(function () { toast(msg); route_(); }).catch(function (e) { if (errEl) $(errEl).textContent = friendly(e); else toast(friendly(e), true); }); }
   var FIELD = { travel_date: 'Date', service_id: 'Service', coach_id: 'Coach', pilot1_id: 'Pilot 1', pilot2_id: 'Pilot 2', status: 'Status', dep_time: 'Departure', actual_dep: 'Actual departure',
-    actual_arr: 'Actual arrival', remarks: 'Remarks', full_name: 'Name', phone: 'Mobile', weekly_rate: 'Per trip · weekly', monthly_rate: 'Per trip · monthly', active: 'Active', notes: 'Notes', reg_no: 'Coach number', code: 'Service number', origin: 'From', destination: 'To' };
+    actual_arr: 'Actual arrival', remarks: 'Remarks', full_name: 'Name', phone: 'Mobile', weekly_rate: 'Per trip · weekly', monthly_rate: 'Per trip · monthly', active: 'Active', notes: 'Notes', reg_no: 'Coach number', mobile: 'Mobile', code: 'Service number', origin: 'From', destination: 'To' };
   function fval(k, v) {
     if (v == null || v === '') return '(blank)';
     if (k === 'service_id') { var x = V(v); return x ? svcLabel(x) : '#' + v; }
@@ -803,13 +803,13 @@
   function vLists(edit) {
     var ek = edit && S.admin ? edit.split('-') : [];
     var h = '<div class="row"><h2>Coaches &amp; Services</h2></div><p class="muted small" style="margin-top:-6px">' + (S.admin ? 'Command Center Executives can add coaches and services. Only admins can edit, retire, stop or delete them. Every change is kept in the history.' : 'You can add new coaches and services. To change, stop or delete one, ask an admin.') + '</p>' +
-      '<div class="grid lists"><div class="card"><h3>Coaches</h3><div class="scroll"><table><tr><th>Coach number</th><th>Status</th><th></th></tr>' +
+      '<div class="grid lists"><div class="card"><h3>Coaches</h3><div class="scroll"><table><tr><th>Coach number</th><th>Mobile</th><th>Status</th><th></th></tr>' +
       S.coaches.map(function (c) {
-        if (ek[0] === 'c' && +ek[1] === c.id) return '<tr><td colspan="3"><form id="ce" class="row" style="margin:0" novalidate><input id="ce-r" value="' + esc(c.reg_no) + '" aria-label="Coach number"><button class="btn sm">Save</button><a class="linkbtn" href="#lists">Cancel</a></form><p class="err" id="ce-err"></p><div id="ce-hist"></div></td></tr>';
-        return '<tr><td>' + esc(c.reg_no) + '</td><td>' + (c.active ? '<span class="tag t-ok">In use</span>' : '<span class="tag t-grey">Retired</span>') +
+        if (ek[0] === 'c' && +ek[1] === c.id) return '<tr><td colspan="4"><form id="ce" class="row" style="margin:0" novalidate><input id="ce-r" value="' + esc(c.reg_no) + '" aria-label="Coach number"><input id="ce-m" inputmode="tel" maxlength="16" placeholder="Mobile number" value="' + esc(c.mobile || '') + '" aria-label="Coach mobile number"><button class="btn sm">Save</button><a class="linkbtn" href="#lists">Cancel</a></form><p class="err" id="ce-err"></p><div id="ce-hist"></div></td></tr>';
+        return '<tr><td>' + esc(c.reg_no) + '</td><td>' + (c.mobile ? '<a href="tel:+91' + esc(c.mobile) + '">' + esc(c.mobile) + '</a>' : '<span class="sub">—</span>') + '</td><td>' + (c.active ? '<span class="tag t-ok">In use</span>' : '<span class="tag t-grey">Retired</span>') +
           '</td><td class="r">' + (S.admin ? '<a class="iconbtn" href="#lists/c-' + c.id + '">Edit</a> <button class="iconbtn" data-coach="' + c.id + '" data-on="' + (c.active ? 0 : 1) + '">' + (c.active ? 'Retire' : 'Restore') + '</button> <button class="iconbtn del" data-delc="' + c.id + '">Delete</button>' : '') + '</td></tr>';
       }).join('') + '</table></div>' +
-      '<form id="cf" class="row" style="margin:12px 0 0" novalidate><input id="cf-r" placeholder="AP39 WV 1147" aria-label="New coach number"><button class="btn g">Add coach</button></form><p class="err" id="cf-err"></p></div>' +
+      '<form id="cf" class="row" style="margin:12px 0 0" novalidate><input id="cf-r" placeholder="AP39 WV 1147" aria-label="New coach number"><input id="cf-m" inputmode="tel" maxlength="16" placeholder="Mobile number" aria-label="Coach mobile number"><button class="btn g">Add coach</button></form><p class="err" id="cf-err"></p></div>' +
       '<div class="card"><h3>Services (route and timing)</h3><div class="scroll"><table><tr><th>Departs</th><th>Route</th><th>Service no.</th><th>Status</th><th></th></tr>' +
       S.services.map(function (v) {
         if (ek[0] === 's' && +ek[1] === v.id) return '<tr><td colspan="5"><form id="se" class="form" novalidate><div><label for="se-t">Departs</label><input id="se-t" type="time" value="' + hhmm(v.dep_time) + '"></div><div><label for="se-o">From</label><input id="se-o" value="' + esc(v.origin) + '"></div><div><label for="se-d">To</label><input id="se-d" value="' + esc(v.destination) + '"></div>' +
@@ -846,10 +846,15 @@
     main.querySelectorAll('[data-delc]').forEach(function (b) { b.onclick = function () { var c = C(+b.dataset.delc); delBtn(b, 'coaches', 'coach_id', c.id, 'Coach ' + c.reg_no, 'Retire'); }; });
     main.querySelectorAll('[data-dels]').forEach(function (b) { b.onclick = function () { var v = V(+b.dataset.dels); delBtn(b, 'services', 'service_id', v.id, 'Service ' + v.code, 'Stop'); }; });
     function dupMsg(id) { return function (e) { $(id).textContent = /duplicate|unique/i.test(e.message || '') ? 'That number already exists.' : friendly(e); }; }
+    // Coach mobile: optional, 10 digits (a leading +91 / 91 / 0 is removed).
+    function mob(v) { var d = String(v || '').replace(/\D/g, '').replace(/^(91|0)(\d{10})$/, '$2'); return d === '' ? '' : /^[6-9]\d{9}$/.test(d) ? d : null; }
+    function mobErr(id) { return function (e) { if (/mobile/i.test(e.message || '') && /column|schema/i.test(e.message || '')) $(id).textContent = 'To save mobile numbers, the admin needs to run the latest pilots.sql in Supabase first.'; else dupMsg(id)(e); }; }
     $('cf').addEventListener('submit', function (e) {
-      e.preventDefault(); var r = $('cf-r').value.trim().toUpperCase().replace(/\s+/g, ' ');
+      e.preventDefault(); var r = $('cf-r').value.trim().toUpperCase().replace(/\s+/g, ' '), m = mob($('cf-m').value);
       if (r.length < 4) { $('cf-err').textContent = 'Enter the coach registration number.'; return; }
-      q(sb.from('coaches').insert({ reg_no: r }).select()).then(loadRef).then(function () { toast('Coach added'); route_(); }).catch(dupMsg('cf-err'));
+      if (m === null) { $('cf-err').textContent = 'Enter a 10-digit mobile number, or leave it empty.'; return; }
+      var row = { reg_no: r }; if (m) row.mobile = m;
+      q(sb.from('coaches').insert(row).select()).then(loadRef).then(function () { toast('Coach added'); route_(); }).catch(mobErr('cf-err'));
     });
     $('vf').addEventListener('submit', function (e) {
       e.preventDefault(); var row = { dep_time: $('vf-t').value, origin: $('vf-o').value.trim(), destination: $('vf-d').value.trim(), code: $('vf-c').value.trim().toUpperCase() };
@@ -858,9 +863,11 @@
     });
     if ($('ce')) { history('coaches', +ek[1], $('ce-hist')); $('ce-r').focus();
       $('ce').addEventListener('submit', function (e) {
-        e.preventDefault(); var r = $('ce-r').value.trim().toUpperCase().replace(/\s+/g, ' ');
+        e.preventDefault(); var r = $('ce-r').value.trim().toUpperCase().replace(/\s+/g, ' '), m = mob($('ce-m').value), old = C(+ek[1]) || {};
         if (r.length < 4) { $('ce-err').textContent = 'Enter the coach registration number.'; return; }
-        q(sb.from('coaches').update({ reg_no: r }).eq('id', +ek[1]).select()).then(loadRef).then(function () { toast('Coach saved'); location.hash = '#lists'; }).catch(dupMsg('ce-err'));
+        if (m === null) { $('ce-err').textContent = 'Enter a 10-digit mobile number, or leave it empty.'; return; }
+        var row = { reg_no: r }; if (m || old.mobile) row.mobile = m || null;
+        q(sb.from('coaches').update(row).eq('id', +ek[1]).select()).then(loadRef).then(function () { toast('Coach saved'); location.hash = '#lists'; }).catch(mobErr('ce-err'));
       }); }
     if ($('se')) { history('services', +ek[1], $('se-hist'));
       $('se').addEventListener('submit', function (e) {

@@ -136,3 +136,6 @@ tr.chrow td{background:#f6fbfa;white-space:normal}
 .chhave .x{background:none;border:0;color:var(--red);cursor:pointer;font:inherit;font-size:.78rem;padding:0 0 0 4px}
 td.sub{white-space:normal;max-width:150px}
 @media(min-width:821px){th,td{padding:9px 6px}}
+#cf input,#ce input{flex:1 1 130px;min-width:0}
+.lists td.r{white-space:normal;text-align:right}
+.lists td.r .iconbtn{margin:2px 0}
