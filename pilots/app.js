@@ -1227,6 +1227,22 @@
       }).join('') +
       '<tr class="tot"><td></td><td>Total</td><td class="r">' + sumF(rows, function (x) { return x.trips.length; }) + '</td><td></td><td class="r">' + inr(sumF(rows, function (x) { return x.amount; })) + '</td><td class="r">' + inr(sumF(rows, function (x) { return x.adjTotal; })) + '</td><td class="r">' + inr(sumF(rows, function (x) { return x.net; })) + '</td></tr></table>';
     else body += '<h2>Pilot-wise amounts</h2><p class="note">No trips in these dates.</p>';
+    // Who worked which day: pilots × days, shown in blocks of 7 days so it fits the page.
+    if (rows.length) {
+      body += '<h2 style="page-break-before:auto">Who worked which day</h2><p class="note" style="margin:0 0 6px"><span class="sb s1">1</span> Pilot 1 &nbsp; <span class="sb s2">2</span> Pilot 2</p>';
+      for (var b0 = 0; b0 < nd; b0 += 7) {
+        var dd = []; for (var k = b0; k < Math.min(nd, b0 + 7); k++) dd.push(addDays(o.from, k));
+        var pad = ''; for (var z = dd.length; z < 7; z++) pad += '<td></td>';
+        body += '<table class="t wd"><tr><th>Pilot</th>' + dd.map(function (d) { return '<th class="c">' + esc(fmt(d, true)) + '</th>'; }).join('') + pad.replace(/td/g, 'th') + '<th class="r">Trips</th></tr>' +
+          rows.map(function (x) {
+            var n = 0;
+            return '<tr><td><b>' + esc(x.pilot.full_name) + '</b></td>' + dd.map(function (d) {
+              var l = x.trips.filter(function (y) { return y.t.travel_date === d; }); n += l.length;
+              return '<td class="c">' + l.map(function (y) { return '<span class="sb s' + y.seat + '">' + y.seat + '</span>'; }).join('') + '</td>';
+            }).join('') + pad + '<td class="r"><b>' + n + '</b></td></tr>';
+          }).join('') + '</table>';
+      }
+    }
     body += '<p class="note">One trip = one one-way run (for example Guntur → Hyderabad). Pilot 1 and Pilot 2 are each counted per trip at their own ' + (wk ? 'weekly' : 'monthly') + ' amount.</p>' +
       '<div class="sign"><div><span></span>Prepared by<br><small>Command Center</small></div><div><span></span>Checked by<br><small>Accounts</small></div><div><span></span>Approved by<br><small>Authorised signatory</small></div></div>' +
       '<footer><span>EVGO Private Limited · Pilot Pay Statement · ' + esc(ref) + '</span><span>Computer-generated statement</span></footer>';
@@ -1244,6 +1260,7 @@
       '.t{width:100%;border-collapse:collapse}.t th{background:#0b1f4d;color:#fff;font-size:9.5px;text-transform:uppercase;letter-spacing:.05em;padding:7px 8px;text-align:left}.t th:first-child{border-radius:6px 0 0 6px}.t th:last-child{border-radius:0 6px 6px 0}' +
       '.t td{padding:7px 8px;border-bottom:1px solid #e3e8f0;vertical-align:top}.t tr:nth-child(even) td{background:#f8fafc}.t tr{page-break-inside:avoid}.r{text-align:right;white-space:nowrap}.c{text-align:center}.n{width:26px;color:#4b5875}.m{color:#4b5875;font-size:10px}.neg{color:#c2410c}' +
       '.t tr.tot td{background:#e6f6ef!important;font-weight:800;color:#0b1f4d;border-bottom:0}.st{display:inline-block;padding:1px 8px;border-radius:99px;font-size:9.5px;font-weight:700}.st.ok{background:#e6f6ef;color:#0f7a55}.st.hold{background:#fff4e0;color:#b45309}' +
+      '.sb{display:inline-block;min-width:16px;padding:1px 4px;margin:1px;border-radius:5px;font-size:9.5px;font-weight:800;text-align:center}.sb.s1{background:#e3eefb;color:#0a6fb5}.sb.s2{background:#e3f4ec;color:#0f7a55}.wd{margin-bottom:10px;table-layout:fixed;page-break-inside:avoid}.wd th:first-child,.wd td:first-child{width:24%}.wd td,.wd th{padding:5px 6px}' +
       '.note{color:#4b5875;font-size:10px;margin:8px 0 0}.sign{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin:46px 0 18px;page-break-inside:avoid}.sign div{text-align:center;font-weight:700;color:#0b1f4d}.sign span{display:block;border-top:1px solid #0f172a;margin-bottom:6px;height:34px}.sign small{font-weight:400;color:#4b5875}' +
       'footer{display:flex;justify-content:space-between;border-top:1px solid #e3e8f0;padding-top:8px;color:#4b5875;font-size:9.5px}.bar{text-align:center;padding:12px;background:#f3f7fb;font-family:system-ui}.bar button{font:inherit;font-weight:700;padding:9px 18px;border-radius:99px;border:0;background:#0b1f4d;color:#fff;cursor:pointer}' +
       '@media print{.bar{display:none}.pg{padding:0}}';
