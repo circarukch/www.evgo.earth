@@ -230,7 +230,46 @@
       start(r.data.session);
     }, function () { b.disabled = false; b.textContent = 'Sign in'; $('err-code').textContent = 'Network problem. Please try again.'; });
   });
-  $('btn-out').onclick = function () { sb.auth.signOut().then(function () { location.hash = ''; showLogin(); }); };
+  $('btn-out').onclick = function () { idleStop(); sb.auth.signOut().then(function () { location.hash = ''; showLogin(); }); };
+
+  // ---------- Auto sign-out ----------
+  // Signs out after 30 minutes with no activity (in any open tab), with a 1-minute warning.
+  // Also applies when the portal is reopened later: an old sign-in is not reused.
+  var IDLE_MS = 30 * 60e3, WARN_MS = 60e3, IDLE_KEY = 'evgo-pilots-last-active', idleT = null, idleSeen = 0;
+  function idleGet() { try { return +localStorage.getItem(IDLE_KEY) || 0; } catch (e) { return idleSeen; } }
+  function idleMark() { idleSeen = Date.now(); try { localStorage.setItem(IDLE_KEY, String(idleSeen)); } catch (e) {} }
+  function idleBar(left) {
+    var b = $('idle-bar');
+    if (left == null) { if (b) b.hidden = true; return; }
+    if (!b) {
+      b = document.createElement('div'); b.id = 'idle-bar'; b.className = 'idlebar'; b.setAttribute('role', 'alert');
+      b.innerHTML = '<span id="idle-msg"></span><button type="button" class="btn sm" id="idle-stay">Stay signed in</button>';
+      document.body.appendChild(b);
+      $('idle-stay').onclick = function () { idleMark(); idleBar(null); };
+    }
+    b.hidden = false; $('idle-msg').textContent = 'No activity for a while. You will be signed out in ' + Math.max(0, Math.ceil(left / 1000)) + ' seconds.';
+  }
+  function idleOut() {
+    idleStop();
+    sb.auth.signOut().then(null, function () {}).then(function () {
+      location.hash = ''; showLogin();
+      $('err-email').textContent = 'You were signed out after 30 minutes without activity. Enter your email to sign in again.';
+    });
+  }
+  function idleCheck() {
+    if ($('app').hidden) return;
+    var idle = Date.now() - Math.max(idleGet(), idleSeen);
+    if (idle >= IDLE_MS) idleOut(); else if (idle >= IDLE_MS - WARN_MS) idleBar(IDLE_MS - idle); else idleBar(null);
+  }
+  function idleStart() { idleMark(); idleBar(null); clearInterval(idleT); idleT = setInterval(idleCheck, 1000); }
+  function idleStop() { clearInterval(idleT); idleT = null; idleBar(null); try { localStorage.removeItem(IDLE_KEY); } catch (e) {} }
+  ['click', 'keydown', 'touchstart', 'scroll', 'mousemove'].forEach(function (ev) {
+    window.addEventListener(ev, function () {
+      if (!idleT || (idleBar && $('idle-bar') && !$('idle-bar').hidden)) return; // while warning shows, only "Stay signed in" keeps you in
+      if (Date.now() - idleSeen > 5000) idleMark();
+    }, { passive: true, capture: true });
+  });
+  if (sb.auth.onAuthStateChange) sb.auth.onAuthStateChange(function (ev) { if (ev === 'SIGNED_OUT' && !$('app').hidden) { idleStop(); location.hash = ''; showLogin(); } });
 
   function start(session) {
     S.email = (session.user.email || '').toLowerCase();
@@ -243,6 +282,7 @@
       $('who-email').textContent = S.email;
       return loadRef().then(function () {
         $('login').hidden = true; $('app').hidden = false;
+        idleStart();
         route_();
       });
     }).catch(function (e) { showLogin(); $('err-email').textContent = friendly(e); });
@@ -1275,7 +1315,9 @@
 
   // ---------- boot ----------
   sb.auth.getSession().then(function (r) {
-    var s = r && r.data && r.data.session;
+    var s = r && r.data && r.data.session, last = idleGet();
+    // A sign-in left idle (for example the browser was closed) for over 30 minutes is not reused.
+    if (s && last && Date.now() - last >= IDLE_MS) { idleStop(); sb.auth.signOut().then(null, function () {}).then(function () { showLogin(); $('err-email').textContent = 'You were signed out after 30 minutes without activity. Enter your email to sign in again.'; }); return; }
     if (s) start(s); else showLogin();
   }, showLogin);
 })();
