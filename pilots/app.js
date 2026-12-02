@@ -824,9 +824,10 @@
     return loadTrips(from, to).then(function (trips) {
       trips = trips.filter(function (t) { return t.status === 'completed'; });
       return loadCharges(trips).then(function (CH) {
-        var stF = S.enSt || 0, stO = stF ? ST(stF) : null;
-        var lines = []; trips.forEach(function (t) { (CH[t.id] || []).forEach(function (c) { if (!stF || c.station_id === stF) lines.push({ c: c, t: t }); }); });
-        if (stF) trips = trips.filter(function (t) { return (CH[t.id] || []).some(function (c) { return c.station_id === stF; }); });
+        var stSel = S.enSts || [], stOk = function (id) { return !stSel.length || stSel.indexOf(String(id)) >= 0; };
+        var stO = stSel.length === 1 ? ST(+stSel[0]) : null, stMany = stSel.length > 1;
+        var lines = []; trips.forEach(function (t) { (CH[t.id] || []).forEach(function (c) { if (stOk(c.station_id)) lines.push({ c: c, t: t }); }); });
+        if (stSel.length) trips = trips.filter(function (t) { return (CH[t.id] || []).some(function (c) { return stOk(c.station_id); }); });
         var total = lines.reduce(function (n, x) { return n + Number(x.c.units); }, 0);
         var byS = {}, byC = {}, byD = {};
         lines.forEach(function (x) {
@@ -852,8 +853,8 @@
         var dayTable = '<table><tr><th>Date</th>' + sIds.map(function (id) { return '<th class="r">' + esc(sname(id)) + '</th>'; }).join('') + '<th class="r">Total</th></tr>' + days.map(function (d) {
           var tt = 0; return '<tr><td>' + esc(fmt(d, true)) + '</td>' + sIds.map(function (id) { var v = byD[d][id] || 0; tt += v; return '<td class="r">' + (v ? units(v) : '—') + '</td>'; }).join('') + '<td class="r"><b>' + units(tt) + '</b></td></tr>';
         }).join('') + '</table>';
-        var h = '<div class="row"><h2>Energy</h2><span class="sp"></span><select id="en-st" aria-label="Station"><option value="">All stations</option>' + S.stations.map(function (x) { return '<option value="' + x.id + '"' + (x.id === stF ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' + rangeBar('en', from, to) + '</div>' +
-          '<p class="muted small" style="margin-top:-6px">' + (stO ? '<b>' + esc(stO.name) + '</b>' + (stO.place ? ' · ' + esc(stO.place) : '') + ' · ' : '') + '<b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Units (kWh) charged, as recorded on each trip.' + (stO ? ' <a href="#energy" id="en-all">Show all stations</a>' : ' Click a station to see its details.') + '</p>' +
+        var h = '<div class="row"><h2>Energy</h2><span class="sp"></span>' + msel('enst', S.stations, stSel, function (x) { return x.name; }, 'All stations', 'stations') + rangeBar('en', from, to) + '</div>' +
+          '<p class="muted small" style="margin-top:-6px">' + (stO ? '<b>' + esc(stO.name) + '</b>' + (stO.place ? ' · ' + esc(stO.place) : '') + ' · ' : stMany ? '<b>' + stSel.length + ' stations</b> · ' : '') + '<b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Units (kWh) charged, as recorded on each trip.' + (stSel.length ? ' <a href="#energy" id="en-all">Show all stations</a>' : ' Click a station to see its details.') + '</p>' +
           '<div class="grid k4">' + kpi(units(total), 'Units charged (kWh)') + kpi(lines.length, 'Charging stops') + (stO ? kpi(units(lines.length ? total / lines.length : 0), 'Average units per stop') + kpi(Object.keys(byC).length, 'Coaches charged') : kpi(sIds.length, 'Stations used') + kpi(withCh + ' of ' + trips.length, 'Trips with charging')) + '</div>';
         if (!lines.length) h += '<div class="card"><p class="empty">No charging recorded in these dates. Add it with the ⚡ button in the Trip Register.</p></div>';
         else if (stO) h += '<div class="card scroll"><h3>Charging at ' + esc(stO.name) + '</h3>' + entTable + '</div>' +
@@ -863,17 +864,17 @@
           '<div class="card scroll"><h3>Day by day</h3>' + dayTable + '<div class="row" style="margin:12px 0 0"><span class="sp"></span><button class="btn g" id="en-dl">Download Excel</button><button class="btn" id="en-pdf">Download PDF</button></div></div>';
         main.innerHTML = h;
         bindRange('en', function (f, t) { S.en = { from: f, to: t }; });
-        $('en-st').onchange = function (e) { S.enSt = +e.target.value || 0; route_(); };
-        if ($('en-all')) $('en-all').onclick = function (e) { e.preventDefault(); S.enSt = 0; route_(); };
-        main.querySelectorAll('[data-enst]').forEach(function (a) { a.onclick = function (e) { e.preventDefault(); S.enSt = +a.dataset.enst; route_(); }; });
+        bindMsel('enst', function (v) { S.enSts = v; route_(); });
+        if ($('en-all')) $('en-all').onclick = function (e) { e.preventDefault(); S.enSts = []; route_(); };
+        main.querySelectorAll('[data-enst]').forEach(function (a) { a.onclick = function (e) { e.preventDefault(); S.enSts = [a.dataset.enst]; route_(); }; });
         if ($('en-dl')) $('en-dl').onclick = function () {
           var out = [['Travel date', 'Departure', 'Service no.', 'Route', 'Coach', 'Pilot 1', 'Pilot 2', 'Station', 'Place', 'Units (kWh)']];
           lines.forEach(function (x) { out.push([x.t.travel_date, hhmm(depOf(x.t)), tripCode(x.t), tripRoute(x.t), (C(x.t.coach_id) || {}).reg_no, pname(x.t.pilot1_id), x.t.pilot2_id ? pname(x.t.pilot2_id) : '', sname(x.c.station_id), (ST(x.c.station_id) || {}).place || '', Number(x.c.units)]); });
-          csv('EVGO-energy-' + (stO ? stO.name.replace(/\W+/g, '-') + '-' : '') + from + '-to-' + to + '.csv', out);
+          csv('EVGO-energy-' + (stO ? stO.name.replace(/\W+/g, '-') + '-' : stMany ? stSel.length + '-stations-' : '') + from + '-to-' + to + '.csv', out);
         };
         if ($('en-pdf')) $('en-pdf').onclick = function () {
           openPdf(function (w, logo) {
-            var body = pdfTop(logo, stO ? 'Station Energy Statement' : 'Energy Statement', (stO ? stO.name + (stO.place ? ', ' + stO.place : '') + ' · ' : 'Units charged · ') + rangeLabel(from, to) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')', [['Prepared on', fmt(today(), false, true)], ['Prepared by', S.email]]) +
+            var body = pdfTop(logo, stO ? 'Station Energy Statement' : 'Energy Statement', (stO ? stO.name + (stO.place ? ', ' + stO.place : '') + ' · ' : stMany ? stSel.map(function (id) { return sname(+id); }).join(', ') + ' · ' : 'Units charged · ') + rangeLabel(from, to) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')', [['Prepared on', fmt(today(), false, true)], ['Prepared by', S.email]]) +
               '<div class="kp"><div><span>Units charged</span><b>' + units(total) + '</b><i>kWh</i></div><div><span>Charging stops</span><b>' + lines.length + '</b><i>recorded on trips</i></div><div><span>Stations used</span><b>' + sIds.length + '</b><i>locations</i></div><div><span>Trips with charging</span><b>' + withCh + '</b><i>of ' + trips.length + ' trips</i></div></div>' +
               (stO ? '<h2>Charging entries</h2>' + entTable.replace('<table>', '<table class="t">') : '<h2>Units by station</h2>' + stTable.replace('<table>', '<table class="t">').replace(/<a [^>]*>|<\/a>/g, '')) + '<h2>Units by coach</h2>' + coTable.replace('<table>', '<table class="t">') +
               (days.length <= 62 ? '<h2>Day by day</h2>' + dayTable.replace('<table>', '<table class="t">') : '') +
