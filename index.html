@@ -659,6 +659,58 @@
       var header = document.querySelector('.site-header');
       function onScroll() { header.classList.toggle('scrolled', window.scrollY > 8); }
       window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
+      // Keep the header link for the section in view highlighted; none at the top or below Manufacturing.
+      var spy = ['mobility', 'energy', 'hospitality', 'manufacturing', 'enquiry'].map(function (id) {
+        return { el: document.getElementById(id), link: nav.querySelector('a[href="#' + id + '"]:not(.btn)') };
+      }).filter(function (s) { return s.el; });
+      function spyUpdate() {
+        var line = header.offsetHeight + window.innerHeight * 0.3, current = null;
+        spy.forEach(function (s) { if (s.el.getBoundingClientRect().top <= line) current = s; });
+        if (pending) spy.forEach(function (s) { if (s.el === pending.el) current = s; });
+        spy.forEach(function (s) {
+          if (!s.link) return;
+          var on = s === current;
+          s.link.classList.toggle('is-active', on);
+          if (on) s.link.setAttribute('aria-current', 'location'); else s.link.removeAttribute('aria-current');
+        });
+      }
+      // After a menu jump, keep the clicked item lit and, if images loading above moved the
+      // section while scrolling, finish the jump so the section lands under the header.
+      var pending = null, settleTimer = null;
+      function startJump(id) {
+        var el = id && document.getElementById(id);
+        pending = el ? { el: el, fixes: 0 } : null;
+        spyUpdate(); waitSettle();
+      }
+      function waitSettle() { clearTimeout(settleTimer); settleTimer = setTimeout(settle, 250); }
+      function settle() {
+        if (!pending) return;
+        var off = pending.el.getBoundingClientRect().top - header.offsetHeight;
+        var atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+        if (Math.abs(off) > 6 && !atBottom && pending.fixes < 3) {
+          pending.fixes++;
+          window.scrollBy({ top: off, behavior: 'smooth' });
+          waitSettle();
+          return;
+        }
+        pending = null; spyUpdate();
+      }
+      document.addEventListener('click', function (e) {
+        var a = e.target.closest('a[href^="#"]');
+        if (a && a.getAttribute('href').length > 1) startJump(a.getAttribute('href').slice(1));
+      });
+      ['wheel', 'touchstart', 'keydown'].forEach(function (t) {
+        window.addEventListener(t, function () { if (pending) { pending = null; clearTimeout(settleTimer); } }, { passive: true });
+      });
+      var spyQueued = false;
+      window.addEventListener('scroll', function () {
+        if (pending) waitSettle();
+        if (spyQueued) return; spyQueued = true;
+        requestAnimationFrame(function () { spyQueued = false; spyUpdate(); });
+      }, { passive: true });
+      window.addEventListener('resize', spyUpdate);
+      window.addEventListener('load', spyUpdate);
+      if (location.hash.length > 1) startJump(decodeURIComponent(location.hash.slice(1))); else spyUpdate();
     })();
     (function () {
       var form = document.getElementById('calc-form');

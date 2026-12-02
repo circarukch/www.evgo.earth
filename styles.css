@@ -72,7 +72,8 @@ p { margin: 0 0 1em; }
 .brand img { height: 38px; width: auto; }
 .site-nav { display: flex; align-items: center; gap: 28px; }
 .site-nav a:not(.btn) { text-decoration: none; font-weight: 600; color: var(--navy); font-size: 0.95rem; }
-.site-nav a:not(.btn):hover { color: var(--teal); }
+.site-nav a:not(.btn):hover,
+.site-nav a:not(.btn).is-active { color: var(--teal); }
 .nav-toggle { display: none; background: none; border: 0; padding: 10px; cursor: pointer; }
 .nav-toggle span { display: block; width: 24px; height: 2.5px; background: var(--navy); margin: 5px 0; border-radius: 2px; transition: transform 0.2s, opacity 0.2s; }
 
