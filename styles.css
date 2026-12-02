@@ -425,7 +425,7 @@ a.pillar p { flex: 1; }
 /* Station cards */
 .station-cards-wrap { margin-top: 40px; }
 .sc-title { font-size: 1.2rem; margin: 0 0 14px; }
-.station-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.station-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
 .station-cards-one { grid-template-columns: minmax(0, 440px); margin-top: 22px; }
 .station-card { color: var(--ink); text-align: left; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; display: flex; flex-direction: column; gap: 14px; }
 .sc-head { display: flex; align-items: center; gap: 12px; }
