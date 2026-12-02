@@ -288,6 +288,32 @@
     }).catch(function (e) { showLogin(); $('err-email').textContent = friendly(e); });
   }
 
+  // ---------- Two-step delete confirmation ----------
+  // Step 1 shows exactly what will be deleted. Step 2 needs the word DELETE typed in. Only then the delete runs.
+  function confirmDelete(title, lines, onYes) {
+    var old = $('cd-ov'); if (old) old.remove();
+    var ov = document.createElement('div'); ov.id = 'cd-ov'; ov.className = 'cdov';
+    var shown = lines.slice(0, 8).map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('') + (lines.length > 8 ? '<li>…and ' + (lines.length - 8) + ' more</li>' : '');
+    ov.innerHTML = '<div class="cdbox" role="dialog" aria-modal="true" aria-labelledby="cd-h"><h3 id="cd-h">' + esc(title) + '</h3><ul class="cdl">' + shown + '</ul>' +
+      '<div id="cd-1"><p class="muted">This cannot be undone. Charging entries on these trips are deleted too.</p><div class="row" style="margin:0"><button type="button" class="btn red" id="cd-next">Yes, continue</button><button type="button" class="btn g" id="cd-x1">Cancel</button></div></div>' +
+      '<div id="cd-2" hidden><label for="cd-in">Step 2 of 2: type <b>DELETE</b> to confirm</label><input id="cd-in" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="DELETE">' +
+      '<div class="row" style="margin:12px 0 0"><button type="button" class="btn red" id="cd-go" disabled>Delete permanently</button><button type="button" class="btn g" id="cd-x2">Cancel</button></div><p class="err" id="cd-err"></p></div></div>';
+    document.body.appendChild(ov);
+    function close() { ov.remove(); document.removeEventListener('keydown', esc_); }
+    function esc_(e) { if (e.key === 'Escape') close(); }
+    document.addEventListener('keydown', esc_);
+    ov.onclick = function (e) { if (e.target === ov) close(); };
+    $('cd-x1').onclick = close; $('cd-x2').onclick = close;
+    $('cd-next').onclick = function () { $('cd-1').hidden = true; $('cd-2').hidden = false; $('cd-in').focus(); };
+    $('cd-in').oninput = function () { $('cd-go').disabled = $('cd-in').value.trim().toUpperCase() !== 'DELETE'; };
+    $('cd-go').onclick = function () {
+      if ($('cd-in').value.trim().toUpperCase() !== 'DELETE') return;
+      $('cd-go').disabled = true; $('cd-go').textContent = 'Deleting…';
+      Promise.resolve(onYes()).then(close, function (e) { $('cd-go').disabled = false; $('cd-go').textContent = 'Delete permanently'; $('cd-err').textContent = friendly(e); });
+    };
+  }
+  function tripLine(t) { return fmt(t.travel_date, true, true) + ' · ' + tripLabel(t) + ' · ' + tripCode(t) + ' · ' + ((C(t.coach_id) || {}).reg_no || ''); }
+
   // ---------- routing ----------
   var views = { trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings };
   function route_() {
@@ -446,23 +472,17 @@
         var bar = function () { var n = picks().length, b = $('tr-del'); b.disabled = !n; b.dataset.sure = ''; b.classList.remove('sure'); b.textContent = n ? 'Delete ' + n + ' ticked trip' + (n > 1 ? 's' : '') : 'Delete ticked trips'; $('tr-all').checked = n && n === main.querySelectorAll('.tr-pick').length; };
         main.querySelectorAll('.tr-pick').forEach(function (c) { c.onchange = bar; });
         $('tr-all').onchange = function (e) { main.querySelectorAll('.tr-pick').forEach(function (c) { c.checked = e.target.checked; }); bar(); };
-        var doDel = function (ids, b) {
-          b.disabled = true;
-          q(sb.from('trips').delete().in('id', ids).select()).then(function (r) {
-            if (!r || !r.length) throw new Error('permission denied');
-            toast(r.length + ' trip' + (r.length > 1 ? 's' : '') + ' deleted'); route_();
-          }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
+        var doDel = function (ids) {
+          var tl = list.filter(function (t) { return ids.indexOf(t.id) >= 0; });
+          confirmDelete('Delete ' + ids.length + ' trip' + (ids.length > 1 ? 's' : '') + '?', tl.map(tripLine), function () {
+            return q(sb.from('trips').delete().in('id', ids).select()).then(function (r) {
+              if (!r || !r.length) throw new Error('permission denied');
+              toast(r.length + ' trip' + (r.length > 1 ? 's' : '') + ' deleted'); route_();
+            });
+          });
         };
-        $('tr-del').onclick = function () {
-          var ids = picks(), b = $('tr-del'); if (!ids.length) return;
-          if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.classList.add('sure'); b.textContent = 'Sure? Tap again to delete ' + ids.length + ' trip' + (ids.length > 1 ? 's' : ''); return; }
-          doDel(ids, b);
-        };
-        main.querySelectorAll('[data-deltrip]').forEach(function (b) { b.onclick = function () {
-          if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.classList.add('sure'); b.textContent = 'Sure? Tap again';
-            setTimeout(function () { if (b.isConnected && b.dataset.sure === '1') { b.dataset.sure = ''; b.classList.remove('sure'); b.textContent = 'Delete'; } }, 5000); return; }
-          doDel([+b.dataset.deltrip], b);
-        }; });
+        $('tr-del').onclick = function () { var ids = picks(); if (ids.length) doDel(ids); };
+        main.querySelectorAll('[data-deltrip]').forEach(function (b) { b.onclick = function () { doDel([+b.dataset.deltrip]); }; });
       }
       ['coach', 'svc', 'pilot'].forEach(function (k) { $('fl-' + k).onchange = function (e) { S.filt[k] = e.target.value; route_(); }; });
       $('dl').onclick = function () {
@@ -555,11 +575,12 @@
       $('tf').addEventListener('submit', function (e) { e.preventDefault(); save(false); });
       if ($('t-save2')) $('t-save2').onclick = function () { save(true); };
       if ($('t-del')) $('t-del').onclick = function () {
-        if ($('t-del').dataset.sure !== '1') { $('t-del').dataset.sure = '1'; $('t-del').textContent = 'Tap again to delete'; return; }
-        q(sb.from('trips').delete().eq('id', id).select()).then(function (r) {
-          if (!r || !r.length) throw new Error('permission denied');
-          toast('Trip deleted'); location.hash = '#trips';
-        }).catch(function (e) { $('t-err').textContent = friendly(e); });
+        confirmDelete('Delete this trip?', [tripLine(t)], function () {
+          return q(sb.from('trips').delete().eq('id', id).select()).then(function (r) {
+            if (!r || !r.length) throw new Error('permission denied');
+            toast('Trip deleted'); location.hash = '#trips';
+          });
+        });
       };
     });
   }
