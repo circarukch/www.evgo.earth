@@ -121,7 +121,7 @@
   // ---------- state ----------
   var S = { email: '', admin: false, pilots: [], coaches: [], services: [], staff: [], settings: null, locks: [],
     reg: { from: weekStart(today()), to: addDays(weekStart(today()), 6) }, payMode: 'week',
-    pay: { from: addDays(weekStart(today()), -7), to: addDays(weekStart(today()), -1) }, en: { from: monthStart(today()), to: monthEnd(today()) }, slipPilot: null, slipMode: 'week', filt: { coach: '', svc: '', pilot: '' } };
+    pay: { from: addDays(weekStart(today()), -7), to: addDays(weekStart(today()), -1) }, en: { from: monthStart(today()), to: monthEnd(today()) }, slipPilot: null, slipMode: 'week', filt: { coach: [], svc: [], pilot: [] } };
   function P(id) { for (var i = 0; i < S.pilots.length; i++) if (S.pilots[i].id === id) return S.pilots[i]; return null; }
   function C(id) { for (var i = 0; i < S.coaches.length; i++) if (S.coaches[i].id === id) return S.coaches[i]; return null; }
   function V(id) { for (var i = 0; i < S.services.length; i++) if (S.services[i].id === id) return S.services[i]; return null; }
@@ -288,6 +288,31 @@
     }).catch(function (e) { showLogin(); $('err-email').textContent = friendly(e); });
   }
 
+  // ---------- Multiple-choice filter ----------
+  // A button that opens a list of tick boxes. Nothing ticked = all.
+  function msel(k, list, sel, label, allTxt, many) {
+    var n = sel.length, one = n === 1 ? list.filter(function (x) { return String(x.id) === sel[0]; })[0] : null;
+    var txt = !n ? allTxt : one ? label(one) : n + ' ' + many;
+    return '<div class="msel" id="fl-' + k + '"><button type="button" class="mselb' + (n ? ' on' : '') + '" aria-haspopup="true">' + esc(txt) + ' <span aria-hidden="true">▾</span></button>' +
+      '<div class="mselp" hidden><div class="mselh"><button type="button" class="linkbtn" data-all>Tick all</button><button type="button" class="linkbtn" data-none>Clear</button></div><div class="msell">' +
+      list.map(function (x) { return '<label class="chk"><input type="checkbox" value="' + x.id + '"' + (sel.indexOf(String(x.id)) >= 0 ? ' checked' : '') + '> ' + esc(label(x)) + (x.active === false ? ' <span class="sub">(not in use)</span>' : '') + '</label>'; }).join('') +
+      '</div><div class="mself"><button type="button" class="btn sm" data-ok>Apply</button></div></div></div>';
+  }
+  function bindMsel(k, set) {
+    var box = $('fl-' + k), pop = box.querySelector('.mselp'), btn = box.querySelector('.mselb');
+    function val() { return Array.prototype.map.call(pop.querySelectorAll('input:checked'), function (c) { return c.value; }); }
+    function outside(e) { if (!box.contains(e.target)) apply(); }
+    function apply() { document.removeEventListener('click', outside, true); pop.hidden = true; set(val().length === pop.querySelectorAll('input').length ? [] : val()); }
+    btn.onclick = function () {
+      if (!pop.hidden) { apply(); return; }
+      document.querySelectorAll('.mselp').forEach(function (p) { p.hidden = true; });
+      pop.hidden = false; setTimeout(function () { document.addEventListener('click', outside, true); }, 0);
+    };
+    pop.querySelector('[data-ok]').onclick = apply;
+    pop.querySelector('[data-all]').onclick = function () { pop.querySelectorAll('input').forEach(function (c) { c.checked = true; }); };
+    pop.querySelector('[data-none]').onclick = function () { pop.querySelectorAll('input').forEach(function (c) { c.checked = false; }); };
+  }
+
   // ---------- Two-step delete confirmation ----------
   // Step 1 shows exactly what will be deleted. Step 2 needs the word DELETE typed in. Only then the delete runs.
   function confirmDelete(title, lines, onYes) {
@@ -398,8 +423,9 @@
       var tu = function (t) { return (CH[t.id] || []).reduce(function (n, c) { return n + Number(c.units); }, 0); };
       sortTrips(all);
       var f = S.filt, list = all.filter(function (t) {
-        return (!f.coach || String(t.coach_id) === f.coach) && (!f.svc || String(t.service_id) === f.svc) &&
-          (!f.pilot || String(t.pilot1_id) === f.pilot || String(t.pilot2_id) === f.pilot);
+        var has = function (l, v) { return l.indexOf(String(v)) >= 0; };
+        return (!f.coach.length || has(f.coach, t.coach_id)) && (!f.svc.length || has(f.svc, t.service_id)) &&
+          (!f.pilot.length || has(f.pilot, t.pilot1_id) || has(f.pilot, t.pilot2_id));
       });
       var done = list.filter(function (t) { return t.status === 'completed'; });
       var people = {}; done.forEach(function (t) { people[t.pilot1_id] = 1; if (t.pilot2_id) people[t.pilot2_id] = 1; });
@@ -407,9 +433,9 @@
       var lk = Object.keys(paid).length;
       var h = '<div class="row"><h2>Trip Register</h2><span class="sp"></span>' +
         rangeBar('rg', ws, we) + '</div>' +
-        '<div class="row"><select id="fl-coach">' + opts(S.coaches, f.coach, function (c) { return c.reg_no; }, 'All coaches') + '</select>' +
-        '<select id="fl-svc">' + opts(S.services, f.svc, svcLabel, 'All services') + '</select>' +
-        '<select id="fl-pilot">' + opts(S.pilots, f.pilot, function (p) { return p.full_name; }, 'All pilots') + '</select><span class="sp"></span>' +
+        '<div class="row">' + msel('coach', S.coaches, f.coach, function (c) { return c.reg_no; }, 'All coaches', 'coaches') +
+        msel('svc', S.services, f.svc, svcLabel, 'All services', 'services') +
+        msel('pilot', S.pilots, f.pilot, function (p) { return p.full_name; }, 'All pilots', 'pilots') + (f.coach.length + f.svc.length + f.pilot.length ? '<button type="button" class="linkbtn" id="fl-clear">Clear filters</button>' : '') + '<span class="sp"></span>' +
         '<button class="btn g" id="dl">Download Excel</button><a class="btn" href="#add">+ Add trip</a></div>' +
         (lk ? '<div class="lock">✓ Some trips in these dates are already paid, so they can\'t be changed (shown as Paid).</div>' : '') +
         '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + (EN ? kpi(units(list.reduce(function (n, t) { return n + tu(t); }, 0)), 'Units charged (kWh)') : kpi(done.reduce(function (n, t) { return n + (t.pilot2_id ? 2 : 1); }, 0), 'Pilot trips (paid per trip)')) + '</div>';
@@ -484,7 +510,8 @@
         $('tr-del').onclick = function () { var ids = picks(); if (ids.length) doDel(ids); };
         main.querySelectorAll('[data-deltrip]').forEach(function (b) { b.onclick = function () { doDel([+b.dataset.deltrip]); }; });
       }
-      ['coach', 'svc', 'pilot'].forEach(function (k) { $('fl-' + k).onchange = function (e) { S.filt[k] = e.target.value; route_(); }; });
+      ['coach', 'svc', 'pilot'].forEach(function (k) { bindMsel(k, function (v) { S.filt[k] = v; route_(); }); });
+      if ($('fl-clear')) $('fl-clear').onclick = function () { S.filt = { coach: [], svc: [], pilot: [] }; route_(); };
       $('dl').onclick = function () {
         var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'Units charged (kWh)', 'Charging stops', 'Remarks', 'Edits']];
         list.forEach(function (t) {
