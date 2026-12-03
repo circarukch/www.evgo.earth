@@ -774,12 +774,12 @@
   }
   function isAadhaarNote(types) { return types.some(isAadhaar); }
 
-  // ---------- Charging stations ----------
+  // ---------- Charging Stations ----------
   function setupNote(what) { return '<div class="card"><div class="warn">⚠ ' + what + ' need one more setup step: run the latest pilots.sql in Supabase, then refresh this page.</div></div>'; }
   function vStations(edit) {
-    if (S.noEnergy) { main.innerHTML = '<div class="row"><h2>Charging stations</h2></div>' + setupNote('Charging stations'); return; }
+    if (S.noEnergy) { main.innerHTML = '<div class="row"><h2>Charging Stations</h2></div>' + setupNote('Charging Stations'); return; }
     var eid = edit && S.admin ? +edit : 0;
-    var h = '<div class="row"><h2>Charging stations</h2></div><p class="muted small" style="margin-top:-6px">Where coaches charge. Used when recording units charged on a trip. ' + (S.admin ? 'Only admins can edit, retire or delete a station.' : 'To change or remove a station, ask an admin.') + '</p>' +
+    var h = '<div class="row"><h2>Charging Stations</h2></div><p class="muted small" style="margin-top:-6px">Where coaches charge. Used when recording units charged on a trip. ' + (S.admin ? 'Only admins can edit, retire or delete a station.' : 'To change or remove a station, ask an admin.') + '</p>' +
       '<div class="card"><div class="scroll"><table><tr><th>Station</th><th>Place</th><th>Status</th><th></th></tr>' +
       S.stations.map(function (x) {
         if (x.id === eid) return '<tr><td colspan="4"><form id="se2" class="row" style="margin:0" novalidate><input id="se2-n" value="' + esc(x.name) + '" aria-label="Station name"><input id="se2-p" value="' + esc(x.place || '') + '" placeholder="Place" aria-label="Place"><button class="btn sm">Save</button><a class="linkbtn" href="#stations">Cancel</a></form><p class="err" id="se2-err"></p></td></tr>';
