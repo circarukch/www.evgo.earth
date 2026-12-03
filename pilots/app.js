@@ -874,7 +874,7 @@
         };
         if ($('en-pdf')) $('en-pdf').onclick = function () {
           openPdf(function (w, logo) {
-            var body = pdfTop(logo, stO ? 'Station Energy Statement' : 'Energy Statement', (stO ? stO.name + (stO.place ? ', ' + stO.place : '') + ' · ' : stMany ? stSel.map(function (id) { return sname(+id); }).join(', ') + ' · ' : 'Units charged · ') + rangeLabel(from, to) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')', [['Prepared on', fmt(today(), false, true)], ['Prepared by', S.email]]) +
+            var body = pdfTop(logo, stO ? 'Station Energy Statement' : 'Energy Statement', (stO ? stO.name + (stO.place ? ', ' + stO.place : '') + ' · ' : stMany ? stSel.map(function (id) { return sname(+id); }).join(', ') + ' · ' : 'Units charged · ') + rangeLabel(from, to) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')', [['Generated on', genStamp()], ['Prepared by', S.email]]) +
               '<div class="kp"><div><span>Units charged</span><b>' + units(total) + '</b><i>kWh</i></div><div><span>Charging stops</span><b>' + lines.length + '</b><i>recorded on trips</i></div><div><span>Stations used</span><b>' + sIds.length + '</b><i>locations</i></div><div><span>Trips with charging</span><b>' + withCh + '</b><i>of ' + trips.length + ' trips</i></div></div>' +
               (stO ? '<h2>Charging entries</h2>' + entTable.replace('<table>', '<table class="t">') : '<h2>Units by station</h2>' + stTable.replace('<table>', '<table class="t">').replace(/<a [^>]*>|<\/a>/g, '')) + '<h2>Units by coach</h2>' + coTable.replace('<table>', '<table class="t">') +
               (days.length <= 62 ? '<h2>Day by day</h2>' + dayTable.replace('<table>', '<table class="t">') : '') +
@@ -1207,7 +1207,7 @@
       $('rs-wa').onclick = function () { window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank'); };
       $('rs-pdf').onclick = function () {
         openPdf(function (w, logo) {
-          var body = pdfTop(logo, 'Reschedule Plan', X.reg_no + ' can\'t do ' + rsSlotLabel(nx), [['Prepared on', rsWhen(D.now)], ['Prepared by', S.email]]) +
+          var body = pdfTop(logo, 'Reschedule Plan', X.reg_no + ' can\'t do ' + rsSlotLabel(nx), [['Generated on', genStamp()], ['Prepared by', S.email]]) +
             '<div class="kp"><div><span>Sessions to cancel</span><b>' + out.cancel.length + '</b><i>' + (out.swapped ? 're-planned' : 'others unchanged') + '</i></div><div><span>Coach ready</span><b style="font-size:13px">' + esc(rsWhen(R.ready)) + '</b><i>at ' + esc(R.loc) + '</i></div><div><span>Rejoins</span><b style="font-size:13px">' + (out.joined ? esc(fmt(out.joined.date, true) + ' ' + hhmm(out.joined.svc.dep_time)) : '—') + '</b><i>' + (out.joined ? esc(route(out.joined.svc)) : '') + '</i></div><div><span>All sessions from</span><b style="font-size:13px">' + (out.full ? esc(fmt(out.full.date, true) + ' ' + hhmm(out.full.svc.dep_time)) : '—') + '</b><i>back to normal</i></div></div>' +
             '<h2>Sessions to cancel</h2>' + (out.cancel.length ? '<table class="t"><tr><th>Session</th><th>Service no.</th><th>Planned coach</th></tr>' + out.cancel.map(function (sl) { return '<tr><td>' + esc(rsSlotLabel(sl)) + '</td><td>' + esc(sl.svc.code) + '</td><td>' + esc((C(base[sl.key]) || {}).reg_no || '') + '</td></tr>'; }).join('') + '</table>' : '<p class="note">None.</p>') +
             (out.moved.length ? '<h2>Coach changes</h2><table class="t"><tr><th>Session</th><th>Coach</th><th>Instead of</th></tr>' + out.moved.map(function (sl) { return '<tr><td>' + esc(rsSlotLabel(sl)) + '</td><td>' + esc((C(out.plan[sl.key]) || {}).reg_no) + '</td><td>' + esc((C(base[sl.key]) || {}).reg_no) + '</td></tr>'; }).join('') + '</table>' : '') +
@@ -1237,6 +1237,11 @@
     if (cr) out.push(three(cr) + ' Crore'); if (lk) out.push(two(lk) + ' Lakh'); if (th) out.push(two(th) + ' Thousand'); if (rest) out.push(three(rest));
     return 'Rupees ' + out.join(' ') + ' only';
   }
+  // Date and time the report was generated, in India time.
+  function genStamp() {
+    try { return new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\b(am|pm)\b/, function (m) { return m.toUpperCase(); }) + ' IST'; }
+    catch (e) { return new Date().toString(); }
+  }
   function pdfTop(logo, h1, sub, meta) {
     return '<header>' + (logo ? '<img src="' + logo + '" alt="EVGO">' : '<b style="font-size:24px;color:#0b1f4d">EVGO</b>') + '<div class="co"><b>EVGO Private Limited</b><br>38-3-11, Indraneela, Punnammathota, MG Road<br>Vijayawada 520010, Andhra Pradesh<br>ukch@evgo.earth · +91 77468 77468</div></header>' +
       '<div class="band"></div><div class="title"><div><h1>' + esc(h1) + '</h1><div class="sub">' + esc(sub) + '</div></div><table class="meta">' +
@@ -1258,7 +1263,7 @@
     var body = '<header>' + (logo ? '<img src="' + logo + '" alt="EVGO">' : '<b style="font-size:24px;color:#0b1f4d">EVGO</b>') + '<div class="co"><b>EVGO Private Limited</b><br>38-3-11, Indraneela, Punnammathota, MG Road<br>Vijayawada 520010, Andhra Pradesh<br>ukch@evgo.earth · +91 77468 77468</div></header>' +
       '<div class="band"></div>' +
       '<div class="title"><div><h1>Pilot Pay Statement</h1><div class="sub">' + (wk ? 'Weekly pay' : 'Monthly pay') + ' · ' + esc(rangeLabel(o.from, o.to)) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')</div></div>' +
-      '<table class="meta"><tr><td>Reference</td><td>' + esc(ref) + '</td></tr><tr><td>Pay date</td><td>' + esc(fmt(o.payDate, true, true)) + '</td></tr><tr><td>Prepared on</td><td>' + esc(fmt(today(), false, true)) + '</td></tr><tr><td>Prepared by</td><td>' + esc(S.email) + '</td></tr></table></div>' +
+      '<table class="meta"><tr><td>Reference</td><td>' + esc(ref) + '</td></tr><tr><td>Pay date</td><td>' + esc(fmt(o.payDate, true, true)) + '</td></tr><tr><td>Generated on</td><td>' + esc(genStamp()) + '</td></tr><tr><td>Prepared by</td><td>' + esc(S.email) + '</td></tr></table></div>' +
       '<div class="kp"><div><span>Total amount</span><b>' + inr(sumF(rows, function (x) { return x.net; })) + '</b><i>' + rows.length + ' pilot' + (rows.length === 1 ? '' : 's') + '</i></div>' +
       '<div><span>Trips in period</span><b>' + o.trips + '</b><i>one-way runs</i></div>' +
       '<div><span>Pilot trips</span><b>' + sumF(rows, function (x) { return x.trips.length; }) + '</b><i>at ' + (wk ? 'weekly' : 'monthly') + ' rate</i></div>' +
@@ -1318,7 +1323,7 @@
       'footer{display:flex;justify-content:space-between;border-top:1px solid #e3e8f0;padding-top:6px;color:#4b5875;font-size:9.5px}.bar{text-align:center;padding:12px;background:#f3f7fb;font-family:system-ui}.bar button{font:inherit;font-weight:700;padding:9px 18px;border-radius:99px;border:0;background:#0b1f4d;color:#fff;cursor:pointer}' +
       '@media print{.bar{display:none}.pg{padding:0;max-width:none}}@media screen{.pt>thead>tr>td,.pt>tbody>tr>td,.pt>tfoot>tr>td{padding:0}.ph{height:0}}';
     // The footer repeats at the bottom of every page; page margins come from the table so the browser adds no date or URL lines.
-    var foot = ''; body = body.replace(/<footer>[\s\S]*?<\/footer>/, function (m) { foot = m; return ''; });
+    var foot = ''; body = body.replace(/<footer>[\s\S]*?<\/footer>/, function (m) { foot = m.replace(/<span>([^<]*)<\/span><\/footer>$/, '<span>$1 · Generated ' + esc(genStamp()) + '</span></footer>'); return ''; });
     body = '<table class="pt"><thead><tr><td><div class="ph"></div></td></tr></thead><tfoot><tr><td><div class="pf">' + foot + '</div></td></tr></tfoot><tbody><tr><td>' + body + '</td></tr></tbody></table>';
     w.document.open();
     w.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(title) + '</title><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet"><style>' + css + '</style></head><body>' +
