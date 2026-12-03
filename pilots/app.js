@@ -879,7 +879,7 @@
               (stO ? '<h2>Charging entries</h2>' + entTable.replace('<table>', '<table class="t">') : '<h2>Units by station</h2>' + stTable.replace('<table>', '<table class="t">').replace(/<a [^>]*>|<\/a>/g, '')) + '<h2>Units by coach</h2>' + coTable.replace('<table>', '<table class="t">') +
               (days.length <= 62 ? '<h2>Day by day</h2>' + dayTable.replace('<table>', '<table class="t">') : '') +
               '<p class="note">Units (kWh) as reported by pilots and recorded by the Command Center.</p>' +
-              '<div class="sign"><div><span></span>Prepared by<br><small>Command Center</small></div><div><span></span>Checked by<br><small>Operations</small></div><div><span></span>Approved by<br><small>Authorised signatory</small></div></div>' +
+              pdfSign([['Prepared by', 'Command Center'], ['Checked by', 'Operations'], ['Approved by', 'Authorised signatory']]) +
               '<footer><span>EVGO Private Limited · Energy Statement · ' + esc(rangeLabel(from, to)) + '</span><span>Computer-generated statement</span></footer>';
             pdfOut(w, 'EVGO Energy ' + (stO ? stO.name + ' ' : '') + from + ' to ' + to, body.replace(/<tr class="total">/g, '<tr class="tot">').replace(/<div class="sub">/g, '<div class="m">'));
           });
@@ -1026,7 +1026,7 @@
         rows.forEach(function (x) { out.push([x.pilot.full_name, x.pilot.phone || '', x.trips.length, x.rate, x.amount, x.adjTotal, x.net, from, to, wk ? 'Weekly' : 'Monthly', payDate]); });
         csv('EVGO-pilot-pay-' + mode + '-' + from + '-to-' + to + '.csv', out);
       };
-      if ($('pm-pdf')) $('pm-pdf').onclick = function () { payPdf({ mode: mode, from: from, to: to, payDate: payDate, rows: rows, trips: done }); };
+      if ($('pm-pdf')) $('pm-pdf').onclick = function () { payPdf({ mode: mode, from: from, to: to, payDate: payDate, rows: rows, trips: done, list: trips.filter(function (t) { return t.status === 'completed'; }) }); };
       main.querySelectorAll('[data-deladj]').forEach(function (b) {
         b.onclick = function () { q(sb.from('pilot_adjustments').delete().eq('id', +b.dataset.deladj).select()).then(function () { toast('Removed'); route_(); }).catch(function (e) { toast(friendly(e), true); }); };
       });
@@ -1222,6 +1222,21 @@
   // ---------- Payment statement PDF ----------
   // Opens a print-ready statement in a new tab and the browser's "Save as PDF".
   function payPdf(o) { openPdf(function (w, logo) { payPdfWrite(w, o, logo); }); }
+  // Signature boxes: room to sign above the line, then role, name and date.
+  function pdfSign(list) {
+    return '<div class="sign">' + list.map(function (x) { return '<div><span class="sl"></span><b>' + esc(x[0]) + '</b><small>' + esc(x[1]) + '</small><em>Name</em><em>Date</em></div>'; }).join('') + '</div>';
+  }
+  // Rupees in words, Indian style (lakh, crore).
+  function inrWords(n) {
+    n = Math.round(Math.abs(n)); if (!n) return 'Rupees Zero only';
+    var a = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+    var t = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+    function two(x) { return x < 20 ? a[x] : t[Math.floor(x / 10)] + (x % 10 ? ' ' + a[x % 10] : ''); }
+    function three(x) { return (x >= 100 ? a[Math.floor(x / 100)] + ' Hundred' + (x % 100 ? ' ' : '') : '') + (x % 100 ? two(x % 100) : ''); }
+    var out = [], cr = Math.floor(n / 1e7), lk = Math.floor(n / 1e5) % 100, th = Math.floor(n / 1e3) % 100, rest = n % 1000;
+    if (cr) out.push(three(cr) + ' Crore'); if (lk) out.push(two(lk) + ' Lakh'); if (th) out.push(two(th) + ' Thousand'); if (rest) out.push(three(rest));
+    return 'Rupees ' + out.join(' ') + ' only';
+  }
   function pdfTop(logo, h1, sub, meta) {
     return '<header>' + (logo ? '<img src="' + logo + '" alt="EVGO">' : '<b style="font-size:24px;color:#0b1f4d">EVGO</b>') + '<div class="co"><b>EVGO Private Limited</b><br>38-3-11, Indraneela, Punnammathota, MG Road<br>Vijayawada 520010, Andhra Pradesh<br>ukch@evgo.earth · +91 77468 77468</div></header>' +
       '<div class="band"></div><div class="title"><div><h1>' + esc(h1) + '</h1><div class="sub">' + esc(sub) + '</div></div><table class="meta">' +
@@ -1248,36 +1263,42 @@
       '<div><span>Trips in period</span><b>' + o.trips + '</b><i>one-way runs</i></div>' +
       '<div><span>Pilot trips</span><b>' + sumF(rows, function (x) { return x.trips.length; }) + '</b><i>at ' + (wk ? 'weekly' : 'monthly') + ' rate</i></div>' +
       '<div><span>Bonus / deduction</span><b>' + inr(sumF(rows, function (x) { return x.adjTotal; })) + '</b><i>net adjustments</i></div></div>';
-    if (rows.length) body += '<h2>Pilot-wise amounts</h2><table class="t"><tr><th class="n">#</th><th>Pilot</th><th class="r">Trips</th><th class="r">Per trip</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net amount</th></tr>' +
+    if (rows.length) body += '<h2>Pilot-wise amounts</h2><table class="t"><tr><th class="n">#</th><th>Pilot</th><th class="r">Trips</th><th class="r">Per trip</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net amount</th><th class="rcv">Pilot&rsquo;s signature</th></tr>' +
       rows.map(function (x, i) {
         return '<tr><td class="n">' + (i + 1) + '</td><td><b>' + esc(x.pilot.full_name) + '</b>' + (x.pilot.phone ? '<div class="m">+91 ' + esc(x.pilot.phone) + '</div>' : '') + '</td><td class="r">' + x.trips.length + '</td><td class="r">' + inr(x.rate) + '</td><td class="r">' + inr(x.amount) +
-          '</td><td class="r' + (x.adjTotal < 0 ? ' neg' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td></tr>';
+          '</td><td class="r' + (x.adjTotal < 0 ? ' neg' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td><td class="rcv"></td></tr>';
       }).join('') +
-      '<tr class="tot"><td></td><td>Total</td><td class="r">' + sumF(rows, function (x) { return x.trips.length; }) + '</td><td></td><td class="r">' + inr(sumF(rows, function (x) { return x.amount; })) + '</td><td class="r">' + inr(sumF(rows, function (x) { return x.adjTotal; })) + '</td><td class="r">' + inr(sumF(rows, function (x) { return x.net; })) + '</td></tr></table>';
+      '<tr class="tot"><td></td><td>Total</td><td class="r">' + sumF(rows, function (x) { return x.trips.length; }) + '</td><td></td><td class="r">' + inr(sumF(rows, function (x) { return x.amount; })) + '</td><td class="r">' + inr(sumF(rows, function (x) { return x.adjTotal; })) + '</td><td class="r">' + inr(sumF(rows, function (x) { return x.net; })) + '</td><td></td></tr></table>' +
+      '<p class="words"><span>Total payable</span> ' + esc(inrWords(sumF(rows, function (x) { return x.net; }))) + '</p>';
+    var adjAll = []; rows.forEach(function (x) { x.adj.forEach(function (a) { adjAll.push({ a: a, p: x.pilot }); }); });
+    if (adjAll.length) body += '<h2>Bonus and deduction details</h2><table class="t"><tr><th>Date</th><th>Pilot</th><th>Reason</th><th class="r">Amount</th></tr>' +
+      adjAll.map(function (y) { return '<tr><td>' + esc(fmt(y.a.on_date, true)) + '</td><td>' + esc(y.p.full_name) + '</td><td>' + esc(y.a.reason) + '</td><td class="r' + (y.a.amount < 0 ? ' neg' : '') + '">' + inr(y.a.amount) + '</td></tr>'; }).join('') + '</table>';
     else body += '<h2>Pilot-wise amounts</h2><p class="note">No trips in these dates.</p>';
     // Who worked which day: pilots × days, shown in blocks of 7 days so it fits the page.
     if (rows.length) {
-      body += '<h2 style="page-break-before:auto">Who worked which day</h2><p class="note" style="margin:0 0 6px"><span class="sb s1">1</span> Pilot 1 &nbsp; <span class="sb s2">2</span> Pilot 2</p>';
+      body += '<div class="keep"><h2>Who worked which day</h2><p class="note" style="margin:0 0 6px"><span class="sb s1">1</span> Pilot 1 &nbsp; <span class="sb s2">2</span> Pilot 2</p>';
       for (var b0 = 0; b0 < nd; b0 += 7) {
         var dd = []; for (var k = b0; k < Math.min(nd, b0 + 7); k++) dd.push(addDays(o.from, k));
         var pad = ''; for (var z = dd.length; z < 7; z++) pad += '<td></td>';
-        body += '<table class="t wd"><tr><th>Pilot</th>' + dd.map(function (d) { return '<th class="c">' + esc(fmt(d, true)) + '</th>'; }).join('') + pad.replace(/td/g, 'th') + '<th class="r">Trips</th></tr>' +
+        body += '<table class="t wd"><tr><th>Pilot</th>' + dd.map(function (d) { var f = fmt(d, true).split(' '); return '<th class="c">' + esc(f[0]) + '<br>' + esc(f.slice(1).join(' ')) + '</th>'; }).join('') + pad.replace(/td/g, 'th') + '<th class="r">Trips</th></tr>' +
           rows.map(function (x) {
             var n = 0;
             return '<tr><td><b>' + esc(x.pilot.full_name) + '</b></td>' + dd.map(function (d) {
               var l = x.trips.filter(function (y) { return y.t.travel_date === d; }); n += l.length;
               return '<td class="c">' + l.map(function (y) { return '<span class="sb s' + y.seat + '">' + y.seat + '</span>'; }).join('') + '</td>';
             }).join('') + pad + '<td class="r"><b>' + n + '</b></td></tr>';
-          }).join('') + '</table>';
+          }).join('') + '<tr class="tot"><td>Trips per day</td>' + dd.map(function (d) { var c = 0; rows.forEach(function (x) { x.trips.forEach(function (y) { if (y.t.travel_date === d) c++; }); }); return '<td class="c">' + (c ? c / 2 : '—') + '</td>'; }).join('') + pad + '<td class="r">' + rows.reduce(function (s, x) { return s + x.trips.filter(function (y) { return dd.indexOf(y.t.travel_date) >= 0; }).length; }, 0) / 2 + '</td></tr></table>' + (b0 === 0 ? '</div>' : '');
       }
     }
-    body += '<p class="note">One trip = one one-way run (for example Guntur → Hyderabad). Pilot 1 and Pilot 2 are each counted per trip at their own ' + (wk ? 'weekly' : 'monthly') + ' amount.</p>' +
-      '<div class="sign"><div><span></span>Prepared by<br><small>Command Center</small></div><div><span></span>Checked by<br><small>Accounts</small></div><div><span></span>Approved by<br><small>Authorised signatory</small></div></div>' +
+    body += '<div class="keep"><p class="note">One trip = one one-way run (for example Guntur → Hyderabad). Pilot 1 and Pilot 2 are each counted per trip at their own ' + (wk ? 'weekly' : 'monthly') + ' amount.</p>' +
+      pdfSign([['Prepared by', 'Command Center'], ['Checked by', 'Accounts'], ['Approved by', 'Authorised signatory']]) + '</div>' +
+      (o.list && o.list.length ? '<h2>Annexure: trips in this period</h2><table class="t tl"><thead><tr><th>Date</th><th>Dep</th><th>Service no.</th><th>Route</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th></tr></thead><tbody>' +
+        o.list.map(function (t) { return '<tr><td>' + esc(fmt(t.travel_date, true)) + '</td><td>' + esc(hhmm(depOf(t))) + '</td><td class="m">' + esc(tripCode(t)) + '</td><td>' + esc(tripRoute(t)) + '</td><td>' + esc((C(t.coach_id) || {}).reg_no || '') + '</td><td>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? esc(pname(t.pilot2_id)) : '—') + '</td></tr>'; }).join('') + '</tbody></table>' : '') +
       '<footer><span>EVGO Private Limited · Pilot Pay Statement · ' + esc(ref) + '</span><span>Computer-generated statement</span></footer>';
     pdfOut(w, 'EVGO Pilot Pay ' + o.from + ' to ' + o.to, body);
   }
   function pdfOut(w, title, body) {
-    var css = '@page{size:A4;margin:14mm 12mm}*{box-sizing:border-box}body{margin:0;font-family:"Plus Jakarta Sans",system-ui,Arial,sans-serif;color:#0f172a;font-size:11.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    var css = '@page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;font-family:"Plus Jakarta Sans",system-ui,Arial,sans-serif;color:#0f172a;font-size:11.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.pg{max-width:780px;margin:0 auto;padding:24px}header{display:flex;justify-content:space-between;align-items:flex-start}header img{height:46px}.co{text-align:right;color:#4b5875;font-size:10.5px}.co b{color:#0b1f4d;font-size:12.5px}' +
       '.band{height:5px;border-radius:3px;background:linear-gradient(90deg,#0a6fb5,#12a08a 55%,#6cc24a);margin:14px 0 18px}' +
       '.title{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}h1{margin:0;font-size:22px;color:#0b1f4d;letter-spacing:-.01em}.title .sub{color:#12a08a;font-weight:700;margin-top:2px}' +
@@ -1289,9 +1310,16 @@
       '.t td{padding:7px 8px;border-bottom:1px solid #e3e8f0;vertical-align:top}.t tr:nth-child(even) td{background:#f8fafc}.t tr{page-break-inside:avoid}.r{text-align:right;white-space:nowrap}.c{text-align:center}.n{width:26px;color:#4b5875}.m{color:#4b5875;font-size:10px}.neg{color:#c2410c}' +
       '.t tr.tot td{background:#e6f6ef!important;font-weight:800;color:#0b1f4d;border-bottom:0}.st{display:inline-block;padding:1px 8px;border-radius:99px;font-size:9.5px;font-weight:700}.st.ok{background:#e6f6ef;color:#0f7a55}.st.hold{background:#fff4e0;color:#b45309}' +
       '.sb{display:inline-block;min-width:16px;padding:1px 4px;margin:1px;border-radius:5px;font-size:9.5px;font-weight:800;text-align:center}.sb.s1{background:#e3eefb;color:#0a6fb5}.sb.s2{background:#e3f4ec;color:#0f7a55}.wd{margin-bottom:10px;table-layout:fixed;page-break-inside:avoid}.wd th:first-child,.wd td:first-child{width:24%}.wd td,.wd th{padding:5px 6px}' +
-      '.note{color:#4b5875;font-size:10px;margin:8px 0 0}.sign{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin:46px 0 18px;page-break-inside:avoid}.sign div{text-align:center;font-weight:700;color:#0b1f4d}.sign span{display:block;border-top:1px solid #0f172a;margin-bottom:6px;height:34px}.sign small{font-weight:400;color:#4b5875}' +
-      'footer{display:flex;justify-content:space-between;border-top:1px solid #e3e8f0;padding-top:8px;color:#4b5875;font-size:9.5px}.bar{text-align:center;padding:12px;background:#f3f7fb;font-family:system-ui}.bar button{font:inherit;font-weight:700;padding:9px 18px;border-radius:99px;border:0;background:#0b1f4d;color:#fff;cursor:pointer}' +
-      '@media print{.bar{display:none}.pg{padding:0}}';
+      '.note{color:#4b5875;font-size:10px;margin:8px 0 0}.keep{page-break-inside:avoid;break-inside:avoid}' +
+      '.sign{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin:16px 0 6px;page-break-inside:avoid;break-inside:avoid}.sign div{border:1px solid #e3e8f0;border-radius:10px;padding:10px 12px 8px;text-align:center;color:#0b1f4d}.sign .sl{display:block;height:62px;border-bottom:1px solid #0f172a;margin-bottom:8px}.sign b{display:block;font-size:11.5px}.sign small{display:block;color:#4b5875;font-size:10px;margin-bottom:4px}.sign em{display:block;font-style:normal;text-align:left;color:#4b5875;font-size:9.5px;border-bottom:1px dotted #94a3b8;padding:9px 0 2px}' +
+      '.words{margin:8px 0 0;padding:8px 12px;border-left:3px solid #12a08a;background:#f6f9fc;font-weight:700;color:#0b1f4d;font-size:11px}.words span{color:#4b5875;font-weight:400;margin-right:6px}' +
+      '.rcv{width:120px}td.rcv{border-left:1px dashed #cbd5e1}.wd th{white-space:nowrap;line-height:1.25}.tl td{font-size:10.5px;padding:5px 7px}' +
+      '.pt{width:100%;border-collapse:collapse}.pt>thead>tr>td,.pt>tfoot>tr>td,.pt>tbody>tr>td{padding:0 12mm}.ph{height:12mm}.pf{height:14mm;display:flex;align-items:flex-start}.pf footer{flex:1}' +
+      'footer{display:flex;justify-content:space-between;border-top:1px solid #e3e8f0;padding-top:6px;color:#4b5875;font-size:9.5px}.bar{text-align:center;padding:12px;background:#f3f7fb;font-family:system-ui}.bar button{font:inherit;font-weight:700;padding:9px 18px;border-radius:99px;border:0;background:#0b1f4d;color:#fff;cursor:pointer}' +
+      '@media print{.bar{display:none}.pg{padding:0;max-width:none}}@media screen{.pt>thead>tr>td,.pt>tbody>tr>td,.pt>tfoot>tr>td{padding:0}.ph{height:0}}';
+    // The footer repeats at the bottom of every page; page margins come from the table so the browser adds no date or URL lines.
+    var foot = ''; body = body.replace(/<footer>[\s\S]*?<\/footer>/, function (m) { foot = m; return ''; });
+    body = '<table class="pt"><thead><tr><td><div class="ph"></div></td></tr></thead><tfoot><tr><td><div class="pf">' + foot + '</div></td></tr></tfoot><tbody><tr><td>' + body + '</td></tr></tbody></table>';
     w.document.open();
     w.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(title) + '</title><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet"><style>' + css + '</style></head><body>' +
       '<div class="bar"><button onclick="window.print()">Save as PDF / Print</button></div><div class="pg">' + body + '</div></body></html>');
