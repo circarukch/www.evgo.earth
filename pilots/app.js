@@ -468,13 +468,13 @@
         '<button class="btn g" id="dl">Download Excel</button><a class="btn" href="#add">+ Add trip</a></div>' +
         (lk ? '<div class="lock">✓ Some trips in these dates are already paid, so they can\'t be changed (shown as Paid).</div>' : '') +
         '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + (EN ? kpi(units(list.reduce(function (n, t) { return n + tu(t); }, 0)), 'Units charged (kWh)') : kpi(done.reduce(function (n, t) { return n + (t.pilot2_id ? 2 : 1); }, 0), 'Pilot trips (paid per trip)')) + '</div>' +
-        (function (o) { return '<div class="grid k3">' + kpi(pctS(o.pct), 'Occupancy' + (o.n ? ' · ' + o.sold.toLocaleString('en-IN') + ' of ' + o.seats.toLocaleString('en-IN') + ' seats sold' : '')) + kpi(o.nc ? inr2(o.col) : '—', 'Collection' + (o.nc ? ' · ' + o.nc + ' trip' + (o.nc > 1 ? 's' : '') : '')) + kpi(inr2(o.asp), 'ASP (average selling price)') + '</div>'; })(occSum(done));
+        (function (o) { return '<div class="grid k3">' + kpi(pctS(o.pct), 'Occupancy' + (o.n ? ' · ' + o.sold.toLocaleString('en-IN') + ' of ' + o.seats.toLocaleString('en-IN') + ' seats sold' : '')) + kpi(o.nc ? inr2(o.col) : '—', 'Collection' + (o.nc ? ' · ' + o.nc + ' trip' + (o.nc > 1 ? 's' : '') : '')) + kpi(inr2(o.asp), 'ASP (average selling price) · Including Commission and GST') + '</div>'; })(occSum(done));
       if (!list.length) h += '<div class="card"><p class="empty">No trips in these dates yet.' + (S.ro ? '' : ' Use <a href="#add">Trips</a> to add one.') + '</p></div>';
       else {
         var A = S.admin, del = A ? list.filter(function (t) { return !paid[t.id]; }) : [];
         if (A) h += '<div class="row bulk"><label class="chk"><input type="checkbox" id="tr-all"' + (del.length ? '' : ' disabled') + '> Tick all ' + del.length + ' trip' + (del.length === 1 ? '' : 's') + ' shown</label><span class="sp"></span><span class="sub">Admins only</span>' +
           '<button class="btn red sm" id="tr-del" disabled>Delete ticked trips</button></div>';
-        h += '<div class="card scroll"><table><tr>' + (A ? '<th></th>' : '') + '<th>Dep</th><th>Route</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th class="r">Occupancy</th><th class="r">Collection · ASP</th>' + (EN ? '<th class="r">Units charged</th>' : '') + '<th></th><th></th></tr>';
+        h += '<div class="card scroll"><table><tr>' + (A ? '<th></th>' : '') + '<th>Dep</th><th>Route</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th class="r">Occupancy</th><th class="r">Collection · ASP<div class="thn">ASP Including Commission and GST</div></th>' + (EN ? '<th class="r">Units charged</th>' : '') + '<th></th><th></th></tr>';
         var last = '';
         list.forEach(function (t) {
           if (t.travel_date !== last) {
@@ -495,7 +495,7 @@
         var o = occ(t), add = S.ro || paid[t.id] ? '<span class="sub">—</span>' : '<a class="iconbtn" href="#add/' + t.id + '">+ Add</a>';
         var a = t.seats_left == null ? (seatsOf(t) ? add : '<span class="sub" title="Add No. of Seats for this coach in Coaches &amp; Services">No seats set</span>') :
           o ? '<b>' + pctS(o.pct) + '</b><div class="sub">' + o.sold + ' of ' + o.seats + ' sold</div>' : '<span class="sub">' + t.seats_left + ' left</span>';
-        var b = t.collection == null ? (t.seats_left == null ? '' : add) : '<b>' + inr2(t.collection) + '</b>' + (o && o.asp != null ? '<div class="sub">ASP ' + inr2(o.asp) + '</div>' : '');
+        var b = t.collection == null ? (t.seats_left == null ? '' : add) : '<b>' + inr2(t.collection) + '</b>' + (o && o.asp != null ? '<div class="sub">ASP ' + inr2(o.asp) + '</div><div class="thn">incl. Commission &amp; GST</div>' : '');
         return '<td class="r">' + a + '</td><td class="r">' + b + '</td>';
       }
       main.innerHTML = h;
@@ -550,7 +550,7 @@
       ['coach', 'svc', 'pilot'].forEach(function (k) { bindMsel(k, function (v) { S.filt[k] = v; route_(); }); });
       if ($('fl-clear')) $('fl-clear').onclick = function () { S.filt = { coach: [], svc: [], pilot: [] }; route_(); };
       $('dl').onclick = function () {
-        var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'No. of Seats', 'Seats left over', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'ASP (Rs)', 'Units charged (kWh)', 'Charging stops', 'Remarks', 'Edits']];
+        var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'No. of Seats', 'Seats left over', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'ASP (Rs, Including Commission and GST)', 'Units charged (kWh)', 'Charging stops', 'Remarks', 'Edits']];
         list.forEach(function (t) {
           var v = V(t.service_id) || {}, p1 = P(t.pilot1_id) || {}, p2 = P(t.pilot2_id) || {}, o = occ(t);
           rows.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], tripCode(t), hhmm(depOf(t)), tripRoute(t), (C(t.coach_id) || {}).reg_no, p1.full_name, p1.phone, p2.full_name || '', p2.phone || '', seatsOf(t) || '', t.seats_left == null ? '' : t.seats_left, o ? o.sold : '', o ? Math.round(o.pct * 10) / 10 : '', t.collection == null ? '' : Number(t.collection), o && o.asp != null ? Math.round(o.asp * 100) / 100 : '', tu(t) || '', (CH[t.id] || []).map(function (c) { return ((ST(c.station_id) || {}).name || '?') + ' ' + Number(c.units); }).join('; '), t.remarks || '', t.edit_count || 0]);
@@ -973,7 +973,7 @@
       var byTime = group(function (t) { return hhmm(depOf(t)); }, function (k) { return k; });
       var best = periods.filter(function (o) { return o.pct != null; }).sort(function (a, b) { return b.pct - a.pct; });
       var rowsHtml = function (list, first, total) {
-        return '<table><tr><th>' + first + '</th><th class="r">Trips</th><th class="r">Seats sold</th><th>Occupancy</th><th class="r">Collection</th><th class="r">ASP</th></tr>' + list.map(function (o) {
+        return '<table><tr><th>' + first + '</th><th class="r">Trips</th><th class="r">Seats sold</th><th>Occupancy</th><th class="r">Collection</th><th class="r">ASP<div class="thn">Including Commission and GST</div></th></tr>' + list.map(function (o) {
           return '<tr><td>' + esc(o.label) + '</td><td class="r">' + o.trips + '</td><td class="r">' + (o.n ? o.sold + ' / ' + o.seats : '—') + '</td><td class="oc"><b>' + pctS(o.pct) + '</b>' + occBar(o.pct) + '</td><td class="r">' + (o.nc ? inr2(o.col) : '—') + '</td><td class="r">' + inr2(o.asp) + '</td></tr>';
         }).join('') + (total ? '<tr class="total"><td>Total</td><td class="r">' + trips.length + '</td><td class="r">' + (tot.n ? tot.sold + ' / ' + tot.seats : '—') + '</td><td class="oc"><b>' + pctS(tot.pct) + '</b></td><td class="r">' + (tot.nc ? inr2(tot.col) : '—') + '</td><td class="r">' + inr2(tot.asp) + '</td></tr>' : '') + '</table>';
       };
@@ -995,10 +995,10 @@
         msel('ocoach', S.coaches, O.coach, function (c) { return c.reg_no; }, 'All coaches', 'coaches') + msel('osvc', S.services, O.svc, svcLabel, 'All services', 'services') +
         (O.coach.length + O.svc.length ? '<button type="button" class="linkbtn" id="oc-clear">Clear filters</button>' : '') + '<span class="sp"></span>' +
         (trips.length ? '<button class="btn g" id="oc-dl">Download Excel</button><button class="btn" id="oc-pdf">Download PDF</button>' : '') + '</div>' +
-        '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Occupancy = seats sold ÷ seats. ASP (average selling price) = collection ÷ seats sold.</p>' +
-        '<div class="grid k4">' + kpi(pctS(tot.pct), 'Occupancy') + kpi(tot.n ? tot.sold.toLocaleString('en-IN') + ' / ' + tot.seats.toLocaleString('en-IN') : '—', 'Seats sold / seats') + kpi(tot.nc ? inr2(tot.col) : '—', 'Collection') + kpi(inr2(tot.asp), 'ASP') + '</div>' +
+        '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Occupancy = seats sold ÷ seats. ASP (average selling price) = collection ÷ seats sold, <b>Including Commission and GST</b>.</p>' +
+        '<div class="grid k4">' + kpi(pctS(tot.pct), 'Occupancy') + kpi(tot.n ? tot.sold.toLocaleString('en-IN') + ' / ' + tot.seats.toLocaleString('en-IN') : '—', 'Seats sold / seats') + kpi(tot.nc ? inr2(tot.col) : '—', 'Collection') + kpi(inr2(tot.asp), 'ASP · Including Commission and GST') + '</div>' +
         '<div class="grid k4">' + kpi(tot.nc ? inr2(tot.col / tot.nc) : '—', 'Average collection per trip') + kpi(unsold.toLocaleString('en-IN'), 'Seats left over') +
-        kpi(tot.asp && unsold ? inr2(unsold * tot.asp) : '—', 'Left-over seats at ASP') + kpi(best.length ? esc(pctS(best[0].pct)) + ' <small>' + esc(best[0].label) + '</small>' : '—', 'Best ' + (by === 'day' ? 'day' : by)) + '</div>' +
+        kpi(tot.asp && unsold ? inr2(unsold * tot.asp) : '—', 'Left-over seats at ASP (Including Commission and GST)') + kpi(best.length ? esc(pctS(best[0].pct)) + ' <small>' + esc(best[0].label) + '</small>' : '—', 'Best ' + (by === 'day' ? 'day' : by)) + '</div>' +
         (missing ? '<div class="warn" style="margin-bottom:14px">⚠ ' + missing + ' of ' + trips.length + ' trip' + (trips.length > 1 ? 's' : '') + ' in these dates ' + (missing > 1 ? 'have' : 'has') + ' no seats left over entered yet (or the coach has no No. of Seats), so ' + (missing > 1 ? 'they are' : 'it is') + ' not counted. Add it from the <a href="#trips">Trip Register</a>.</div>' : '');
       if (!trips.length) h += '<div class="card"><p class="empty">No trips in these dates.</p></div>';
       else h += '<div class="card scroll"><h3>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h3>' + rowsHtml(periods, by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month', true) + '</div>' +
@@ -1013,21 +1013,21 @@
       bindMsel('osvc', function (v) { O.svc = v; route_(); });
       if ($('oc-clear')) $('oc-clear').onclick = function () { O.coach = []; O.svc = []; route_(); };
       if ($('oc-dl')) $('oc-dl').onclick = function () {
-        var r = Math.round, out = [['Occupancy & ASP · ' + rangeLabel(from, to)], [], [by === 'day' ? 'Date' : by === 'week' ? 'Week starting' : 'Month', 'Trips', 'Seats', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'ASP (Rs)']];
+        var r = Math.round, out = [['Occupancy & ASP · ' + rangeLabel(from, to)], [], [by === 'day' ? 'Date' : by === 'week' ? 'Week starting' : 'Month', 'Trips', 'Seats', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'ASP (Rs, Including Commission and GST)']];
         periods.forEach(function (o) { out.push([o.key, o.trips, o.seats || '', o.n ? o.sold : '', o.pct == null ? '' : r(o.pct * 10) / 10, o.nc ? o.col : '', o.asp == null ? '' : r(o.asp * 100) / 100]); });
         out.push(['Total', trips.length, tot.seats || '', tot.n ? tot.sold : '', tot.pct == null ? '' : r(tot.pct * 10) / 10, tot.nc ? tot.col : '', tot.asp == null ? '' : r(tot.asp * 100) / 100], [], ['Trip details'],
-          ['Travel date', 'Day', 'Departure', 'Service no.', 'Route', 'Coach', 'No. of Seats', 'Seats left over', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'ASP (Rs)']);
+          ['Travel date', 'Day', 'Departure', 'Service no.', 'Route', 'Coach', 'No. of Seats', 'Seats left over', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'ASP (Rs, Including Commission and GST)']);
         trips.forEach(function (t) { var o = occ(t); out.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], hhmm(depOf(t)), tripCode(t), tripRoute(t), (C(t.coach_id) || {}).reg_no, seatsOf(t) || '', t.seats_left == null ? '' : t.seats_left, o ? o.sold : '', o ? r(o.pct * 10) / 10 : '', t.collection == null ? '' : Number(t.collection), o && o.asp != null ? r(o.asp * 100) / 100 : '']); });
         csv('EVGO-occupancy-asp-' + from + '-to-' + to + '.csv', out);
       };
       if ($('oc-pdf')) $('oc-pdf').onclick = function () {
         openPdf(function (w, logo) {
-          var t = function (x) { return x.replace('<table>', '<table class="t">').replace(/<div class="obar[^"]*"><i[^>]*><\/i><\/div>/g, '').replace(/<tr class="total">/g, '<tr class="tot">').replace(/class="oc"/g, 'class="r"').replace(/<th>Occupancy<\/th>/g, '<th class="r">Occupancy</th>'); };
+          var t = function (x) { return x.replace('<table>', '<table class="t">').replace(/<div class="obar[^"]*"><i[^>]*><\/i><\/div>/g, '').replace(/<tr class="total">/g, '<tr class="tot">').replace(/class="oc"/g, 'class="r"').replace(/<th>Occupancy<\/th>/g, '<th class="r">Occupancy</th>').replace(/<div class="thn">[^<]*<\/div>/g, '<div style="font-size:7.5px;font-weight:500;text-transform:none;letter-spacing:0">incl. Commission &amp; GST</div>'); };
           var body = pdfTop(logo, 'Occupancy & ASP Report', (O.coach.length || O.svc.length ? 'Filtered · ' : '') + rangeLabel(from, to) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')', [['Generated on', genStamp()], ['Prepared by', S.email]]) +
-            '<div class="kp"><div><span>Occupancy</span><b>' + pctS(tot.pct) + '</b><i>' + (tot.n ? tot.sold + ' of ' + tot.seats + ' seats sold' : 'no data') + '</i></div><div><span>Collection</span><b>' + (tot.nc ? inr2(tot.col) : '—') + '</b><i>' + tot.nc + ' trips</i></div><div><span>ASP</span><b>' + inr2(tot.asp) + '</b><i>collection ÷ seats sold</i></div><div><span>Trips</span><b>' + trips.length + '</b><i>' + (missing ? missing + ' without data' : 'all with data') + '</i></div></div>' +
+            '<div class="kp"><div><span>Occupancy</span><b>' + pctS(tot.pct) + '</b><i>' + (tot.n ? tot.sold + ' of ' + tot.seats + ' seats sold' : 'no data') + '</i></div><div><span>Collection</span><b>' + (tot.nc ? inr2(tot.col) : '—') + '</b><i>' + tot.nc + ' trips</i></div><div><span>ASP</span><b>' + inr2(tot.asp) + '</b><i>Including Commission and GST</i></div><div><span>Trips</span><b>' + trips.length + '</b><i>' + (missing ? missing + ' without data' : 'all with data') + '</i></div></div>' +
             '<h2>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h2>' + t(rowsHtml(periods, by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month', true)) +
             '<h2>By service</h2>' + t(rowsHtml(bySvc, 'Service')) + '<h2>By coach</h2>' + t(rowsHtml(byCoach, 'Coach')) + '<h2>By day of the week</h2>' + t(rowsHtml(byDow, 'Day')) +
-            '<p class="note">Occupancy = (seats − seats left over) ÷ seats. ASP = collection ÷ seats sold. Trips without seats left over entered are not counted.</p>' +
+            '<p class="note">Occupancy = (seats − seats left over) ÷ seats. ASP = collection ÷ seats sold, Including Commission and GST. Trips without seats left over entered are not counted.</p>' +
             '<footer><span>EVGO Private Limited · Occupancy &amp; ASP · ' + esc(rangeLabel(from, to)) + '</span><span>Computer-generated report</span></footer>';
           pdfOut(w, 'EVGO Occupancy ASP ' + from + ' to ' + to, body);
         });

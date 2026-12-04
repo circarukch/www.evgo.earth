@@ -188,3 +188,4 @@ td.oc{white-space:nowrap}td.oc b{display:inline-block;width:40px}
 .lg{display:inline-block;padding:1px 8px;border-radius:99px;font-size:.75rem;margin-right:4px;color:#334155}
 .kpi .n small{font-size:.8rem;font-weight:600;color:var(--muted);margin-left:4px}
 @media(max-width:820px){.ocals{grid-template-columns:1fr}.ocg .cd{min-height:46px}.ocg .cd small{display:none}}
+.thn{font-size:.62rem;font-weight:500;text-transform:none;letter-spacing:0;color:var(--muted);white-space:normal;line-height:1.2}
