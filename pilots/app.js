@@ -331,19 +331,42 @@
       list.map(function (x) { return '<label class="chk"><input type="checkbox" value="' + x.id + '"' + (sel.indexOf(String(x.id)) >= 0 ? ' checked' : '') + '> ' + esc(label(x)) + (x.active === false ? ' <span class="sub">(not in use)</span>' : '') + '</label>'; }).join('') +
       '</div><div class="mself"><button type="button" class="btn sm" data-ok>Apply</button></div></div></div>';
   }
+  // Only one filter list is open at a time. Tapping outside it applies the ticks (Escape cancels).
+  // If the ticks changed, the page reloads with the new filter and that outside tap is not passed on to the page
+  // (it would land on a button that is being replaced). If nothing changed, the list just closes and the tap goes through,
+  // so tapping another filter opens that one straight away.
+  var mselOpen = null;
+  document.addEventListener('click', function (e) {
+    var o = mselOpen; if (!o) return;
+    if (!o.box.isConnected) { mselOpen = null; return; }
+    if (o.box.contains(e.target)) return;
+    if (o.close(true) && main.contains(e.target)) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && mselOpen && mselOpen.box.isConnected) { mselOpen.close(false); } });
   function bindMsel(k, set) {
-    var box = $('fl-' + k), pop = box.querySelector('.mselp'), btn = box.querySelector('.mselb');
-    function val() { return Array.prototype.map.call(pop.querySelectorAll('input:checked'), function (c) { return c.value; }); }
-    function outside(e) { if (!box.contains(e.target)) apply(); }
-    function apply() { document.removeEventListener('click', outside, true); pop.hidden = true; set(val().length === pop.querySelectorAll('input').length ? [] : val()); }
+    var box = $('fl-' + k); if (!box) return;
+    var pop = box.querySelector('.mselp'), btn = box.querySelector('.mselb'), boxes = pop.querySelectorAll('input'), was = [], start = '';
+    btn.setAttribute('aria-expanded', 'false');
+    // Nothing ticked, or everything ticked, both mean "all".
+    function val() { var v = Array.prototype.filter.call(boxes, function (c) { return c.checked; }).map(function (c) { return c.value; }); return v.length === boxes.length ? [] : v; }
+    function key(v) { return v.slice().sort().join(','); }
+    function close(applyIt) {
+      pop.hidden = true; btn.setAttribute('aria-expanded', 'false');
+      if (mselOpen && mselOpen.box === box) mselOpen = null;
+      if (!applyIt) { boxes.forEach(function (c, i) { c.checked = was[i]; }); return false; }
+      var v = val(); if (key(v) === start) return false;
+      set(v); return true;
+    }
     btn.onclick = function () {
-      if (!pop.hidden) { apply(); return; }
-      document.querySelectorAll('.mselp').forEach(function (p) { p.hidden = true; });
-      pop.hidden = false; setTimeout(function () { document.addEventListener('click', outside, true); }, 0);
+      if (!pop.hidden) { close(true); return; }
+      if (mselOpen && mselOpen.box !== box && mselOpen.box.isConnected && mselOpen.close(true)) return; // another list had changes: the page reloads with them
+      was = Array.prototype.map.call(boxes, function (c) { return c.checked; }); start = key(val());
+      pop.hidden = false; btn.setAttribute('aria-expanded', 'true');
+      mselOpen = { box: box, close: close };
     };
-    pop.querySelector('[data-ok]').onclick = apply;
-    pop.querySelector('[data-all]').onclick = function () { pop.querySelectorAll('input').forEach(function (c) { c.checked = true; }); };
-    pop.querySelector('[data-none]').onclick = function () { pop.querySelectorAll('input').forEach(function (c) { c.checked = false; }); };
+    pop.querySelector('[data-ok]').onclick = function () { close(true); };
+    pop.querySelector('[data-all]').onclick = function () { boxes.forEach(function (c) { c.checked = true; }); };
+    pop.querySelector('[data-none]').onclick = function () { boxes.forEach(function (c) { c.checked = false; }); };
   }
 
   // ---------- Two-step delete confirmation ----------
@@ -395,7 +418,12 @@
 
   // ---------- routing ----------
   var views = { home: vHome, occ: vOcc, odo: vOdo, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings, activity: vActivity, sugg: vSugg };
+  // Each page load gets a number. If the page is opened again (new dates or filters, another tap) before the data for an
+  // earlier load arrives, the earlier load is dropped so it can't paint old figures over the new ones.
+  var routeGen = 0;
+  function fresh(p) { var g = routeGen; return p.then(function (x) { return g === routeGen ? x : new Promise(function () {}); }); }
   function route_() {
+    routeGen++; mselOpen = null;
     var h = (location.hash || '#home').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
     var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'home';
     if (!S.admin && (v === 'settings' || v === 'activity')) v = 'home'; // Settings and Activity Log are for admins only
@@ -434,8 +462,8 @@
   function vHome() {
     var me = S.staff.filter(function (x) { return (x.email || '').toLowerCase() === (S.email || '').toLowerCase(); })[0] || {}, d = today(), w = weekStart(d);
     var first = (me.full_name || '').trim(); // Name exactly as entered in Settings > Who can sign in? (no name: greeting only)
-    return loadTrips(w, addDays(w, 6)).then(function (tw) {
-      return loadCharges(tw).then(function (ch) {
+    return fresh(loadTrips(w, addDays(w, 6))).then(function (tw) {
+      return fresh(loadCharges(tw)).then(function (ch) {
         var td = tw.filter(function (t) { return t.travel_date === d; }), un = 0;
         Object.keys(ch).forEach(function (k) { ch[k].forEach(function (c) { un += Number(c.units) || 0; }); });
         var coachesOn = S.coaches.filter(function (c) { return c.active; }).length, pilotsOn = S.pilots.filter(function (p) { return p.active; }).length;
@@ -588,7 +616,7 @@
   // ---------- Trip Register ----------
   function vTrips() {
     var ws = S.reg.from, we = S.reg.to;
-    return Promise.all([loadTrips(ws, we), loadItems(ws, we)]).then(function (rr) { return loadCharges(rr[0]).then(function (ch) { rr.push(ch); return rr; }); }).then(function (rr) {
+    return fresh(Promise.all([loadTrips(ws, we), loadItems(ws, we)]).then(function (rr) { return loadCharges(rr[0]).then(function (ch) { rr.push(ch); return rr; }); })).then(function (rr) {
       var all = rr[0], paid = paidSet(rr[1]), CH = rr[2], EN = !S.noEnergy;
       var tu = function (t) { return (CH[t.id] || []).reduce(function (n, c) { return n + Number(c.units); }, 0); };
       sortTrips(all);
@@ -606,13 +634,13 @@
         '<div class="row">' + msel('coach', S.coaches, f.coach, function (c) { return c.reg_no; }, 'All coaches', 'coaches') +
         msel('svc', S.services, f.svc, svcLabel, 'All services', 'services') +
         msel('pilot', S.pilots, f.pilot, function (p) { return p.full_name; }, 'All pilots', 'pilots') + (f.coach.length + f.svc.length + f.pilot.length ? '<button type="button" class="linkbtn" id="fl-clear">Clear filters</button>' : '') + '<span class="sp"></span>' +
-        '<button class="btn g" id="dl">Download Excel</button><button class="btn g" id="tr-pdf"' + (list.length ? '' : ' disabled') + '>Download PDF</button>' + (S.ro ? '' : '<a class="btn" href="#add">+ Add trip</a>') + '</div>' +
+        '<button class="btn g" id="dl"' + (list.length ? '' : ' disabled title="No trips to download"') + '>Download Excel</button><button class="btn g" id="tr-pdf"' + (list.length ? '' : ' disabled title="No trips to download"') + '>Download PDF</button>' + (S.ro ? '' : '<a class="btn" href="#add">+ Add trip</a>') + '</div>' +
         (lk ? '<div class="lock">✓ Some trips in these dates are already paid, so they can\'t be changed (shown as Paid).</div>' : '') +
         '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + (EN ? kpi(units(list.reduce(function (n, t) { return n + tu(t); }, 0)), 'Units charged (kWh)') : kpi(done.reduce(function (n, t) { return n + (t.pilot2_id ? 2 : 1); }, 0), 'Pilot trips (paid per trip)')) + '</div>' +
         (function (o) { return '<div class="grid k3">' + kpi(pctS(o.pct), 'Occupancy' + (o.n ? ' · ' + o.sold.toLocaleString('en-IN') + ' of ' + o.seats.toLocaleString('en-IN') + ' seats sold' : '')) + kpi(o.nc ? inr2(o.col) : '—', 'Collection' + (o.nc ? ' · ' + o.nc + ' trip' + (o.nc > 1 ? 's' : '') : '')) + kpi(inr2(o.asp), 'ASP (average selling price) · Including Commission and GST') + '</div>'; })(occSum(done));
       var odoDue = list.filter(function (t) { return t.odo_start != null && t.odo_end == null; }).length;
       if (odoDue) h += '<div class="lock odue">⏱ ' + odoDue + ' trip' + (odoDue > 1 ? 's are' : ' is') + ' waiting for the ending odometer reading.' + (S.ro ? '' : ' Use <b>+ Ending reading</b> on the trip.') + '</div>';
-      if (!list.length) h += '<div class="card"><p class="empty">No trips in these dates yet.' + (S.ro ? '' : ' Use <a href="#add">Trips</a> to add one.') + '</p></div>';
+      if (!list.length) h += '<div class="card"><p class="empty">' + (all.length ? 'No trips match these filters in these dates. <a href="#trips" id="fl-clear2">Clear filters</a>' : 'No trips in these dates yet.' + (S.ro ? '' : ' Use <a href="#add">Trips</a> to add one.')) + '</p></div>';
       else {
         var A = S.admin, del = A ? list.filter(function (t) { return !paid[t.id]; }) : [];
         if (A) h += '<div class="row bulk"><label class="chk"><input type="checkbox" id="tr-all"' + (del.length ? '' : ' disabled') + '> Tick all ' + del.length + ' trip' + (del.length === 1 ? '' : 's') + ' shown</label><span class="sp"></span><span class="sub">Admins only</span>' +
@@ -734,14 +762,16 @@
         main.querySelectorAll('[data-deltrip]').forEach(function (b) { b.onclick = function () { doDel([+b.dataset.deltrip]); }; });
       }
       ['coach', 'svc', 'pilot'].forEach(function (k) { bindMsel(k, function (v) { S.filt[k] = v; route_(); }); });
-      if ($('fl-clear')) $('fl-clear').onclick = function () { S.filt = { coach: [], svc: [], pilot: [] }; route_(); };
+      ['fl-clear', 'fl-clear2'].forEach(function (id) { if ($(id)) $(id).onclick = function (e) { e.preventDefault(); S.filt = { coach: [], svc: [], pilot: [] }; route_(); }; });
       $('dl').onclick = function () {
-        var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'No. of Seats', 'Seats left over', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'ASP (Rs, Including Commission and GST)', 'Odometer start (km)', 'Odometer end (km)', 'Km', 'Units charged (kWh)', 'Charging stops', 'Remarks', 'Edits']];
+        if (!list.length) return;
+        var flt = dlFilters('reg').filters;
+        var rows = [['Trip Register · ' + rangeLabel(ws, we) + (flt.length ? ' · ' + flt.join(' · ') : '')], [], ['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'No. of Seats', 'Seats left over', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'ASP (Rs, Including Commission and GST)', 'Odometer start (km)', 'Odometer end (km)', 'Km', 'Units charged (kWh)', 'Charging stops', 'Remarks', 'Edits']];
         list.forEach(function (t) {
           var v = V(t.service_id) || {}, p1 = P(t.pilot1_id) || {}, p2 = P(t.pilot2_id) || {}, o = occ(t);
           rows.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], tripCode(t), hhmm(depOf(t)), tripRoute(t), (C(t.coach_id) || {}).reg_no, p1.full_name, p1.phone, p2.full_name || '', p2.phone || '', seatsOf(t) || '', t.seats_left == null ? '' : t.seats_left, o ? o.sold : '', o ? Math.round(o.pct * 10) / 10 : '', t.collection == null ? '' : Number(t.collection), o && o.asp != null ? Math.round(o.asp * 100) / 100 : '', t.odo_start == null ? '' : Number(t.odo_start), t.odo_end == null ? '' : Number(t.odo_end), odoKm(t) == null ? '' : odoKm(t), tu(t) || '', (CH[t.id] || []).map(function (c) { return ((ST(c.station_id) || {}).name || '?') + ' ' + Number(c.units); }).join('; '), t.remarks || '', t.edit_count || 0]);
         });
-        csv('EVGO-trips-' + ws + '.csv', rows);
+        csv('EVGO-trips-' + ws + '-to-' + we + (flt.length ? '-filtered' : '') + '.csv', rows);
       };
       // Trip Register PDF: same dates and filters as on screen.
       $('tr-pdf').onclick = function () {
@@ -779,7 +809,7 @@
   // ---------- Add / edit trip ----------
   function vAdd(id) {
     var get = id ? Promise.all([q(sb.from('trips').select('*').eq('id', id)), q(sb.from('pay_items').select('id').eq('trip_id', id)).catch(noItems)]).then(function (r) { if (r[0][0]) r[0][0]._paid = r[1].length > 0; return r[0][0]; }) : Promise.resolve(null);
-    return get.then(function (t) {
+    return fresh(get).then(function (t) {
       if (id && !t) { main.innerHTML = '<div class="card"><p>Trip not found.</p></div>'; return; }
       t = t || { travel_date: S.lastDate || today(), status: 'completed' };
       var act = function (l) { return l.filter(function (x) { return x.active || (t && (x.id === t.pilot1_id || x.id === t.pilot2_id || x.id === t.coach_id || x.id === t.service_id)); }); };
@@ -921,7 +951,7 @@
   }
   function vPilots(editId) {
     var ws = weekStart(today());
-    return Promise.all([loadAllPilotSeats(), loadDocs()]).then(function (rr) {
+    return fresh(Promise.all([loadAllPilotSeats(), loadDocs()])).then(function (rr) {
       var tr = rr[0], D = rr[1], count = {}; tr.forEach(function (t) { if (t.status !== 'completed') return; [t.pilot1_id, t.pilot2_id].forEach(function (id) { if (id) count[id] = (count[id] || 0) + 1; }); });
       var ed = editId === 'new' ? (S.ro ? null : { active: true }) : (editId ? P(+editId) : null);
       var h = '<div class="row"><h2>Pilots</h2><span class="sp"></span><input id="pl-q" placeholder="Search name or phone" aria-label="Search pilots"><a class="btn" href="#pilots/new">+ Add pilot</a></div>';
@@ -1120,9 +1150,9 @@
   function vEnergy() {
     if (S.noEnergy) { main.innerHTML = '<div class="row"><h2>Energy</h2></div>' + setupNote('Energy records'); return; }
     var from = S.en.from, to = S.en.to, nd = Math.round((parse(to) - parse(from)) / 864e5) + 1;
-    return loadTrips(from, to).then(function (trips) {
+    return fresh(loadTrips(from, to)).then(function (trips) {
       trips = trips.filter(function (t) { return t.status === 'completed'; });
-      return loadCharges(trips).then(function (CH) {
+      return fresh(loadCharges(trips)).then(function (CH) {
         var stSel = S.enSts || [], stOk = function (id) { return !stSel.length || stSel.indexOf(String(id)) >= 0; };
         var stO = stSel.length === 1 ? ST(+stSel[0]) : null, stMany = stSel.length > 1;
         var lines = []; trips.forEach(function (t) { (CH[t.id] || []).forEach(function (c) { if (stOk(c.station_id)) lines.push({ c: c, t: t }); }); });
@@ -1157,7 +1187,7 @@
           '<button class="btn g" id="en-dl"' + (lines.length ? '' : ' disabled title="No charging in these dates"') + '>Download Excel</button><button class="btn" id="en-pdf"' + (lines.length ? '' : ' disabled title="No charging in these dates"') + '>Download PDF</button>' + '</div>' +
           '<p class="muted small" style="margin-top:-6px">' + (stO ? '<b>' + esc(stO.name) + '</b>' + (stO.place ? ' · ' + esc(stO.place) : '') + ' · ' : stMany ? '<b>' + stSel.length + ' stations</b> · ' : '') + '<b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Units (kWh) charged, as recorded on each trip.' + (stSel.length ? ' <a href="#energy" id="en-all">Show all stations</a>' : ' Click a station to see its details.') + '</p>' +
           '<div class="grid k4">' + kpi(units(total), 'Units charged (kWh)') + kpi(lines.length, 'Charging stops') + (stO ? kpi(units(lines.length ? total / lines.length : 0), 'Average units per stop') + kpi(Object.keys(byC).length, 'Coaches charged') : kpi(sIds.length, 'Stations used') + kpi(withCh + ' of ' + trips.length, 'Trips with charging')) + '</div>';
-        if (!lines.length) h += '<div class="card"><p class="empty">No charging recorded in these dates. Add it with the ⚡ button in the Trip Register.</p></div>';
+        if (!lines.length) h += '<div class="card"><p class="empty">' + (stSel.length ? 'No charging at ' + (stO ? esc(stO.name) : 'these stations') + ' in these dates. <a href="#energy" id="en-all2">Show all stations</a>' : 'No charging recorded in these dates. Add it with the ⚡ button in the Trip Register.') + '</p></div>';
         else if (stO) h += '<div class="card scroll"><h3>Charging at ' + esc(stO.name) + '</h3>' + entTable + '</div>' +
           '<div class="grid two"><div class="card scroll"><h3>Units by coach</h3>' + coTable + '</div><div class="card scroll"><h3>Day by day</h3>' + dayTable + '</div></div>';
         else h += '<div class="grid two"><div class="card scroll"><h3>Units by station</h3>' + stTable + '</div><div class="card scroll"><h3>Units by coach</h3>' + coTable + '</div></div>' +
@@ -1165,10 +1195,11 @@
         main.innerHTML = h;
         bindRange('en', function (f, t) { S.en = { from: f, to: t }; });
         bindMsel('enst', function (v) { S.enSts = v; route_(); });
-        if ($('en-all')) $('en-all').onclick = function (e) { e.preventDefault(); S.enSts = []; route_(); };
+        ['en-all', 'en-all2'].forEach(function (id) { if ($(id)) $(id).onclick = function (e) { e.preventDefault(); S.enSts = []; route_(); }; });
         main.querySelectorAll('[data-enst]').forEach(function (a) { a.onclick = function (e) { e.preventDefault(); S.enSts = [a.dataset.enst]; route_(); }; });
         if ($('en-dl')) $('en-dl').onclick = function () {
-          var out = [['Travel date', 'Departure', 'Service no.', 'Route', 'Coach', 'Pilot 1', 'Pilot 2', 'Station', 'Place', 'Units (kWh)']];
+          var flt = dlFilters('en').filters;
+          var out = [['Energy · ' + rangeLabel(from, to) + (flt.length ? ' · ' + flt.join(' · ') : '')], [], ['Travel date', 'Departure', 'Service no.', 'Route', 'Coach', 'Pilot 1', 'Pilot 2', 'Station', 'Place', 'Units (kWh)']];
           lines.forEach(function (x) { out.push([x.t.travel_date, hhmm(depOf(x.t)), tripCode(x.t), tripRoute(x.t), (C(x.t.coach_id) || {}).reg_no, pname(x.t.pilot1_id), x.t.pilot2_id ? pname(x.t.pilot2_id) : '', sname(x.c.station_id), (ST(x.c.station_id) || {}).place || '', Number(x.c.units)]); });
           csv('EVGO-energy-' + (stO ? stO.name.replace(/\W+/g, '-') + '-' : stMany ? stSel.length + '-stations-' : '') + from + '-to-' + to + '.csv', out);
         };
@@ -1195,7 +1226,7 @@
   function occBar(p) { return '<div class="obar o-' + occLvl(p) + '"><i style="width:' + Math.min(100, Math.round(p || 0)) + '%"></i></div>'; }
   function vOcc() {
     var O = S.oc, from = O.from, to = O.to, nd = Math.round((parse(to) - parse(from)) / 864e5) + 1;
-    return loadTrips(from, to).then(function (all) {
+    return fresh(loadTrips(from, to)).then(function (all) {
       var has = function (l, v) { return !l.length || l.indexOf(String(v)) >= 0; };
       var trips = all.filter(function (t) { return t.status === 'completed' && has(O.coach, t.coach_id) && has(O.svc, t.service_id); });
       sortTrips(trips);
@@ -1243,7 +1274,7 @@
         '<div class="grid k4">' + kpi(tot.nc ? inr2(tot.col / tot.nc) : '—', 'Average collection per trip') + kpi(unsold.toLocaleString('en-IN'), 'Seats left over') +
         kpi(tot.asp && unsold ? inr2(unsold * tot.asp) : '—', 'Left-over seats at ASP (Including Commission and GST)') + kpi(best.length ? esc(pctS(best[0].pct)) + ' <small>' + esc(best[0].label) + '</small>' : '—', 'Best ' + (by === 'day' ? 'day' : by)) + '</div>' +
         (missing ? '<div class="warn" style="margin-bottom:14px">⚠ ' + missing + ' of ' + trips.length + ' trip' + (trips.length > 1 ? 's' : '') + ' in these dates ' + (missing > 1 ? 'have' : 'has') + ' no seats left over entered yet (or the coach has no No. of Seats), so ' + (missing > 1 ? 'they are' : 'it is') + ' not counted. Add it from the <a href="#trips">Trip Register</a>.</div>' : '');
-      if (!trips.length) h += '<div class="card"><p class="empty">No trips in these dates.</p></div>';
+      if (!trips.length) h += '<div class="card"><p class="empty">' + (all.length && (O.coach.length || O.svc.length) ? 'No trips match these filters in these dates. <a href="#occ" id="oc-clear2">Clear filters</a>' : 'No trips in these dates.') + '</p></div>';
       else h += '<div class="card scroll"><h3>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h3>' + rowsHtml(periods, by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month', true) + '</div>' +
         '<div class="card"><h3>Calendar</h3><p class="sub" style="margin-top:-4px">Each day shows occupancy and collection. <span class="lg o-hi">85% and above</span> <span class="lg o-md">65–84%</span> <span class="lg o-lo">below 65%</span> <span class="lg o-na">no data</span></p><div class="ocals">' + cal + '</div></div>' +
         '<div class="card scroll"><h3>By service</h3>' + rowsHtml(bySvc, 'Service') + '</div>' +
@@ -1253,19 +1284,21 @@
       bindRange('oc', function (f, t) { O.from = f; O.to = t; });
       bindMsel('ocoach', function (v) { O.coach = v; route_(); });
       bindMsel('osvc', function (v) { O.svc = v; route_(); });
-      if ($('oc-clear')) $('oc-clear').onclick = function () { O.coach = []; O.svc = []; route_(); };
+      ['oc-clear', 'oc-clear2'].forEach(function (id) { if ($(id)) $(id).onclick = function (e) { e.preventDefault(); O.coach = []; O.svc = []; route_(); }; });
+      var flt = dlFilters('oc').filters;
       if ($('oc-dl')) $('oc-dl').onclick = function () {
-        var r = Math.round, out = [['Occupancy & ASP · ' + rangeLabel(from, to)], [], [by === 'day' ? 'Date' : by === 'week' ? 'Week starting' : 'Month', 'Trips', 'Seats', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'Avg collection per trip (Rs)', 'ASP (Rs, Including Commission and GST)']];
+        var r = Math.round, out = [['Occupancy & ASP · ' + rangeLabel(from, to) + (flt.length ? ' · ' + flt.join(' · ') : '')], [], [by === 'day' ? 'Date' : by === 'week' ? 'Week starting' : 'Month', 'Trips', 'Seats', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'Avg collection per trip (Rs)', 'ASP (Rs, Including Commission and GST)']];
         periods.forEach(function (o) { out.push([o.key, o.trips, o.seats || '', o.n ? o.sold : '', o.pct == null ? '' : r(o.pct * 10) / 10, o.nc ? o.col : '', o.nc ? r(o.col / o.nc) : '', o.asp == null ? '' : r(o.asp * 100) / 100]); });
         out.push(['Total', trips.length, tot.seats || '', tot.n ? tot.sold : '', tot.pct == null ? '' : r(tot.pct * 10) / 10, tot.nc ? tot.col : '', tot.nc ? r(tot.col / tot.nc) : '', tot.asp == null ? '' : r(tot.asp * 100) / 100], [], ['Trip details'],
           ['Travel date', 'Day', 'Departure', 'Service no.', 'Route', 'Coach', 'No. of Seats', 'Seats left over', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'ASP (Rs, Including Commission and GST)']);
         trips.forEach(function (t) { var o = occ(t); out.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], hhmm(depOf(t)), tripCode(t), tripRoute(t), (C(t.coach_id) || {}).reg_no, seatsOf(t) || '', t.seats_left == null ? '' : t.seats_left, o ? o.sold : '', o ? r(o.pct * 10) / 10 : '', t.collection == null ? '' : Number(t.collection), o && o.asp != null ? r(o.asp * 100) / 100 : '']); });
-        csv('EVGO-occupancy-asp-' + from + '-to-' + to + '.csv', out);
+        csv('EVGO-occupancy-asp-' + from + '-to-' + to + (flt.length ? '-filtered' : '') + '.csv', out);
       };
       if ($('oc-pdf')) $('oc-pdf').onclick = function () {
         openPdf(function (w, logo) {
           var t = function (x) { return x.replace('<table>', '<table class="t">').replace(/<div class="obar[^"]*"><i[^>]*><\/i><\/div>/g, '').replace(/<tr class="total">/g, '<tr class="tot">').replace(/class="oc"/g, 'class="r"').replace(/<th>Occupancy<\/th>/g, '<th class="r">Occupancy</th>').replace(/<div class="thn">Including[^<]*<\/div>/g, '<div class="thn">incl. Commission &amp; GST</div>').replace(/<div class="thn">/g, '<div style="font-size:7.5px;font-weight:500;text-transform:none;letter-spacing:0">'); };
           var body = pdfTop(logo, 'Occupancy & ASP Report', (O.coach.length || O.svc.length ? 'Filtered · ' : '') + rangeLabel(from, to) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')', [['Generated on', genStamp()], ['Prepared by', S.email]]) +
+            (flt.length ? '<p class="m" style="margin:10px 0 0">' + esc(flt.join(' · ')) + '</p>' : '') +
             '<div class="kp"><div><span>Occupancy</span><b>' + pctS(tot.pct) + '</b><i>' + (tot.n ? tot.sold + ' of ' + tot.seats + ' seats sold' : 'no data') + '</i></div><div><span>Collection</span><b>' + (tot.nc ? inr2(tot.col) : '—') + '</b><i>' + tot.nc + ' trips</i></div><div><span>ASP</span><b>' + inr2(tot.asp) + '</b><i>Including Commission and GST</i></div><div><span>Trips</span><b>' + trips.length + '</b><i>' + (missing ? missing + ' without data' : 'all with data') + '</i></div></div>' +
             '<h2>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h2>' + t(rowsHtml(periods, by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month', true)) +
             '<style>.pcal{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-top:4px}.ocal{page-break-inside:avoid}.ocal h4{margin:0 0 4px;font-size:11px;color:#0b1f4d}.ocg{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}.ocg .dow{font-size:8.5px;color:#4b5875;text-align:center}' +
@@ -1289,7 +1322,7 @@
   function vOdo() {
     var O = S.od, from = O.from, to = O.to, nd = Math.round((parse(to) - parse(from)) / 864e5) + 1;
     // A few days before the dates chosen are read too, so the first trip of each coach can be compared with the one before it.
-    return loadTrips(addDays(from, -10), to).then(function (raw) {
+    return fresh(loadTrips(addDays(from, -10), to)).then(function (raw) {
       raw = raw.filter(function (t) { return t.status === 'completed'; });
       sortTrips(raw);
       var prevEnd = {};
@@ -1300,7 +1333,7 @@
       });
       var has = function (l, v) { return !l.length || l.indexOf(String(v)) >= 0; };
       var trips = raw.filter(function (t) { return t.travel_date >= from && has(O.coach, t.coach_id) && has(O.svc, t.service_id) && (!O.pilot.length || O.pilot.indexOf(String(t.pilot1_id)) >= 0 || O.pilot.indexOf(String(t.pilot2_id)) >= 0); });
-      return loadCharges(trips).then(function (CH) {
+      return fresh(loadCharges(trips)).then(function (CH) {
         var tu = function (t) { return (CH[t.id] || []).reduce(function (n, c) { return n + Number(c.units); }, 0); };
         // Usual km for each route (middle value), to spot unusual distances.
         var rk = {}; trips.forEach(function (t) { var k = odoKm(t); if (k > 0) (rk[tripRoute(t)] = rk[tripRoute(t)] || []).push(k); });
@@ -1370,7 +1403,7 @@
           kpi(best.length > 1 ? esc(best[0].kpk.toFixed(2)) + ' <small>' + esc(best[0].label) + '</small>' : '—', 'Most efficient coach (kWh per km)') + kpi(gapKm ? kmS(gapKm) : '0', 'Km between trips (not on any trip)') + '</div>' +
           (nBad ? '<div class="warn" style="margin-bottom:14px">⚠ ' + nBad + ' trip' + (nBad > 1 ? 's have' : ' has') + ' readings to check. See <a href="#odo" id="od-go">Readings to check</a> below.</div>' : '') +
           (noRead && trips.length ? '<p class="muted small">' + noRead + ' of ' + trips.length + ' trip' + (trips.length > 1 ? 's have' : ' has') + ' no odometer readings yet' + (noRead === trips.length ? '. Readings start from the day this was switched on.' : ', so ' + (noRead > 1 ? 'they are' : 'it is') + ' not counted in km.') + '</p>' : '');
-        if (!trips.length) h += '<div class="card"><p class="empty">No trips in these dates.</p></div>';
+        if (!trips.length) h += '<div class="card"><p class="empty">' + (O.coach.length || O.svc.length || O.pilot.length ? 'No trips match these filters in these dates. <a href="#odo" id="od-clear2">Clear filters</a>' : 'No trips in these dates.') + '</p></div>';
         else h += '<div class="card scroll"><h3>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h3>' + rowsHtml(periods, by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month', true) + '</div>' +
           '<div class="card scroll"><h3>By coach</h3>' + coachHtml + '<p class="sub" style="margin:8px 0 0">Km not on trips = km between one trip\'s ending reading and the same coach\'s next starting reading (depot runs, workshop visits or trips not entered).</p></div>' +
           '<div class="card scroll"><h3>By route</h3>' + rowsHtml(byRoute, 'Route') + '</div><div class="card scroll"><h3>By service</h3>' + rowsHtml(bySvc, 'Service') + '</div>' +
@@ -1381,7 +1414,7 @@
         bindMsel('odc', function (v) { O.coach = v; route_(); });
         bindMsel('ods', function (v) { O.svc = v; route_(); });
         bindMsel('odp', function (v) { O.pilot = v; route_(); });
-        if ($('od-clear')) $('od-clear').onclick = function () { O.coach = []; O.svc = []; O.pilot = []; route_(); };
+        ['od-clear', 'od-clear2'].forEach(function (id) { if ($(id)) $(id).onclick = function (e) { e.preventDefault(); O.coach = []; O.svc = []; O.pilot = []; route_(); }; });
         if ($('od-go')) $('od-go').onclick = function (e) { e.preventDefault(); $('od-checks').scrollIntoView({ behavior: 'smooth' }); };
         var r2 = function (x) { return x == null ? '' : Math.round(x * 100) / 100; };
         var sumRow = function (o, label) { return [label, o.trips, o.nk, o.nk ? r2(o.km) : '', o.avg == null ? '' : r2(o.avg), o.u ? r2(o.u) : '', r2(o.kpk), r2(o.kmpk)]; };
@@ -1523,7 +1556,7 @@
     // Works out what each pilot earned for the chosen dates. No approval or payment step: this is a record of activity and amounts.
     var wk = S.payMode === 'week', mode = wk ? 'week' : 'month', from = S.pay.from, to = S.pay.to;
     var nd = Math.round((parse(to) - parse(from)) / 864e5) + 1;
-    return Promise.all([loadTrips(from, to), loadAdj(from, to)]).then(function (r) {
+    return fresh(Promise.all([loadTrips(from, to), loadAdj(from, to)])).then(function (r) {
       var trips = sortTrips(r[0]), adj = r[1], rows = payModel(trips, adj, [], mode);
       var payDate = payDateFor(mode, to);
       var done = trips.filter(function (t) { return t.status === 'completed'; }).length;
@@ -1683,7 +1716,7 @@
     return h + '</table></div><p class="sub" style="margin:8px 0 0"><span class="cbg">' + esc(nm(S.coaches[0] && S.coaches[0].id)) + '</span> from the Trip Register &nbsp; <span class="cbg dash">' + esc(nm(S.coaches[0] && S.coaches[0].id)) + '</span> planned by the portal (run 8 h, rest and charge 5 h)' + (same ? ' · coach numbers shown without ' + esc(pre.trim()) : '') + '</p>';
   }
   function vResched(sub) {
-    return rsLoad().then(function (D) {
+    return fresh(rsLoad()).then(function (D) {
       var base = rsPlan(D), R = S.rs && S.rs.d0 === D.t0 ? S.rs : null;
       var tabs = '<div class="chips" style="margin-bottom:14px"><a class="chip' + (sub !== 'plan' ? ' on' : '') + '" href="#resched">Coach status</a><a class="chip' + (sub === 'plan' ? ' on' : '') + '" href="#resched/plan">Reschedule plan</a></div>';
       var h = '<div class="row"><h2>Reschedule</h2></div><p class="muted small" style="margin-top:-6px">Read from the Trip Register only. Nothing in the Trip Register is changed. Rules: run 8 hours, then 5 hours rest and charging before the next trip.</p>' + tabs;
@@ -1896,7 +1929,7 @@
   function sgWho(name, email) { return name || (email ? String(email).split('@')[0] : '—'); }
   function vSugg() {
     var G = S.sg || (S.sg = { tab: 'pending' });
-    return q(sb.from('pilot_suggestions').select('*').order('created_at', { ascending: false }).limit(2000)).then(function (all) {
+    return fresh(q(sb.from('pilot_suggestions').select('*').order('created_at', { ascending: false }).limit(2000))).then(function (all) {
       var byId = {}; all.forEach(function (x) { byId[x.id] = x; });
       var n = { pending: 0, accepted: 0, rejected: 0, executed: 0 }; all.forEach(function (x) { n[x.status]++; });
       var list = all.filter(function (x) { return G.tab === 'all' || x.status === G.tab; });
@@ -2070,12 +2103,12 @@
   }
   function vActivity() {
     var A = S.al || (S.al = { from: weekStart(today()), to: addDays(weekStart(today()), 6), who: [], kind: [], area: [], show: 100 });
-    return qAll(function () { return sb.from('pilot_activity').select('*').gte('at', istIso(A.from)).lte('at', istIso(A.to, true)).order('at', { ascending: false }).order('id', { ascending: false }); }).then(function (all) {
+    return fresh(qAll(function () { return sb.from('pilot_activity').select('*').gte('at', istIso(A.from)).lte('at', istIso(A.to, true)).order('at', { ascending: false }).order('id', { ascending: false }); })).then(function (all) {
       var nameOf = {}; S.staff.forEach(function (s) { nameOf[s.email] = s.full_name || ''; });
-      var emails = {}; S.staff.forEach(function (s) { emails[s.email] = 1; }); all.forEach(function (a) { if (a.email) emails[a.email] = 1; });
+      var emails = {}; S.staff.forEach(function (s) { emails[s.email] = 1; }); all.forEach(function (a) { if (a.email) emails[a.email] = 1; }); A.who.forEach(function (e) { emails[e] = 1; });
       var people = Object.keys(emails).sort().map(function (e) { return { id: e, label: (nameOf[e] ? nameOf[e] + ' · ' : '') + e }; });
       var kinds = Object.keys(AK).map(function (k) { return { id: k, label: AK[k][0] }; });
-      var areas = {}; all.forEach(function (a) { if (a.area) areas[a.area === 'signin' ? 'auth' : a.area] = 1; });
+      var areas = {}; all.forEach(function (a) { if (a.area) areas[a.area === 'signin' ? 'auth' : a.area] = 1; }); A.area.forEach(function (x) { areas[x] = 1; }); // chosen sections stay in the list even on days without them
       var areaList = Object.keys(areas).sort(function (x, y) { return areaName(x).localeCompare(areaName(y)); }).map(function (x) { return { id: x, label: areaName(x) }; });
       var list = all.filter(function (a) {
         return (!A.who.length || A.who.indexOf(a.email) >= 0) && (!A.kind.length || A.kind.indexOf(a.kind) >= 0) && (!A.area.length || A.area.indexOf(a.area === 'signin' ? 'auth' : a.area) >= 0);
