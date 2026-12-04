@@ -386,7 +386,7 @@
   }, true);
 
   // ---------- routing ----------
-  var views = { home: vHome, occ: vOcc, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings, activity: vActivity };
+  var views = { home: vHome, occ: vOcc, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings, activity: vActivity, sugg: vSugg };
   function route_() {
     var h = (location.hash || '#lists').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
     var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'lists';
@@ -1689,6 +1689,83 @@
     });
   }
 
+  // ---------- Suggestions ----------
+  // Everyone who can sign in (Share Holders too) can suggest a new feature or a change. Only the Admin accepts or
+  // rejects (with an optional reason) and ticks Executed. Nobody can edit or delete a suggestion; the database enforces this.
+  var SGS = { pending: ['Pending', 't-warn'], accepted: ['Accepted', 't-info'], rejected: ['Rejected', 't-bad'], executed: ['Executed', 't-ok'] };
+  var SGK = { feature: 'New feature', change: 'Change to something' };
+  function sgWhen(ts) { var p = istParts(ts); return p.day + ', ' + p.time; }
+  function sgWho(name, email) { return name || (email ? String(email).split('@')[0] : '—'); }
+  function vSugg() {
+    var G = S.sg || (S.sg = { tab: 'pending' });
+    var pages = [].map.call(document.querySelectorAll('#tabs .dd a'), function (a) { return a.firstChild.textContent.trim(); });
+    return q(sb.from('pilot_suggestions').select('*').order('created_at', { ascending: false }).limit(2000)).then(function (all) {
+      var n = { pending: 0, accepted: 0, rejected: 0, executed: 0 }; all.forEach(function (x) { n[x.status]++; });
+      var list = all.filter(function (x) { return G.tab === 'all' || x.status === G.tab; });
+      var key = function (x) { return x.status === 'executed' ? x.executed_at : x.status === 'pending' ? x.created_at : x.decided_at || x.created_at; };
+      list.sort(function (a, b) { return key(a) < key(b) ? 1 : -1; });
+      var h = '<div class="row"><h2>Suggestions</h2></div><p class="muted small" style="margin-top:-6px">Ideas for a new feature or a change to this portal. Everyone can add one and see them all. ' +
+        (S.admin ? 'As Admin, you accept or reject each one and tick Executed when it is done.' : 'The Admin accepts or rejects each one and ticks Executed when it is done.') + '</p>' +
+        '<div class="card"><h3>Make a suggestion</h3><form id="sg-f" novalidate>' +
+          '<div class="sg-grid"><div><label for="sg-k">Type</label><select id="sg-k"><option value="feature">New feature</option><option value="change">Change to something</option></select></div>' +
+          '<div><label for="sg-p">Which page? (optional)</label><select id="sg-p"><option value="">Whole portal / not sure</option>' + ['Home'].concat(pages).map(function (p) { return '<option>' + esc(p) + '</option>'; }).join('') + '</select></div></div>' +
+          '<label for="sg-t">Your suggestion in one line</label><input id="sg-t" maxlength="200" placeholder="e.g. Show coach mobile number in Trip Register">' +
+          '<label for="sg-d">More details (optional)</label><textarea id="sg-d" rows="3" maxlength="3000" placeholder="Why it helps, how it should work"></textarea>' +
+          '<div class="row" style="margin:10px 0 0"><button class="btn" id="sg-b">Send suggestion</button><span class="sub">Your name and the time are added automatically.</span></div><p class="err" id="sg-err" role="alert"></p>' +
+        '</form></div>' +
+        '<div class="chips sg-tabs" role="tablist">' + ['pending', 'accepted', 'rejected', 'executed', 'all'].map(function (k) {
+          return '<button type="button" class="chip' + (G.tab === k ? ' on' : '') + '" data-sgt="' + k + '">' + (k === 'all' ? 'All' : SGS[k][0]) + ' <b>' + (k === 'all' ? all.length : n[k]) + '</b></button>'; }).join('') + '</div>' +
+        (list.length ? list.map(function (x) {
+          var st = SGS[x.status] || [x.status, 't-grey'], acts = '';
+          if (S.admin) {
+            if (x.status === 'pending') acts = '<div class="sg-act" data-id="' + x.id + '"><button class="btn sm" data-sga="accepted">Accept</button><button class="btn sm g sg-rej" data-sga="rejected">Reject</button></div>';
+            else if (x.status === 'accepted' || x.status === 'executed') acts = '<div class="sg-act" data-id="' + x.id + '"><label class="sg-ex"><input type="checkbox" data-sgx' + (x.status === 'executed' ? ' checked' : '') + '> Executed</label>' +
+              (x.status === 'accepted' ? '<button class="iconbtn" data-sgu>Back to Pending</button>' : '') + '</div>';
+            else acts = '<div class="sg-act" data-id="' + x.id + '"><button class="iconbtn" data-sgu>Back to Pending</button></div>';
+          }
+          var dec = x.status !== 'pending' && x.decided_at ? '<p class="sg-dec ' + (x.status === 'rejected' ? 'no' : 'yes') + '"><b>' + (x.status === 'rejected' ? 'Rejected' : 'Accepted') + '</b> by ' + esc(sgWho(x.decided_name, x.decided_by)) + ' · ' + esc(sgWhen(x.decided_at)) +
+            (x.reason ? '<br><span>Reason: ' + esc(x.reason) + '</span>' : '') + (x.status === 'executed' && x.executed_at ? '<br><b>Executed</b> · ' + esc(sgWhen(x.executed_at)) : '') + '</p>' : '';
+          return '<div class="card sg"><div class="sg-h"><span class="tag ' + st[1] + '">' + st[0] + '</span><span class="tag t-grey">' + esc(SGK[x.kind] || x.kind) + '</span>' + (x.page ? '<span class="sub">' + esc(x.page) + '</span>' : '') + '<span class="sp"></span><span class="sub">#' + x.id + '</span></div>' +
+            '<h3>' + esc(x.title) + '</h3>' + (x.details ? '<p class="sg-d">' + esc(x.details) + '</p>' : '') +
+            '<p class="sub sg-by">Suggested by ' + esc(sgWho(x.created_name, x.created_by)) + ' · ' + esc(sgWhen(x.created_at)) + '</p>' + dec + acts + '</div>';
+        }).join('') : '<div class="card"><p class="empty">' + (G.tab === 'all' ? 'No suggestions yet. Be the first!' : 'No ' + SGS[G.tab][0].toLowerCase() + ' suggestions.') + '</p></div>');
+      main.innerHTML = h;
+      main.querySelectorAll('[data-sgt]').forEach(function (b) { b.onclick = function () { G.tab = b.dataset.sgt; route_(); }; });
+      $('sg-f').addEventListener('submit', function (e) {
+        e.preventDefault(); var t = $('sg-t').value.trim().replace(/\s+/g, ' '), b = $('sg-b');
+        if (t.length < 3) { $('sg-err').textContent = 'Write your suggestion in one line.'; $('sg-t').focus(); return; }
+        b.disabled = true; $('sg-err').textContent = '';
+        q(sb.from('pilot_suggestions').insert({ status: 'pending', kind: $('sg-k').value, page: $('sg-p').value || null, title: t, details: $('sg-d').value.trim() || null }).select())
+          .then(function () { S.dirty = false; G.tab = 'pending'; toast('Thank you! Your suggestion is in Pending.'); route_(); })
+          .catch(function (er) { b.disabled = false; $('sg-err').textContent = friendly(er); });
+      });
+      function setStatus(id, status, reason, el) {
+        var row = { status: status }; if (reason !== undefined) row.reason = reason || null;
+        if (el) el.disabled = true;
+        q(sb.from('pilot_suggestions').update(row).eq('id', id).select()).then(function (r) { if (!r || !r.length) throw new Error('permission denied');
+          toast(status === 'accepted' ? 'Suggestion accepted' : status === 'rejected' ? 'Suggestion rejected' : status === 'executed' ? 'Marked as executed' : 'Moved back to Pending'); S.dirty = false; route_(); })
+          .catch(function (er) { if (el) el.disabled = false; toast(friendly(er), true); });
+      }
+      main.querySelectorAll('.sg-act').forEach(function (box) {
+        var id = +box.dataset.id;
+        box.querySelectorAll('[data-sga]').forEach(function (b) { b.onclick = function () {
+          var acc = b.dataset.sga === 'accepted';
+          box.innerHTML = '<label for="sg-r' + id + '">' + (acc ? 'Accept' : 'Reject') + ': reason or note (optional)</label><input id="sg-r' + id + '" maxlength="1000" placeholder="' + (acc ? 'e.g. Good idea, will add next week' : 'e.g. Already possible from Trip Register') + '">' +
+            '<div class="row" style="margin:8px 0 0"><button class="btn sm' + (acc ? '' : ' sg-no') + '" data-ok>' + (acc ? 'Confirm accept' : 'Confirm reject') + '</button><button class="iconbtn" data-cancel>Cancel</button></div>';
+          var inp = $('sg-r' + id); inp.focus();
+          box.querySelector('[data-cancel]').onclick = function () { S.dirty = false; route_(); };
+          box.querySelector('[data-ok]').onclick = function () { setStatus(id, b.dataset.sga, inp.value.trim(), this); };
+          inp.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); box.querySelector('[data-ok]').click(); } };
+        }; });
+        var x = box.querySelector('[data-sgx]'); if (x) x.onchange = function () { setStatus(id, x.checked ? 'executed' : 'accepted', undefined, x); };
+        var u = box.querySelector('[data-sgu]'); if (u) u.onclick = function () { setStatus(id, 'pending', undefined, u); };
+      });
+    }).catch(function (e) {
+      if (/pilot_suggestions|schema cache|does not exist/i.test(String(e && e.message || e))) { main.innerHTML = '<div class="row"><h2>Suggestions</h2></div>' + setupNote('Suggestions'); return; }
+      throw e;
+    });
+  }
+
   // ---------- Settings ----------
   function vSettings() {
     var st = S.settings, dis = S.admin ? '' : ' disabled';
@@ -1724,9 +1801,9 @@
   var AK = { signin: ['Signed in', 't-ok'], signout: ['Signed out', 't-grey'], auto_signout: ['Auto signed out', 't-grey'], denied: ['Sign-in refused', 't-bad'],
     download: ['Download', 't-info'], view: ['Viewed document', 't-info'], add: ['Added', 't-ok'], edit: ['Edited', 't-warn'], delete: ['Deleted', 't-bad'] };
   var AREA = { auth: 'Sign in / out', signin: 'Sign in / out', trips: 'Trips', trip_charges: 'Charging', pilots: 'Pilots', pilot_documents: 'Pilot documents', pilot_doc_types: 'Document types',
-    coaches: 'Coaches', services: 'Services', charging_stations: 'Charging stations', pilot_staff: 'People & roles', pay_settings: 'Pay day', pilot_adjustments: 'Bonuses & deductions' };
+    coaches: 'Coaches', services: 'Services', charging_stations: 'Charging stations', pilot_staff: 'People & roles', pay_settings: 'Pay day', pilot_adjustments: 'Bonuses & deductions', pilot_suggestions: 'Suggestions' };
   var AFIELD = { role: 'Role', email: 'Email', weekly_pay_day: 'Weekly pay day', monthly_pay_day: 'Monthly pay day', units: 'Units (kWh)', station_id: 'Station', name: 'Name', place: 'Place',
-    amount: 'Amount', reason: 'Reason', on_date: 'Date', doc_no: 'Number', expires_on: 'Expires on', trip_id: 'Trip', pilot_id: 'Pilot', has_number: 'Has a number', has_expiry: 'Has an expiry date', pay_cycle: 'Paid' };
+    amount: 'Amount', reason: 'Reason', on_date: 'Date', doc_no: 'Number', expires_on: 'Expires on', trip_id: 'Trip', pilot_id: 'Pilot', has_number: 'Has a number', has_expiry: 'Has an expiry date', pay_cycle: 'Paid', status: 'Status' };
   function areaName(a) { return AREA[a] || a || '—'; }
   function istParts(ts) {
     var d = new Date(ts), o = { timeZone: 'Asia/Kolkata' };
@@ -1772,6 +1849,10 @@
     else if (a.area === 'pilot_adjustments') what = (Number(r.amount) < 0 ? 'Deduction ' : 'Bonus ') + inr(r.amount) + ' for ' + pname(r.pilot_id) + ' · ' + (r.reason || '') + (r.on_date ? ' · ' + fmt(r.on_date, false, true) : '');
     else if (a.area === 'pilot_documents') what = 'Document for ' + pname(r.pilot_id);
     else if (a.area === 'pilot_doc_types') what = 'Document type ' + (r.name || '');
+    else if (a.area === 'pilot_suggestions') {
+      what = 'Suggestion #' + (a.row_ref || '') + ' "' + (r.title || '') + '"';
+      if (k === 'edit') { var so = (d.old || {}).status, sn = r.status; return what + ' — ' + (so && so !== sn ? ((SGS[so] || [so])[0] + ' → ' + (SGS[sn] || [sn])[0]) : 'updated') + (r.reason && sn !== 'pending' && (so !== sn || 'reason' in (d.old || {})) && sn !== 'executed' ? ' · Reason: ' + r.reason : ''); }
+    }
     else what = areaName(a.area) + ' #' + (a.row_ref || '');
     if (k === 'edit') {
       var ch = Object.keys(d.old || {}).filter(function (x) { return x !== 'id'; }).map(function (x) { return (FIELD[x] || AFIELD[x] || x) + ': ' + aval(x, d.old[x]) + ' → ' + aval(x, r[x]); });

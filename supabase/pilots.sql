@@ -631,6 +631,93 @@ revoke all on public.pilot_activity from anon, authenticated;
 grant select on public.pilot_activity to authenticated;
 grant select, insert on public.pilot_activity to service_role;
 
+-- 13. Suggestions (4 Dec 2026) ---------------------------------------------------------
+-- Anyone who can sign in (Admin, Command Center Executive, Share Holder) can suggest a new feature or a change.
+-- Only the Admin can accept or reject a suggestion (with an optional reason) and tick it as executed.
+-- Nobody can edit someone's words or delete a suggestion. Every add and status change goes to the Activity Log.
+-- Adds a new table only; existing data is untouched.
+create table if not exists public.pilot_suggestions (
+  id          bigint generated always as identity primary key,
+  created_at  timestamptz not null default now(),
+  created_by  text,
+  created_name text,
+  kind        text not null default 'feature' check (kind in ('feature', 'change')),
+  page        text check (page is null or length(page) <= 60),
+  title       text not null check (length(btrim(title)) between 3 and 200),
+  details     text check (details is null or length(details) <= 3000),
+  status      text not null default 'pending' check (status in ('pending', 'accepted', 'rejected', 'executed')),
+  reason      text check (reason is null or length(reason) <= 1000),
+  decided_by  text,
+  decided_name text,
+  decided_at  timestamptz,
+  executed_by text,
+  executed_at timestamptz
+);
+alter table public.pilot_suggestions add column if not exists created_name text;
+alter table public.pilot_suggestions add column if not exists decided_name text;
+create index if not exists pilot_suggestions_status_idx on public.pilot_suggestions (status, created_at desc);
+
+-- Who suggested it and when come from the sign-in, never from what is typed. New suggestions always start as Pending.
+-- Status changes are stamped with who decided and when; the suggestion's own words can never be changed.
+create or replace function public.pilot_suggestions_stamp() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare me text := lower(auth.jwt() ->> 'email');
+begin
+  if tg_op = 'INSERT' then
+    new.created_at := now();
+    new.created_by := coalesce(me, 'system (SQL Editor)');
+    new.created_name := (select nullif(btrim(s.full_name), '') from pilot_staff s where s.email = new.created_by);
+    new.title := btrim(new.title);
+    new.details := nullif(btrim(coalesce(new.details, '')), '');
+    new.status := 'pending';
+    new.reason := null; new.decided_by := null; new.decided_name := null; new.decided_at := null; new.executed_by := null; new.executed_at := null;
+    return new;
+  end if;
+  -- UPDATE: only the Admin (the SQL Editor has no sign-in and is allowed)
+  if me is not null and not pilot_is_admin() then raise exception 'Only the Admin can accept, reject or mark a suggestion as executed.'; end if;
+  new.id := old.id; new.created_at := old.created_at; new.created_by := old.created_by; new.created_name := old.created_name;
+  new.kind := old.kind; new.page := old.page; new.title := old.title; new.details := old.details;
+  new.reason := nullif(btrim(coalesce(new.reason, '')), '');
+  if new.status = 'executed' and old.status not in ('accepted', 'executed') then
+    raise exception 'Only an accepted suggestion can be marked as executed.';
+  end if;
+  if new.status = 'pending' then
+    new.reason := null; new.decided_by := null; new.decided_name := null; new.decided_at := null;
+  elsif new.status in ('accepted', 'rejected') and new.status <> old.status and not (new.status = 'accepted' and old.status = 'executed') then
+    -- a new decision (unticking Executed keeps the original acceptance)
+    new.decided_by := coalesce(me, 'system (SQL Editor)'); new.decided_at := now();
+    new.decided_name := (select nullif(btrim(s.full_name), '') from pilot_staff s where s.email = new.decided_by);
+  else
+    new.decided_by := old.decided_by; new.decided_name := old.decided_name; new.decided_at := old.decided_at;
+  end if;
+  if new.status = 'executed' and old.status <> 'executed' then
+    new.executed_by := coalesce(me, 'system (SQL Editor)'); new.executed_at := now();
+  elsif new.status = 'executed' then
+    new.executed_by := old.executed_by; new.executed_at := old.executed_at;
+  else
+    new.executed_by := null; new.executed_at := null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists a_suggestions_stamp on public.pilot_suggestions;
+create trigger a_suggestions_stamp before insert or update on public.pilot_suggestions for each row execute function public.pilot_suggestions_stamp();
+
+-- Adds and status changes are written to the Activity Log (same as the other portal data).
+drop trigger if exists z_activity on public.pilot_suggestions;
+create trigger z_activity after insert or update or delete on public.pilot_suggestions for each row execute function public.pilot_activity_track();
+
+alter table public.pilot_suggestions enable row level security;
+drop policy if exists "staff read" on public.pilot_suggestions;
+create policy "staff read" on public.pilot_suggestions for select to authenticated using (public.pilot_is_staff());
+drop policy if exists "staff insert" on public.pilot_suggestions;
+create policy "staff insert" on public.pilot_suggestions for insert to authenticated with check (public.pilot_is_staff() and status = 'pending');
+drop policy if exists "admin update" on public.pilot_suggestions;
+create policy "admin update" on public.pilot_suggestions for update to authenticated using (public.pilot_is_admin()) with check (public.pilot_is_admin());
+-- no delete rule: nobody can delete a suggestion from the portal
+revoke all on public.pilot_suggestions from anon, authenticated;
+grant select, insert, update on public.pilot_suggestions to authenticated;
+grant all on public.pilot_suggestions to service_role;
+
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
   ('ukch@evgo.earth', 'Uday Circar', 'admin')
