@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="pilots.css?v=20261204p">
+  <link rel="stylesheet" href="pilots.css?v=20261204q">
 </head>
 <body>
   <!-- Sign in -->
@@ -44,8 +44,9 @@
   <div id="app" hidden>
     <header class="top">
       <div class="in">
-        <button type="button" class="logo-btn" id="btn-refresh" title="Refresh this page" aria-label="Refresh this page"><img src="../assets/evgo-logo.png" alt="EVGO"><span class="rf" aria-hidden="true">&#x21bb;</span></button>
+        <a href="#home" class="logo-btn" id="btn-home" title="Home" aria-label="Home"><img src="../assets/evgo-logo.png" alt="EVGO"></a>
         <strong class="brand">Pilots</strong>
+        <button type="button" class="rfbtn" id="btn-refresh" title="Refresh this page" aria-label="Refresh this page"><span class="rf" aria-hidden="true">&#x21bb;</span><span class="rft">Refresh</span></button>
         <div class="who"><span id="who-role"></span><b id="who-email"></b> <button class="linkbtn" id="btn-out">Sign out</button></div>
       </div>
       <nav class="tabs" id="tabs" aria-label="Portal menu">
@@ -83,6 +84,6 @@
 
   <script src="../assets/supabase-2.118.0.min.js"></script>
   <script src="../assets/documents-config.js?v=20261129a"></script>
-  <script src="app.js?v=20261204p"></script>
+  <script src="app.js?v=20261204q"></script>
 </body>
 </html>

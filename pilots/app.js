@@ -386,7 +386,7 @@
   }, true);
 
   // ---------- routing ----------
-  var views = { occ: vOcc, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings, activity: vActivity };
+  var views = { home: vHome, occ: vOcc, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings, activity: vActivity };
   function route_() {
     var h = (location.hash || '#lists').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
     var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'lists';
@@ -404,14 +404,41 @@
   ['input', 'change'].forEach(function (ev) { main.addEventListener(ev, function (e) { var t = e.target, form = /^#(add|settings)|\//.test(location.hash);
     if (!e.isTrusted || t.id === 'pl-q' || t.closest('.range, .rpick, .msel, .mselp, .chips')) return;
     if (t.matches('textarea, input[type=text], input[type=number], input[type=tel], input[type=email], input:not([type])') || (form && t.matches('select, input[type=date], input[type=time]'))) S.dirty = true; }); });
-  $('btn-refresh').onclick = function () {
-    var btn = this;
-    if (btn.classList.contains('spin')) return;
-    if (S.dirty && !window.confirm('You have typed something that is not saved yet. Refresh anyway? What you typed will be lost.')) return;
-    btn.classList.add('spin');
-    loadRef().then(function () { route_(); toast('Refreshed'); }, function (e) { toast(friendly(e), true); })
-      .then(function () { setTimeout(function () { btn.classList.remove('spin'); }, 400); });
-  };
+  // ↻ Refresh: reloads the lists and the current page in place. EVGO logo: goes to Home with fresh data.
+  function refreshTo(hash, btn, msg) {
+    if (S.dirty && !window.confirm('You have typed something that is not saved yet. Leave anyway? What you typed will be lost.')) return;
+    if (btn) btn.classList.add('spin');
+    loadRef().then(function () { if (hash && location.hash !== hash) { S.dirty = false; location.hash = hash; } else route_(); if (msg) toast(msg); }, function (e) { toast(friendly(e), true); })
+      .then(function () { if (btn) setTimeout(function () { btn.classList.remove('spin'); }, 400); });
+  }
+  $('btn-refresh').onclick = function () { if (!this.classList.contains('spin')) refreshTo(null, this, 'Refreshed'); };
+  $('btn-home').onclick = function (e) { e.preventDefault(); navClose(); refreshTo('#home'); };
+  // ---------- Home ----------
+  function vHome() {
+    var me = S.staff.filter(function (x) { return x.email === S.email; })[0] || {}, d = today(), w = weekStart(d);
+    var hr = new Date().getHours(), hi = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+    var first = (me.full_name || '').trim().split(/\s+/)[0];
+    return loadTrips(w, addDays(w, 6)).then(function (tw) {
+      return loadCharges(tw).then(function (ch) {
+        var td = tw.filter(function (t) { return t.travel_date === d; }), un = 0;
+        Object.keys(ch).forEach(function (k) { ch[k].forEach(function (c) { un += Number(c.units) || 0; }); });
+        var coachesOn = S.coaches.filter(function (c) { return c.active; }).length, pilotsOn = S.pilots.filter(function (p) { return p.active; }).length;
+        var groups = [].map.call(document.querySelectorAll('#tabs .grp'), function (g) {
+          var links = [].filter.call(g.querySelectorAll('.dd a'), function (a) { return getComputedStyle(a).display !== 'none' && getComputedStyle(g).display !== 'none'; });
+          if (!links.length) return '';
+          return '<div class="hgrp"><h3>' + esc(g.querySelector('.gb').firstChild.textContent) + '</h3>' + links.map(function (a) {
+            return '<a class="hlink" href="' + a.getAttribute('href') + '"><b>' + esc(a.firstChild.textContent) + '</b><small>' + esc(a.querySelector('small').textContent) + '</small><i aria-hidden="true">›</i></a>';
+          }).join('') + '</div>';
+        }).join('');
+        main.innerHTML = '<section class="hero"><div class="htext"><p class="hdate">' + esc(fmt(d, true, true)) + '</p><h1>' + esc(hi + (first ? ', ' + first : '')) + '</h1>' +
+          '<p class="muted">Welcome to the EVGO Pilots portal. ' + (S.ro ? 'You can view every report and download Excel and PDF files.' : 'Add today\'s trips, check the register and download reports.') + '</p>' +
+          (S.ro ? '<a class="btn" href="#trips">Open Trip Register</a>' : '<div class="hcta"><a class="btn" href="#add">+ Add trip</a><a class="btn ghost" href="#trips">Trip Register</a></div>') + '</div>' +
+          '<div class="hpic"><picture><source srcset="../assets/evgo-ebus-800.webp" type="image/webp"><img src="../assets/evgo-ebus.jpg" alt="EVGO electric bus"></picture></div></section>' +
+          '<div class="grid k4">' + kpi(td.length, 'Trips today') + kpi(tw.length, 'Trips this week') + kpi(units(un), 'Units charged this week (kWh)') + kpi(coachesOn + ' · ' + pilotsOn, 'Coaches · Pilots in service') + '</div>' +
+          '<div class="hgrps">' + groups + '</div>';
+      });
+    });
+  }
   // ---------- menu: grouped dropdowns on desktop, ☰ menu on phones ----------
   function navClose() {
     document.querySelectorAll('#tabs .grp.open').forEach(function (g) { g.classList.remove('open'); g.querySelector('.gb').setAttribute('aria-expanded', 'false'); });
@@ -421,7 +448,7 @@
     navClose();
     var on = document.querySelector('#tabs a.on'), g = on && on.closest('.grp');
     document.querySelectorAll('#tabs .grp').forEach(function (x) { x.classList.toggle('on', x === g); });
-    $('nav-cur').textContent = on ? on.firstChild.textContent : 'Menu';
+    $('nav-cur').textContent = on ? on.firstChild.textContent : 'Home';
     $('nav-grp').textContent = g ? g.querySelector('.gb').firstChild.textContent : '';
   }
   (function () {
