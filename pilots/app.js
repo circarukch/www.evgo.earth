@@ -1058,7 +1058,7 @@
         }).join('') + '</table>';
         var h = '<div class="row"><h2>Energy</h2><span class="sp"></span>' + rangeBar('en', from, to) + '</div>' +
           '<div class="row">' + msel('enst', S.stations, stSel, function (x) { return x.name; }, 'All stations', 'stations') + '<span class="sp"></span>' +
-          (lines.length ? '<button class="btn g" id="en-dl">Download Excel</button><button class="btn" id="en-pdf">Download PDF</button>' : '') + '</div>' +
+          '<button class="btn g" id="en-dl"' + (lines.length ? '' : ' disabled title="No charging in these dates"') + '>Download Excel</button><button class="btn" id="en-pdf"' + (lines.length ? '' : ' disabled title="No charging in these dates"') + '>Download PDF</button>' + '</div>' +
           '<p class="muted small" style="margin-top:-6px">' + (stO ? '<b>' + esc(stO.name) + '</b>' + (stO.place ? ' · ' + esc(stO.place) : '') + ' · ' : stMany ? '<b>' + stSel.length + ' stations</b> · ' : '') + '<b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Units (kWh) charged, as recorded on each trip.' + (stSel.length ? ' <a href="#energy" id="en-all">Show all stations</a>' : ' Click a station to see its details.') + '</p>' +
           '<div class="grid k4">' + kpi(units(total), 'Units charged (kWh)') + kpi(lines.length, 'Charging stops') + (stO ? kpi(units(lines.length ? total / lines.length : 0), 'Average units per stop') + kpi(Object.keys(byC).length, 'Coaches charged') : kpi(sIds.length, 'Stations used') + kpi(withCh + ' of ' + trips.length, 'Trips with charging')) + '</div>';
         if (!lines.length) h += '<div class="card"><p class="empty">No charging recorded in these dates. Add it with the ⚡ button in the Trip Register.</p></div>';
@@ -1141,7 +1141,7 @@
         '<div class="row">' +
         msel('ocoach', S.coaches, O.coach, function (c) { return c.reg_no; }, 'All coaches', 'coaches') + msel('osvc', S.services, O.svc, svcLabel, 'All services', 'services') +
         (O.coach.length + O.svc.length ? '<button type="button" class="linkbtn" id="oc-clear">Clear filters</button>' : '') + '<span class="sp"></span>' +
-        (trips.length ? '<button class="btn g" id="oc-dl">Download Excel</button><button class="btn" id="oc-pdf">Download PDF</button>' : '') + '</div>' +
+        '<button class="btn g" id="oc-dl"' + (trips.length ? '' : ' disabled title="No trips in these dates"') + '>Download Excel</button><button class="btn" id="oc-pdf"' + (trips.length ? '' : ' disabled title="No trips in these dates"') + '>Download PDF</button>' + '</div>' +
         '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Occupancy = seats sold ÷ seats. ASP (average selling price) = collection ÷ seats sold, <b>Including Commission and GST</b>.</p>' +
         '<div class="grid k4">' + kpi(pctS(tot.pct), 'Occupancy') + kpi(tot.n ? tot.sold.toLocaleString('en-IN') + ' / ' + tot.seats.toLocaleString('en-IN') : '—', 'Seats sold / seats') + kpi(tot.nc ? inr2(tot.col) : '—', 'Collection') + kpi(inr2(tot.asp), 'ASP · Including Commission and GST') + '</div>' +
         '<div class="grid k4">' + kpi(tot.nc ? inr2(tot.col / tot.nc) : '—', 'Average collection per trip') + kpi(unsold.toLocaleString('en-IN'), 'Seats left over') +
@@ -1287,7 +1287,7 @@
       var tot = function (f) { return rows.reduce(function (s, x) { return s + Number(f(x)); }, 0); };
       var h = '<div class="row"><h2>Payments</h2><span class="sp"></span>' + rangeBar('pm', from, to) + '</div>' +
         '<div class="row"><select id="pm-mode" aria-label="Weekly or monthly"><option value="week"' + (wk ? ' selected' : '') + '>Weekly pay</option><option value="month"' + (!wk ? ' selected' : '') + '>Monthly pay</option></select><span class="sp"></span>' +
-        (rows.length ? '<button class="btn g" id="pm-dl">Download Excel</button><button class="btn" id="pm-pdf">Download PDF</button>' : '') + '</div>' +
+        '<button class="btn g" id="pm-dl"' + (rows.length ? '' : ' disabled title="No trips in these dates"') + '>Download Excel</button><button class="btn" id="pm-pdf"' + (rows.length ? '' : ' disabled title="No trips in these dates"') + '>Download PDF</button>' + '</div>' +
         '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Pick any From and To dates, and Weekly or Monthly to use each pilot\'s ' + (wk ? 'weekly' : 'monthly') + ' per-trip amount. Pay date: <b>' + esc(fmt(payDate, true, true)) + '</b>.</p>' +
         '<div class="grid k4">' + kpi(inr(tot(function (x) { return x.net; })), 'Total amount') + kpi(tot(function (x) { return x.trips.length; }), 'Pilot trips') + kpi(done, 'Trips done') + kpi(rows.length, 'Pilots who worked') + '</div>';
       if (nd <= 31) {
