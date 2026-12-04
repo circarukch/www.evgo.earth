@@ -772,7 +772,7 @@ begin
 end $$;
 create index if not exists trips_coach_date_idx on public.trips (coach_id, travel_date);
 
--- 16. Unit price (Rs per kWh) for each charging station, with effect from a date (4 Dec 2026) ---------
+-- 16. Unit price (Rs per kWh, excluding GST) for each charging station, with effect from a date (4 Dec 2026) ---------
 -- Adds a new table only; existing stations and charging entries are untouched.
 -- A station's price can change many times. Each price applies from its "with effect from" date until the
 -- next price for that station starts. The cost of a charging entry = units (kWh) x the price in effect on
