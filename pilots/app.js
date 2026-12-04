@@ -393,12 +393,25 @@
     if (!S.admin && (v === 'settings' || v === 'activity')) v = 'lists'; // Settings and Activity Log are for admins only
     if (S.ro && v === 'add') { v = 'trips'; m = []; } // Share Holders: view only, no adding or editing trips
     document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
-    navSync();
+    navSync(); S.dirty = false;
     main.innerHTML = '<p class="empty">Loading…</p>';
     Promise.resolve(views[v](m[2])).catch(function (e) { main.innerHTML = '<div class="card"><p class="err">' + esc(friendly(e)) + '</p></div>'; });
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', function () { if (!$('app').hidden) route_(); });
+  // ---------- EVGO logo = refresh: reloads the lists and the current page (same tab, same dates and filters, stays signed in) ----------
+  // Anything typed or picked on the page counts as unsaved until the page changes or reloads.
+  ['input', 'change'].forEach(function (ev) { main.addEventListener(ev, function (e) { var t = e.target, form = /^#(add|settings)|\//.test(location.hash);
+    if (!e.isTrusted || t.id === 'pl-q' || t.closest('.range, .rpick, .msel, .mselp, .chips')) return;
+    if (t.matches('textarea, input[type=text], input[type=number], input[type=tel], input[type=email], input:not([type])') || (form && t.matches('select, input[type=date], input[type=time]'))) S.dirty = true; }); });
+  $('btn-refresh').onclick = function () {
+    var btn = this;
+    if (btn.classList.contains('spin')) return;
+    if (S.dirty && !window.confirm('You have typed something that is not saved yet. Refresh anyway? What you typed will be lost.')) return;
+    btn.classList.add('spin');
+    loadRef().then(function () { route_(); toast('Refreshed'); }, function (e) { toast(friendly(e), true); })
+      .then(function () { setTimeout(function () { btn.classList.remove('spin'); }, 400); });
+  };
   // ---------- menu: grouped dropdowns on desktop, ☰ menu on phones ----------
   function navClose() {
     document.querySelectorAll('#tabs .grp.open').forEach(function (g) { g.classList.remove('open'); g.querySelector('.gb').setAttribute('aria-expanded', 'false'); });
