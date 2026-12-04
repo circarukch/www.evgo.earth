@@ -312,6 +312,8 @@
       return loadRef().then(function () {
         $('login').hidden = true; $('app').hidden = false;
         idleStart();
+        // Every fresh sign-in opens on Home (all roles); reopening a still-signed-in tab keeps its page.
+        if (fresh && location.hash !== '#home') try { history.replaceState(null, '', location.pathname + location.search + '#home'); } catch (e) { location.hash = '#home'; }
         route_();
       });
     }).catch(function (e) { showLogin(); $('err-email').textContent = friendly(e); });
@@ -391,9 +393,9 @@
   // ---------- routing ----------
   var views = { home: vHome, occ: vOcc, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings, activity: vActivity, sugg: vSugg };
   function route_() {
-    var h = (location.hash || '#lists').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
-    var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'lists';
-    if (!S.admin && (v === 'settings' || v === 'activity')) v = 'lists'; // Settings and Activity Log are for admins only
+    var h = (location.hash || '#home').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
+    var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'home';
+    if (!S.admin && (v === 'settings' || v === 'activity')) v = 'home'; // Settings and Activity Log are for admins only
     if (S.ro && v === 'add') { v = 'trips'; m = []; } // Share Holders: view only, no adding or editing trips
     document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
     navSync(); S.dirty = false;
