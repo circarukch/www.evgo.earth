@@ -414,10 +414,19 @@
   $('btn-refresh').onclick = function () { if (!this.classList.contains('spin')) refreshTo(null, this, 'Refreshed'); };
   $('btn-home').onclick = function (e) { e.preventDefault(); navClose(); refreshTo('#home'); };
   // ---------- Home ----------
+  // Greeting follows India time (IST): morning before 12 noon, afternoon 12 noon to 5 PM, evening from 5 PM. Updates every minute while Home is open.
+  function istNow() { var p = {}; try { new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; }); } catch (e) {}
+    return p.year ? { d: p.year + '-' + p.month + '-' + p.day, h: +p.hour } : { d: today(), h: new Date().getHours() }; }
+  function homeClock() {
+    var h1 = $('h-hi'), dt = $('h-date'); if (!h1) return;
+    var n = istNow(), first = h1.getAttribute('data-first');
+    h1.textContent = (n.h < 12 ? 'Good morning' : n.h < 17 ? 'Good afternoon' : 'Good evening') + (first ? ', ' + first : '');
+    dt.textContent = fmt(n.d, true, true);
+  }
+  setInterval(homeClock, 60e3);
   function vHome() {
-    var me = S.staff.filter(function (x) { return x.email === S.email; })[0] || {}, d = today(), w = weekStart(d);
-    var hr = new Date().getHours(), hi = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
-    var first = (me.full_name || '').trim().split(/\s+/)[0];
+    var me = S.staff.filter(function (x) { return (x.email || '').toLowerCase() === (S.email || '').toLowerCase(); })[0] || {}, d = today(), w = weekStart(d);
+    var first = (me.full_name || '').trim(); // Name exactly as entered in Settings > Who can sign in? (no name: greeting only)
     return loadTrips(w, addDays(w, 6)).then(function (tw) {
       return loadCharges(tw).then(function (ch) {
         var td = tw.filter(function (t) { return t.travel_date === d; }), un = 0;
@@ -430,12 +439,13 @@
             return '<a class="hlink" href="' + a.getAttribute('href') + '"><b>' + esc(a.firstChild.textContent) + '</b><small>' + esc(a.querySelector('small').textContent) + '</small><i aria-hidden="true">›</i></a>';
           }).join('') + '</div>';
         }).join('');
-        main.innerHTML = '<section class="hero"><div class="htext"><p class="hdate">' + esc(fmt(d, true, true)) + '</p><h1>' + esc(hi + (first ? ', ' + first : '')) + '</h1>' +
+        main.innerHTML = '<section class="hero"><div class="htext"><p class="hdate" id="h-date"></p><h1 id="h-hi" data-first="' + esc(first) + '"></h1>' +
           '<p class="muted">Welcome to the EVGO Pilots portal. ' + (S.ro ? 'You can view every report and download Excel and PDF files.' : 'Add today\'s trips, check the register and download reports.') + '</p>' +
           (S.ro ? '<a class="btn" href="#trips">Open Trip Register</a>' : '<div class="hcta"><a class="btn" href="#add">+ Add trip</a><a class="btn ghost" href="#trips">Trip Register</a></div>') + '</div>' +
           '<div class="hpic"><picture><source srcset="../assets/evgo-ebus-800.webp" type="image/webp"><img src="../assets/evgo-ebus.jpg" alt="EVGO electric bus"></picture></div></section>' +
           '<div class="grid k4">' + kpi(td.length, 'Trips today') + kpi(tw.length, 'Trips this week') + kpi(units(un), 'Units charged this week (kWh)') + kpi(coachesOn + ' · ' + pilotsOn, 'Coaches · Pilots in service') + '</div>' +
           '<div class="hgrps">' + groups + '</div>';
+        homeClock();
       });
     });
   }
