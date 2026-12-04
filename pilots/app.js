@@ -993,7 +993,8 @@
         var keys = Object.keys(m); keys.sort(order || function (a, b) { return a < b ? -1 : a > b ? 1 : 0; });
         return keys.map(function (k) { var o = occSum(m[k]); o.key = k; o.label = labelOf(k, m[k]); o.trips = m[k].length; return o; });
       };
-      var by = O.by, pk = by === 'week' ? function (t) { return weekStart(t.travel_date); } : by === 'month' ? function (t) { return monthStart(t.travel_date); } : function (t) { return t.travel_date; };
+      // The summary table follows the dates chosen: day by day up to 31 days, week by week up to ~4 months, then month by month.
+      var by = nd <= 31 ? 'day' : nd <= 124 ? 'week' : 'month', pk = by === 'week' ? function (t) { return weekStart(t.travel_date); } : by === 'month' ? function (t) { return monthStart(t.travel_date); } : function (t) { return t.travel_date; };
       var pl = by === 'week' ? function (k) { var a = k < from ? from : k, e = addDays(k, 6); e = e > to ? to : e; return a === e ? fmt(a, true) : fmt(a) + ' – ' + fmt(e); } : by === 'month' ? function (k) { return monthName(k); } : function (k) { return fmt(k, true); };
       var periods = group(pk, pl);
       var bySvc = group(function (t) { return hhmm(depOf(t)) + '|' + tripRoute(t); }, function (k) { var p = k.split('|'); return p[0] + ' · ' + p[1]; });
@@ -1021,7 +1022,7 @@
       }
       var unsold = tot.n ? tot.seats - tot.sold : 0;
       var h = '<div class="row"><h2>Occupancy &amp; ASP</h2><span class="sp"></span>' + rangeBar('oc', from, to) + '</div>' +
-        '<div class="row"><div class="seg" role="group" aria-label="Show by">' + [['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']].map(function (x) { return '<button type="button" class="chip' + (by === x[0] ? ' on' : '') + '" data-by="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+        '<div class="row">' +
         msel('ocoach', S.coaches, O.coach, function (c) { return c.reg_no; }, 'All coaches', 'coaches') + msel('osvc', S.services, O.svc, svcLabel, 'All services', 'services') +
         (O.coach.length + O.svc.length ? '<button type="button" class="linkbtn" id="oc-clear">Clear filters</button>' : '') + '<span class="sp"></span>' +
         (trips.length ? '<button class="btn g" id="oc-dl">Download Excel</button><button class="btn" id="oc-pdf">Download PDF</button>' : '') + '</div>' +
@@ -1038,7 +1039,6 @@
         '<div class="grid two"><div class="card scroll"><h3>By coach</h3>' + rowsHtml(byCoach, 'Coach') + '</div><div class="card scroll"><h3>By day of the week</h3>' + rowsHtml(byDow, 'Day', false) + '</div></div>';
       main.innerHTML = h;
       bindRange('oc', function (f, t) { O.from = f; O.to = t; });
-      main.querySelectorAll('[data-by]').forEach(function (b) { b.onclick = function () { O.by = b.dataset.by; route_(); }; });
       bindMsel('ocoach', function (v) { O.coach = v; route_(); });
       bindMsel('osvc', function (v) { O.svc = v; route_(); });
       if ($('oc-clear')) $('oc-clear').onclick = function () { O.coach = []; O.svc = []; route_(); };
