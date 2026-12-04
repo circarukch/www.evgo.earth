@@ -122,7 +122,7 @@
   // ---------- state ----------
   var S = { email: '', admin: false, pilots: [], coaches: [], services: [], staff: [], settings: null, locks: [],
     reg: { from: weekStart(today()), to: addDays(weekStart(today()), 6) }, payMode: 'week',
-    pay: { from: addDays(weekStart(today()), -7), to: addDays(weekStart(today()), -1) }, en: { from: monthStart(today()), to: monthEnd(today()) }, slipPilot: null, slipMode: 'week', filt: { coach: [], svc: [], pilot: [] } };
+    pay: { from: addDays(weekStart(today()), -7), to: addDays(weekStart(today()), -1) }, en: { from: monthStart(today()), to: monthEnd(today()) }, oc: { from: monthStart(today()), to: monthEnd(today()), by: 'day', coach: [], svc: [] }, slipPilot: null, slipMode: 'week', filt: { coach: [], svc: [], pilot: [] } };
   function P(id) { for (var i = 0; i < S.pilots.length; i++) if (S.pilots[i].id === id) return S.pilots[i]; return null; }
   function C(id) { for (var i = 0; i < S.coaches.length; i++) if (S.coaches[i].id === id) return S.coaches[i]; return null; }
   function V(id) { for (var i = 0; i < S.services.length; i++) if (S.services[i].id === id) return S.services[i]; return null; }
@@ -346,7 +346,7 @@
   function tripLine(t) { return fmt(t.travel_date, true, true) + ' · ' + tripLabel(t) + ' · ' + tripCode(t) + ' · ' + ((C(t.coach_id) || {}).reg_no || ''); }
 
   // ---------- routing ----------
-  var views = { trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings };
+  var views = { occ: vOcc, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings };
   function route_() {
     var h = (location.hash || '#lists').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
     var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'lists';
@@ -575,7 +575,6 @@
         '<div><label for="t-p2">Pilot 2</label><select id="t-p2"></select></div>' +
         '<div><label for="t-left">Seats left over</label><input id="t-left" type="number" inputmode="numeric" min="0" step="1" placeholder="e.g. 6" value="' + (t.seats_left == null ? '' : t.seats_left) + '"><div class="hint" id="t-seats"></div></div>' +
         '<div><label for="t-col">Collection (₹)</label><input id="t-col" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 12600" value="' + (t.collection == null ? '' : Number(t.collection)) + '"></div>' +
-        '<div class="occbox" id="t-occ" aria-live="polite"></div>' +
         '<div class="full"><label for="t-rem">Remarks</label><input id="t-rem" maxlength="200" value="' + esc(t.remarks || '') + '"></div>' +
         '<div class="full" id="t-check"></div>' +
         '<div class="full"><button class="btn" id="t-save">' + (id ? 'Save changes' : 'Save trip') + '</button> ' +
@@ -622,16 +621,13 @@
       // Seats for this trip: kept from when it was entered, unless the coach is changed.
       function tripSeats() { var cid = +$('t-coach').value; if (!cid) return null; return id && cid === t.coach_id && t.seats ? t.seats : (C(cid) || {}).seats || null; }
       function num(el) { var v = String($(el).value).replace(/[,\s₹]/g, ''); return v === '' ? null : Number(v); }
+      // Only a short hint here; Occupancy and ASP are shown in the Trip Register and the Occupancy & ASP tab.
       function showOcc() {
-        var s = tripSeats(), left = num('t-left'), col = num('t-col'), box = $('t-occ');
-        $('t-seats').innerHTML = !+$('t-coach').value ? 'Choose the coach first.' : s ? 'This coach has ' + s + ' seats.' : 'No. of Seats not set for this coach.' + (S.admin ? ' Add it in <a href="#lists">Coaches &amp; Services</a>.' : ' Ask an admin to add it.');
-        if (left == null || !s) { box.innerHTML = ''; return; }
-        if (!(left >= 0) || left % 1 || left > s) { box.innerHTML = '<span class="err">Seats left over must be a whole number from 0 to ' + s + '.</span>'; return; }
-        var sold = s - left, asp = col != null && col >= 0 && sold > 0 ? col / sold : null;
-        box.innerHTML = '<div><span>Occupancy</span><b>' + pctS(sold / s * 100) + '</b><small>' + sold + ' of ' + s + ' seats sold</small></div>' +
-          '<div><span>ASP</span><b>' + (asp == null ? '—' : inr2(asp)) + '</b><small>' + (asp == null ? (sold ? 'Enter the collection' : 'No seats sold') : inr2(col) + ' ÷ ' + sold + ' seats') + '</small></div>';
+        var s = tripSeats(), left = num('t-left');
+        $('t-seats').innerHTML = !+$('t-coach').value ? 'Choose the coach first.' : !s ? 'No. of Seats not set for this coach.' + (S.admin ? ' Add it in <a href="#lists">Coaches &amp; Services</a>.' : ' Ask an admin to add it.') :
+          left != null && (!(left >= 0) || left % 1 || left > s) ? '<span class="err">Must be a whole number from 0 to ' + s + '.</span>' : 'This coach has ' + s + ' seats.';
       }
-      ['t-coach', 't-left', 't-col'].forEach(function (k) { $(k).addEventListener('input', showOcc); $(k).addEventListener('change', showOcc); });
+      ['t-coach', 't-left'].forEach(function (k) { $(k).addEventListener('input', showOcc); $(k).addEventListener('change', showOcc); });
       showOcc();
       function save(again) {
         $('t-err').textContent = '';
@@ -947,6 +943,95 @@
           });
         };
       });
+    });
+  }
+
+  // ---------- Occupancy & ASP ----------
+  // Reads the Trip Register only. Occupancy = seats sold / seats offered; ASP = collection / seats sold.
+  // Only trips with "Seats left over" entered (and a seat count) count towards occupancy; ASP also needs the collection.
+  function occLvl(p) { return p == null ? 'na' : p >= 85 ? 'hi' : p >= 65 ? 'md' : 'lo'; }
+  function occBar(p) { return '<div class="obar o-' + occLvl(p) + '"><i style="width:' + Math.min(100, Math.round(p || 0)) + '%"></i></div>'; }
+  function vOcc() {
+    var O = S.oc, from = O.from, to = O.to, nd = Math.round((parse(to) - parse(from)) / 864e5) + 1;
+    return loadTrips(from, to).then(function (all) {
+      var has = function (l, v) { return !l.length || l.indexOf(String(v)) >= 0; };
+      var trips = all.filter(function (t) { return t.status === 'completed' && has(O.coach, t.coach_id) && has(O.svc, t.service_id); });
+      sortTrips(trips);
+      var tot = occSum(trips), missing = trips.filter(function (t) { return !occ(t); }).length;
+      var group = function (keyOf, labelOf, order) {
+        var m = {}; trips.forEach(function (t) { var k = keyOf(t); (m[k] || (m[k] = [])).push(t); });
+        var keys = Object.keys(m); keys.sort(order || function (a, b) { return a < b ? -1 : a > b ? 1 : 0; });
+        return keys.map(function (k) { var o = occSum(m[k]); o.key = k; o.label = labelOf(k, m[k]); o.trips = m[k].length; return o; });
+      };
+      var by = O.by, pk = by === 'week' ? function (t) { return weekStart(t.travel_date); } : by === 'month' ? function (t) { return monthStart(t.travel_date); } : function (t) { return t.travel_date; };
+      var pl = by === 'week' ? function (k) { var a = k < from ? from : k, e = addDays(k, 6); e = e > to ? to : e; return a === e ? fmt(a, true) : fmt(a) + ' – ' + fmt(e); } : by === 'month' ? function (k) { return monthName(k); } : function (k) { return fmt(k, true); };
+      var periods = group(pk, pl);
+      var bySvc = group(function (t) { return hhmm(depOf(t)) + '|' + tripRoute(t); }, function (k) { var p = k.split('|'); return p[0] + ' · ' + p[1]; });
+      var byRoute = group(function (t) { return tripRoute(t); }, function (k) { return k; });
+      var byCoach = group(function (t) { return t.coach_id; }, function (k) { return (C(+k) || {}).reg_no || '?'; });
+      var byDow = group(function (t) { return (parse(t.travel_date).getUTCDay() + 6) % 7; }, function (k) { return DOWL[(+k + 1) % 7]; });
+      var byTime = group(function (t) { return hhmm(depOf(t)); }, function (k) { return k; });
+      var best = periods.filter(function (o) { return o.pct != null; }).sort(function (a, b) { return b.pct - a.pct; });
+      var rowsHtml = function (list, first, total) {
+        return '<table><tr><th>' + first + '</th><th class="r">Trips</th><th class="r">Seats sold</th><th>Occupancy</th><th class="r">Collection</th><th class="r">ASP</th></tr>' + list.map(function (o) {
+          return '<tr><td>' + esc(o.label) + '</td><td class="r">' + o.trips + '</td><td class="r">' + (o.n ? o.sold + ' / ' + o.seats : '—') + '</td><td class="oc"><b>' + pctS(o.pct) + '</b>' + occBar(o.pct) + '</td><td class="r">' + (o.nc ? inr2(o.col) : '—') + '</td><td class="r">' + inr2(o.asp) + '</td></tr>';
+        }).join('') + (total ? '<tr class="total"><td>Total</td><td class="r">' + trips.length + '</td><td class="r">' + (tot.n ? tot.sold + ' / ' + tot.seats : '—') + '</td><td class="oc"><b>' + pctS(tot.pct) + '</b></td><td class="r">' + (tot.nc ? inr2(tot.col) : '—') + '</td><td class="r">' + inr2(tot.asp) + '</td></tr>' : '') + '</table>';
+      };
+      // Calendar: one small month grid per month in the dates chosen, each day coloured by occupancy.
+      var dayMap = {}; group(function (t) { return t.travel_date; }, function (k) { return k; }).forEach(function (o) { dayMap[o.key] = o; });
+      var cal = '', m0 = monthStart(from), mN = 0;
+      for (var m = m0; m <= to && mN < 6; m = addMonths(m, 1), mN++) {
+        var wd = (parse(m).getUTCDay() + 6) % 7, last = monthEnd(m), cells = '';
+        for (var i = 0; i < wd; i++) cells += '<span></span>';
+        for (var d = m; d <= last; d = addDays(d, 1)) {
+          var o = dayMap[d], inR = d >= from && d <= to;
+          cells += '<span class="cd o-' + (inR && o ? occLvl(o.pct) : 'na') + (inR ? '' : ' out') + '" title="' + esc(fmt(d, true, true) + (o ? ' · ' + o.trips + ' trips · occupancy ' + pctS(o.pct) + ' · collection ' + (o.nc ? inr2(o.col) : '—') + ' · ASP ' + inr2(o.asp) : ' · no trips')) + '"><b>' + parse(d).getUTCDate() + '</b>' + (inR && o ? '<i>' + pctS(o.pct) + '</i><small>' + (o.nc ? inr2(o.col) : '') + '</small>' : '') + '</span>';
+        }
+        cal += '<div class="ocal"><h4>' + monthName(m) + '</h4><div class="ocg">' + ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(function (x) { return '<span class="dow">' + x + '</span>'; }).join('') + cells + '</div></div>';
+      }
+      var unsold = tot.n ? tot.seats - tot.sold : 0;
+      var h = '<div class="row"><h2>Occupancy &amp; ASP</h2><span class="sp"></span>' + rangeBar('oc', from, to) + '</div>' +
+        '<div class="row"><div class="seg" role="group" aria-label="Show by">' + [['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']].map(function (x) { return '<button type="button" class="chip' + (by === x[0] ? ' on' : '') + '" data-by="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+        msel('ocoach', S.coaches, O.coach, function (c) { return c.reg_no; }, 'All coaches', 'coaches') + msel('osvc', S.services, O.svc, svcLabel, 'All services', 'services') +
+        (O.coach.length + O.svc.length ? '<button type="button" class="linkbtn" id="oc-clear">Clear filters</button>' : '') + '<span class="sp"></span>' +
+        (trips.length ? '<button class="btn g" id="oc-dl">Download Excel</button><button class="btn" id="oc-pdf">Download PDF</button>' : '') + '</div>' +
+        '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Occupancy = seats sold ÷ seats. ASP (average selling price) = collection ÷ seats sold.</p>' +
+        '<div class="grid k4">' + kpi(pctS(tot.pct), 'Occupancy') + kpi(tot.n ? tot.sold.toLocaleString('en-IN') + ' / ' + tot.seats.toLocaleString('en-IN') : '—', 'Seats sold / seats') + kpi(tot.nc ? inr2(tot.col) : '—', 'Collection') + kpi(inr2(tot.asp), 'ASP') + '</div>' +
+        '<div class="grid k4">' + kpi(tot.nc ? inr2(tot.col / tot.nc) : '—', 'Average collection per trip') + kpi(unsold.toLocaleString('en-IN'), 'Seats left over') +
+        kpi(tot.asp && unsold ? inr2(unsold * tot.asp) : '—', 'Left-over seats at ASP') + kpi(best.length ? esc(pctS(best[0].pct)) + ' <small>' + esc(best[0].label) + '</small>' : '—', 'Best ' + (by === 'day' ? 'day' : by)) + '</div>' +
+        (missing ? '<div class="warn" style="margin-bottom:14px">⚠ ' + missing + ' of ' + trips.length + ' trip' + (trips.length > 1 ? 's' : '') + ' in these dates ' + (missing > 1 ? 'have' : 'has') + ' no seats left over entered yet (or the coach has no No. of Seats), so ' + (missing > 1 ? 'they are' : 'it is') + ' not counted. Add it from the <a href="#trips">Trip Register</a>.</div>' : '');
+      if (!trips.length) h += '<div class="card"><p class="empty">No trips in these dates.</p></div>';
+      else h += '<div class="card scroll"><h3>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h3>' + rowsHtml(periods, by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month', true) + '</div>' +
+        '<div class="card"><h3>Calendar</h3><p class="sub" style="margin-top:-4px">Each day shows occupancy and collection. <span class="lg o-hi">85% and above</span> <span class="lg o-md">65–84%</span> <span class="lg o-lo">below 65%</span> <span class="lg o-na">no data</span></p><div class="ocals">' + cal + '</div></div>' +
+        '<div class="card scroll"><h3>By service</h3>' + rowsHtml(bySvc, 'Service') + '</div>' +
+        '<div class="grid two"><div class="card scroll"><h3>By route</h3>' + rowsHtml(byRoute, 'Route') + '</div><div class="card scroll"><h3>By departure time</h3>' + rowsHtml(byTime, 'Departs') + '</div></div>' +
+        '<div class="grid two"><div class="card scroll"><h3>By coach</h3>' + rowsHtml(byCoach, 'Coach') + '</div><div class="card scroll"><h3>By day of the week</h3>' + rowsHtml(byDow, 'Day', false) + '</div></div>';
+      main.innerHTML = h;
+      bindRange('oc', function (f, t) { O.from = f; O.to = t; });
+      main.querySelectorAll('[data-by]').forEach(function (b) { b.onclick = function () { O.by = b.dataset.by; route_(); }; });
+      bindMsel('ocoach', function (v) { O.coach = v; route_(); });
+      bindMsel('osvc', function (v) { O.svc = v; route_(); });
+      if ($('oc-clear')) $('oc-clear').onclick = function () { O.coach = []; O.svc = []; route_(); };
+      if ($('oc-dl')) $('oc-dl').onclick = function () {
+        var r = Math.round, out = [['Occupancy & ASP · ' + rangeLabel(from, to)], [], [by === 'day' ? 'Date' : by === 'week' ? 'Week starting' : 'Month', 'Trips', 'Seats', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'ASP (Rs)']];
+        periods.forEach(function (o) { out.push([o.key, o.trips, o.seats || '', o.n ? o.sold : '', o.pct == null ? '' : r(o.pct * 10) / 10, o.nc ? o.col : '', o.asp == null ? '' : r(o.asp * 100) / 100]); });
+        out.push(['Total', trips.length, tot.seats || '', tot.n ? tot.sold : '', tot.pct == null ? '' : r(tot.pct * 10) / 10, tot.nc ? tot.col : '', tot.asp == null ? '' : r(tot.asp * 100) / 100], [], ['Trip details'],
+          ['Travel date', 'Day', 'Departure', 'Service no.', 'Route', 'Coach', 'No. of Seats', 'Seats left over', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'ASP (Rs)']);
+        trips.forEach(function (t) { var o = occ(t); out.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], hhmm(depOf(t)), tripCode(t), tripRoute(t), (C(t.coach_id) || {}).reg_no, seatsOf(t) || '', t.seats_left == null ? '' : t.seats_left, o ? o.sold : '', o ? r(o.pct * 10) / 10 : '', t.collection == null ? '' : Number(t.collection), o && o.asp != null ? r(o.asp * 100) / 100 : '']); });
+        csv('EVGO-occupancy-asp-' + from + '-to-' + to + '.csv', out);
+      };
+      if ($('oc-pdf')) $('oc-pdf').onclick = function () {
+        openPdf(function (w, logo) {
+          var t = function (x) { return x.replace('<table>', '<table class="t">').replace(/<div class="obar[^"]*"><i[^>]*><\/i><\/div>/g, '').replace(/<tr class="total">/g, '<tr class="tot">').replace(/class="oc"/g, 'class="r"').replace(/<th>Occupancy<\/th>/g, '<th class="r">Occupancy</th>'); };
+          var body = pdfTop(logo, 'Occupancy & ASP Report', (O.coach.length || O.svc.length ? 'Filtered · ' : '') + rangeLabel(from, to) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')', [['Generated on', genStamp()], ['Prepared by', S.email]]) +
+            '<div class="kp"><div><span>Occupancy</span><b>' + pctS(tot.pct) + '</b><i>' + (tot.n ? tot.sold + ' of ' + tot.seats + ' seats sold' : 'no data') + '</i></div><div><span>Collection</span><b>' + (tot.nc ? inr2(tot.col) : '—') + '</b><i>' + tot.nc + ' trips</i></div><div><span>ASP</span><b>' + inr2(tot.asp) + '</b><i>collection ÷ seats sold</i></div><div><span>Trips</span><b>' + trips.length + '</b><i>' + (missing ? missing + ' without data' : 'all with data') + '</i></div></div>' +
+            '<h2>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h2>' + t(rowsHtml(periods, by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month', true)) +
+            '<h2>By service</h2>' + t(rowsHtml(bySvc, 'Service')) + '<h2>By coach</h2>' + t(rowsHtml(byCoach, 'Coach')) + '<h2>By day of the week</h2>' + t(rowsHtml(byDow, 'Day')) +
+            '<p class="note">Occupancy = (seats − seats left over) ÷ seats. ASP = collection ÷ seats sold. Trips without seats left over entered are not counted.</p>' +
+            '<footer><span>EVGO Private Limited · Occupancy &amp; ASP · ' + esc(rangeLabel(from, to)) + '</span><span>Computer-generated report</span></footer>';
+          pdfOut(w, 'EVGO Occupancy ASP ' + from + ' to ' + to, body);
+        });
+      };
     });
   }
 

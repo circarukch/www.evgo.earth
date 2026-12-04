@@ -172,10 +172,19 @@ body.ro #du, body.ro #dt, body.ro #dt-err, body.ro #cf, body.ro #vf, body.ro #sf
 body.ro [data-chg], body.ro [data-up], body.ro [data-rm], body.ro [data-deladj], body.ro [data-staff], body.ro [data-svc], body.ro [data-stx],
 body.ro [data-coach], body.ro [data-delst], body.ro [data-dels], body.ro [data-delc], body.ro [data-deltrip], body.ro #tr-del, body.ro .bulk, body.ro .addbox { display: none !important; }
 .rolesel { width: auto; min-width: 0; padding: 5px 8px; font-size: .88rem; }
-/* Occupancy and ASP (trip form) */
-.occbox{display:flex;gap:10px;align-items:stretch}.occbox:empty{display:none}
-.occbox>div{flex:1;background:#eef7f4;border:1px solid #cfe9e0;border-radius:12px;padding:8px 12px;display:flex;flex-direction:column}
-.occbox span{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}.occbox b{font-size:1.35rem;color:var(--navy)}.occbox small{color:var(--muted);font-size:.8rem}
-.occbox .err{align-self:center}
 input.seatin{width:130px}
 td.nw{white-space:nowrap}
+/* Occupancy & ASP tab */
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+td.oc{white-space:nowrap}td.oc b{display:inline-block;width:40px}
+.obar{display:inline-block;vertical-align:middle;width:52px;height:8px;border-radius:99px;background:#e9eef5;overflow:hidden}.obar i{display:block;height:100%;border-radius:99px}
+.o-hi .obar i,.obar.o-hi i{background:#16a34a}.obar.o-md i{background:#0a6fb5}.obar.o-lo i{background:#f59e0b}
+.ocals{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px}
+.ocal h4{margin:0 0 6px;font-size:.95rem;color:var(--navy)}
+.ocg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.ocg .dow{font-size:.7rem;color:var(--muted);text-align:center}
+.ocg .cd{border-radius:8px;padding:4px 5px;min-height:54px;display:flex;flex-direction:column;font-size:.72rem;line-height:1.2}
+.ocg .cd b{font-size:.72rem;color:var(--muted);font-weight:600}.ocg .cd i{font-style:normal;font-weight:800;font-size:.9rem;color:var(--navy);margin-top:2px}.ocg .cd small{color:#334155;font-size:.66rem}
+.cd.o-hi,.lg.o-hi{background:#dcf5e5}.cd.o-md,.lg.o-md{background:#e0edfb}.cd.o-lo,.lg.o-lo{background:#fdf0d5}.cd.o-na,.lg.o-na{background:#f3f5f8}.cd.out{opacity:.35}
+.lg{display:inline-block;padding:1px 8px;border-radius:99px;font-size:.75rem;margin-right:4px;color:#334155}
+.kpi .n small{font-size:.8rem;font-weight:600;color:var(--muted);margin-left:4px}
+@media(max-width:820px){.ocals{grid-template-columns:1fr}.ocg .cd{min-height:46px}.ocg .cd small{display:none}}
