@@ -161,9 +161,14 @@
       S.pilots = r[0]; S.coaches = r[1]; S.services = r[2]; S.staff = r[3]; S.settings = r[4][0] || { weekly_rate: 350, monthly_rate: 450, weekly_pay_day: 1, monthly_pay_day: 1 }; S.locks = r[5];
       var me = S.staff.filter(function (s) { return s.email === S.email; })[0];
       S.admin = !!(me && me.role === 'admin');
-      $('who-role').textContent = (S.admin ? 'Admin' : 'Command Center Executive') + ' · ';
+      // Share Holders see everything but cannot add, edit or delete (the database enforces this too).
+      S.ro = !!(me && me.role === 'shareholder');
+      document.body.classList.toggle('ro', S.ro);
+      document.body.classList.toggle('noadm', !S.admin); // Settings tab is for admins only
+      $('who-role').textContent = roleName(me ? me.role : '') + (S.ro ? ' (view only)' : '') + ' · ';
     });
   }
+  function roleName(r) { return r === 'admin' ? 'Admin' : r === 'shareholder' ? 'Share Holder' : 'Command Center Executive'; }
   function loadTrips(from, to) {
     return q(sb.from('trips').select('*').gte('travel_date', from).lte('travel_date', to).order('travel_date'));
   }
@@ -276,7 +281,7 @@
     q(sb.rpc('pilot_is_staff')).then(function (ok) {
       if (!ok) {
         sb.auth.signOut();
-        showLogin(); $('err-email').textContent = S.email + ' is not on the Command Center Executives list. Ask the admin to add you.';
+        showLogin(); $('err-email').textContent = S.email + ' is not on the list of people who can sign in. Ask the admin to add you.';
         return;
       }
       $('who-email').textContent = S.email;
@@ -344,6 +349,8 @@
   function route_() {
     var h = (location.hash || '#lists').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
     var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'lists';
+    if (!S.admin && v === 'settings') v = 'lists';
+    if (S.ro && v === 'add') { v = 'trips'; m = []; } // Share Holders: view only, no adding or editing trips
     document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
     main.innerHTML = '<p class="empty">Loading…</p>';
     Promise.resolve(views[v](m[2])).catch(function (e) { main.innerHTML = '<div class="card"><p class="err">' + esc(friendly(e)) + '</p></div>'; });
@@ -439,7 +446,7 @@
         '<button class="btn g" id="dl">Download Excel</button><a class="btn" href="#add">+ Add trip</a></div>' +
         (lk ? '<div class="lock">✓ Some trips in these dates are already paid, so they can\'t be changed (shown as Paid).</div>' : '') +
         '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + (EN ? kpi(units(list.reduce(function (n, t) { return n + tu(t); }, 0)), 'Units charged (kWh)') : kpi(done.reduce(function (n, t) { return n + (t.pilot2_id ? 2 : 1); }, 0), 'Pilot trips (paid per trip)')) + '</div>';
-      if (!list.length) h += '<div class="card"><p class="empty">No trips in these dates yet. Use <a href="#add">Trips</a> to add one.</p></div>';
+      if (!list.length) h += '<div class="card"><p class="empty">No trips in these dates yet.' + (S.ro ? '' : ' Use <a href="#add">Trips</a> to add one.') + '</p></div>';
       else {
         var A = S.admin, del = A ? list.filter(function (t) { return !paid[t.id]; }) : [];
         if (A) h += '<div class="row bulk"><label class="chk"><input type="checkbox" id="tr-all"' + (del.length ? '' : ' disabled') + '> Tick all ' + del.length + ' trip' + (del.length === 1 ? '' : 's') + ' shown</label><span class="sp"></span><span class="sub">Admins only</span>' +
@@ -627,10 +634,10 @@
     var ws = weekStart(today());
     return Promise.all([loadAllPilotSeats(), loadDocs()]).then(function (rr) {
       var tr = rr[0], D = rr[1], count = {}; tr.forEach(function (t) { if (t.status !== 'completed') return; [t.pilot1_id, t.pilot2_id].forEach(function (id) { if (id) count[id] = (count[id] || 0) + 1; }); });
-      var ed = editId === 'new' ? { active: true } : (editId ? P(+editId) : null);
+      var ed = editId === 'new' ? (S.ro ? null : { active: true }) : (editId ? P(+editId) : null);
       var h = '<div class="row"><h2>Pilots</h2><span class="sp"></span><input id="pl-q" placeholder="Search name or phone" aria-label="Search pilots"><a class="btn" href="#pilots/new">+ Add pilot</a></div>';
       if (ed) {
-        h += '<div class="card"><h3>' + (ed.id ? 'Edit ' + esc(ed.full_name) : 'Add pilot') + '</h3><form id="pf" class="form" novalidate>' +
+        h += '<div class="card"><h3>' + (ed.id ? (S.ro ? '' : 'Edit ') + esc(ed.full_name) : 'Add pilot') + '</h3><form id="pf" class="form" novalidate>' +
           '<div><label for="p-name">Full name</label><input id="p-name" value="' + esc(ed.full_name || '') + '" required></div>' +
           '<div><label for="p-phone">Mobile</label><input id="p-phone" inputmode="tel" value="' + esc(ed.phone || '') + '" placeholder="10-digit mobile"></div>' +
           '<div><label for="p-wr">Per trip amount · paid weekly (₹)</label><input id="p-wr" inputmode="decimal" value="' + rateFor(ed, 'weekly') + '"></div>' +
@@ -645,12 +652,13 @@
         S.pilots.map(function (p) {
           return '<tr data-s="' + esc((p.full_name + ' ' + (p.phone || '')).toLowerCase()) + '"><td>' + esc(p.full_name) + '</td><td>' + (p.phone ? '<a href="tel:+91' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '<span class="tag t-warn">Add mobile</span>') +
             '</td><td class="r">' + inr(rateFor(p, 'weekly')) + '</td><td class="r">' + inr(rateFor(p, 'monthly')) + '</td><td class="r">' + (count[p.id] || 0) + '</td>' + (D ? '<td>' + docSummary(D, p.id) + '</td>' : '') +
-            '<td>' + (p.active ? '<span class="tag t-ok">Active</span>' : '<span class="tag t-grey">Inactive</span>') + '</td><td><a class="iconbtn" href="#pilots/' + p.id + '">Edit</a></td></tr>';
+            '<td>' + (p.active ? '<span class="tag t-ok">Active</span>' : '<span class="tag t-grey">Inactive</span>') + '</td><td><a class="iconbtn" href="#pilots/' + p.id + '">' + (S.ro ? 'View' : 'Edit') + '</a></td></tr>';
         }).join('') + '</table>' + (S.pilots.length ? '' : '<p class="empty">No pilots yet.</p>') + '</div>';
       main.innerHTML = h;
       $('pl-q').oninput = function (e) { var s = e.target.value.toLowerCase(); document.querySelectorAll('#pl-t tr[data-s]').forEach(function (r) { r.hidden = s && r.dataset.s.indexOf(s) < 0; }); };
+      if (ed && S.ro) $('pf').querySelectorAll('input, select').forEach(function (x) { x.disabled = true; });
       if (ed) {
-        $('p-name').focus();
+        if (!S.ro) $('p-name').focus();
         if (ed.id) { history('pilots', ed.id, $('p-hist')); docsCard(ed, $('p-docs'), D); }
         $('pf').addEventListener('submit', function (e) {
           e.preventDefault();
@@ -708,7 +716,7 @@
     if (!D) { el.innerHTML = '<h3>Documents</h3><div class="warn">⚠ Documents need one more setup step: run the latest pilots.sql in Supabase, then refresh this page.</div>'; return; }
     var by = latestDocs(D, p.id), open = S.docOpen || '';
     var types = D.types.filter(function (t) { return t.active || by[t.id]; });
-    var h = '<div class="row" style="margin-bottom:6px"><h3 style="margin:0">Documents</h3><span class="sp"></span><span class="sub">🔒 Private. Only signed-in Command Center Executives can open these.</span></div>' +
+    var h = '<div class="row" style="margin-bottom:6px"><h3 style="margin:0">Documents</h3><span class="sp"></span><span class="sub">🔒 Private. Only people who can sign in to this portal can open these.</span></div>' +
       '<div class="docs"><div class="dphoto" id="d-photo">' + (by[(types.filter(function (t) { return t.name === 'Photo'; })[0] || {}).id] ? '' : '<span>No photo</span>') + '</div><div class="scroll"><table><tr><th>Document</th><th>Details</th><th>Uploaded</th><th></th></tr>';
     types.forEach(function (t) {
       var list = by[t.id] || [], d = list[0];
@@ -779,7 +787,7 @@
   function vStations(edit) {
     if (S.noEnergy) { main.innerHTML = '<div class="row"><h2>Charging Stations</h2></div>' + setupNote('Charging Stations'); return; }
     var eid = edit && S.admin ? +edit : 0;
-    var h = '<div class="row"><h2>Charging Stations</h2></div><p class="muted small" style="margin-top:-6px">Where coaches charge. Used when recording units charged on a trip. ' + (S.admin ? 'Only admins can edit, retire or delete a station.' : 'To change or remove a station, ask an admin.') + '</p>' +
+    var h = '<div class="row"><h2>Charging Stations</h2></div><p class="muted small" style="margin-top:-6px">Where coaches charge. Used when recording units charged on a trip. ' + (S.admin ? 'Only admins can edit, retire or delete a station.' : S.ro ? 'View only.' : 'To change or remove a station, ask an admin.') + '</p>' +
       '<div class="card"><div class="scroll"><table><tr><th>Station</th><th>Place</th><th>Status</th><th></th></tr>' +
       S.stations.map(function (x) {
         if (x.id === eid) return '<tr><td colspan="4"><form id="se2" class="row" style="margin:0" novalidate><input id="se2-n" value="' + esc(x.name) + '" aria-label="Station name"><input id="se2-p" value="' + esc(x.place || '') + '" placeholder="Place" aria-label="Place"><button class="btn sm">Save</button><a class="linkbtn" href="#stations">Cancel</a></form><p class="err" id="se2-err"></p></td></tr>';
@@ -891,7 +899,7 @@
   // ---------- Coaches & Services ----------
   function vLists(edit) {
     var ek = edit && S.admin ? edit.split('-') : [];
-    var h = '<div class="row"><h2>Coaches &amp; Services</h2></div><p class="muted small" style="margin-top:-6px">' + (S.admin ? 'Command Center Executives can add coaches and services. Only admins can edit, retire, stop or delete them. Every change is kept in the history.' : 'You can add new coaches and services. To change, stop or delete one, ask an admin.') + '</p>' +
+    var h = '<div class="row"><h2>Coaches &amp; Services</h2></div><p class="muted small" style="margin-top:-6px">' + (S.admin ? 'Command Center Executives can add coaches and services. Only admins can edit, retire, stop or delete them. Every change is kept in the history.' : S.ro ? 'View only.' : 'You can add new coaches and services. To change, stop or delete one, ask an admin.') + '</p>' +
       '<div class="grid lists"><div class="card"><h3>Coaches</h3><div class="scroll"><table><tr><th>Coach number</th><th>Mobile</th><th>Status</th><th></th></tr>' +
       S.coaches.map(function (c) {
         if (ek[0] === 'c' && +ek[1] === c.id) return '<tr><td colspan="4"><form id="ce" class="row" style="margin:0" novalidate><input id="ce-r" value="' + esc(c.reg_no) + '" aria-label="Coach number"><input id="ce-m" inputmode="tel" maxlength="16" placeholder="Mobile number" value="' + esc(c.mobile || '') + '" aria-label="Coach mobile number"><button class="btn sm">Save</button><a class="linkbtn" href="#lists">Cancel</a></form><p class="err" id="ce-err"></p><div id="ce-hist"></div></td></tr>';
@@ -1390,25 +1398,25 @@
     var st = S.settings, dis = S.admin ? '' : ' disabled';
     var dayOpts = [1, 2, 3, 4, 5, 6, 7].map(function (d) { return '<option value="' + d + '"' + (Number(st.weekly_pay_day) === d ? ' selected' : '') + '>' + DOWL[d % 7] + '</option>'; }).join('');
     var mdOpts = []; for (var d = 1; d <= 28; d++) mdOpts.push('<option value="' + d + '"' + (Number(st.monthly_pay_day) === d ? ' selected' : '') + '>' + d + (d === 1 ? 'st' : d === 2 ? 'nd' : d === 3 ? 'rd' : 'th') + ' of next month</option>');
-    var h = '<div class="row"><h2>Settings</h2></div>' + (S.admin ? '' : '<div class="warn" style="margin-bottom:14px">Only an admin can change the pay day and the Command Center Executives list.</div>') +
+    var h = '<div class="row"><h2>Settings</h2></div>' + (S.admin ? '' : '<div class="warn" style="margin-bottom:14px">Only an admin can change the pay day and who can sign in.</div>') +
       '<div class="grid two"><div class="card"><h3>Pay day</h3><p class="sub" style="margin-top:-4px">Per trip amounts are set for each pilot on the Pilots tab.</p>' +
       '<div class="setrow"><label for="s-wd">Weekly pay day (after the To date)</label><select id="s-wd"' + dis + '>' + dayOpts + '</select></div>' +
       '<div class="setrow"><label for="s-md">Monthly pay day</label><select id="s-md"' + dis + '>' + mdOpts.join('') + '</select></div>' +
       (S.admin ? '<button class="btn" id="s-save" style="margin-top:14px">Save pay day</button>' : '') + '</div>' +
-      '<div class="card"><h3>Command Center Executives who can sign in</h3><div class="scroll"><table><tr><th>Email</th><th>Name</th><th>Role</th><th></th></tr>' +
-      S.staff.map(function (s) { return '<tr><td>' + esc(s.email) + '</td><td>' + esc(s.full_name || '') + '</td><td>' + (s.active ? (s.role === 'admin' ? '<span class="tag t-info">Admin</span>' : 'Command Center Executive') : '<span class="tag t-grey">Removed</span>') + '</td><td>' + (S.admin && s.email !== S.email ? '<button class="iconbtn" data-staff="' + esc(s.email) + '" data-on="' + (s.active ? 0 : 1) + '">' + (s.active ? 'Remove' : 'Restore') + '</button>' : '') + '</td></tr>'; }).join('') + '</table></div>' +
+      '<div class="card"><h3>Who can sign in?</h3><div class="scroll"><table><tr><th>Email</th><th>Name</th><th>Role</th><th></th></tr>' +
+      S.staff.map(function (s) { return '<tr><td>' + esc(s.email) + '</td><td>' + esc(s.full_name || '') + '</td><td>' + (s.active ? (s.role === 'admin' ? '<span class="tag t-info">Admin</span>' : s.role === 'shareholder' ? '<span class="tag t-grey">Share Holder · view only</span>' : 'Command Center Executive') : '<span class="tag t-grey">Removed</span>') + '</td><td>' + (S.admin && s.email !== S.email ? '<button class="iconbtn" data-staff="' + esc(s.email) + '" data-on="' + (s.active ? 0 : 1) + '">' + (s.active ? 'Remove' : 'Restore') + '</button>' : '') + '</td></tr>'; }).join('') + '</table></div>' +
       (S.admin ? '<form id="sf" class="form" style="margin-top:12px;grid-template-columns:1fr 1fr" novalidate><div><label for="sf-e">Email</label><input id="sf-e" type="email"></div><div><label for="sf-n">Name</label><input id="sf-n"></div>' +
-        '<div><label for="sf-r">Role</label><select id="sf-r"><option value="executive">Command Center Executive</option><option value="admin">Admin</option></select></div><div style="align-self:end"><button class="btn g">Add executive</button></div><p class="err full" id="sf-err"></p></form>' +
-        '<p class="sub">Command Center Executives can add and edit trips, pilots, bonuses and deductions, and add coaches and services. Only admins can edit, stop or delete coaches and services, delete trips, approve pay, and change pay rules and the executives list.</p>' : '') + '</div></div>';
+        '<div><label for="sf-r">Role</label><select id="sf-r"><option value="executive">Command Center Executive</option><option value="shareholder">Share Holder (view only)</option><option value="admin">Admin</option></select></div><div style="align-self:end"><button class="btn g">Add person</button></div><p class="err full" id="sf-err"></p></form>' +
+        '<p class="sub"><b>Command Center Executives</b> can add and edit trips, pilots, charging, bonuses and deductions, and add coaches, services and stations. <b>Share Holders</b> can see every tab and download Excel and PDF reports, but cannot add, edit or delete anything. <b>Admins</b> can do everything, including editing, stopping or deleting coaches and services, deleting trips, and changing the pay day and who can sign in.</p>' : '') + '</div></div>';
     main.innerHTML = h;
     if ($('s-save')) $('s-save').onclick = function () {
       after(sb.from('pay_settings').update({ weekly_pay_day: +$('s-wd').value, monthly_pay_day: +$('s-md').value, updated_by: S.email, updated_at: new Date().toISOString() }).eq('id', 1).select(), 'Pay day saved');
     };
-    main.querySelectorAll('[data-staff]').forEach(function (b) { b.onclick = function () { after(sb.from('pilot_staff').update({ active: b.dataset.on === '1' }).eq('email', b.dataset.staff).select(), 'Executive updated'); }; });
+    main.querySelectorAll('[data-staff]').forEach(function (b) { b.onclick = function () { after(sb.from('pilot_staff').update({ active: b.dataset.on === '1' }).eq('email', b.dataset.staff).select(), 'Updated'); }; });
     if ($('sf')) $('sf').addEventListener('submit', function (e) {
       e.preventDefault(); var em = $('sf-e').value.trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { $('sf-err').textContent = 'Please enter a valid email.'; return; }
-      after(sb.from('pilot_staff').upsert({ email: em, full_name: $('sf-n').value.trim() || null, role: $('sf-r').value, active: true }).select(), 'Executive added', 'sf-err');
+      after(sb.from('pilot_staff').upsert({ email: em, full_name: $('sf-n').value.trim() || null, role: $('sf-r').value, active: true }).select(), 'Added', 'sf-err');
     });
   }
 

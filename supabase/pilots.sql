@@ -2,13 +2,14 @@
 -- Safe to run again: it only adds what is missing and never deletes data.
 --
 -- Who can see anything: only emails listed in public.pilot_staff.
+-- Roles: admin, executive (Command Center Executive) and shareholder (Share Holder: view only, can't add, edit or delete).
 -- Anyone else who signs in (for example a Download Center visitor) sees nothing.
 
 -- 0. Staff list --------------------------------------------------------------
 create table if not exists public.pilot_staff (
   email      text primary key check (email = lower(email)),
   full_name  text,
-  role       text not null default 'executive' check (role in ('admin', 'executive')),
+  role       text not null default 'executive' check (role in ('admin', 'executive', 'shareholder')),
   active     boolean not null default true,
   created_at timestamptz not null default now()
 );
@@ -23,6 +24,25 @@ create or replace function public.pilot_is_admin() returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.pilot_staff s
                  where s.active and s.role = 'admin' and s.email = lower(coalesce(auth.jwt() ->> 'email', '')));
+$$;
+
+-- 4 Dec 2026: Share Holders (role 'shareholder') can sign in and see everything, but cannot add, edit or delete.
+-- This only widens the allowed role names; existing staff rows are untouched.
+do $$
+declare c text;
+begin
+  for c in select conname from pg_constraint
+           where conrelid = 'public.pilot_staff'::regclass and contype = 'c' and pg_get_constraintdef(oid) ilike '%role%' loop
+    execute format('alter table public.pilot_staff drop constraint %I', c);
+  end loop;
+  alter table public.pilot_staff add constraint pilot_staff_role_check check (role in ('admin', 'executive', 'shareholder'));
+end $$;
+
+-- Admins and Command Center Executives can add and change data. Share Holders can only look.
+create or replace function public.pilot_can_write() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.pilot_staff s
+                 where s.active and s.role in ('admin', 'executive') and s.email = lower(coalesce(auth.jwt() ->> 'email', '')));
 $$;
 
 -- 1. Pilots, coaches, services ------------------------------------------------
@@ -313,14 +333,14 @@ alter table public.pay_items         enable row level security;
 do $$
 declare t text;
 begin
-  -- staff: read and write day-to-day data
+  -- everyone on the list can read; admins and executives (not Share Holders) can add and change day-to-day data
   foreach t in array array['pilots','coaches','services','trips','pilot_adjustments'] loop
     execute format('drop policy if exists "staff read" on public.%I', t);
     execute format('drop policy if exists "staff insert" on public.%I', t);
     execute format('drop policy if exists "staff update" on public.%I', t);
     execute format('create policy "staff read" on public.%I for select to authenticated using (public.pilot_is_staff())', t);
-    execute format('create policy "staff insert" on public.%I for insert to authenticated with check (public.pilot_is_staff())', t);
-    execute format('create policy "staff update" on public.%I for update to authenticated using (public.pilot_is_staff()) with check (public.pilot_is_staff())', t);
+    execute format('create policy "staff insert" on public.%I for insert to authenticated with check (public.pilot_can_write())', t);
+    execute format('create policy "staff update" on public.%I for update to authenticated using (public.pilot_can_write()) with check (public.pilot_can_write())', t);
   end loop;
   -- staff may read these; only admins change them
   foreach t in array array['pilot_staff','pay_settings','pay_locks','pilot_change_log','pay_items'] loop
@@ -329,8 +349,15 @@ begin
   end loop;
 end $$;
 
+-- 4 Dec 2026: Settings is for admins only. Others can read only their own sign-in row (to know their role),
+-- not the list of everyone who can sign in.
+drop policy if exists "staff read" on public.pilot_staff;
+drop policy if exists "own row read" on public.pilot_staff;
+create policy "own row read" on public.pilot_staff for select to authenticated
+  using (public.pilot_is_admin() or (active and email = lower(coalesce(auth.jwt() ->> 'email', ''))));
+
 drop policy if exists "staff delete" on public.pilot_adjustments;
-create policy "staff delete" on public.pilot_adjustments for delete to authenticated using (public.pilot_is_staff());
+create policy "staff delete" on public.pilot_adjustments for delete to authenticated using (public.pilot_can_write());
 drop policy if exists "admin delete" on public.trips;
 create policy "admin delete" on public.trips for delete to authenticated using (public.pilot_is_admin());
 
@@ -366,7 +393,7 @@ grant select, insert, update, delete on public.pilot_staff to authenticated;
 grant select, update on public.pay_settings to authenticated;
 grant select, insert, delete on public.pay_locks to authenticated;
 grant select on public.pilot_change_log, public.pay_items to authenticated;
-grant execute on function public.pilot_is_staff(), public.pilot_is_admin() to authenticated;
+grant execute on function public.pilot_is_staff(), public.pilot_is_admin(), public.pilot_can_write() to authenticated;
 grant all on public.pilot_staff, public.pilots, public.coaches, public.services, public.trips,
              public.pilot_adjustments, public.pay_settings, public.pay_locks, public.pilot_change_log, public.pay_items to service_role;
 revoke all on public.pilot_staff, public.pilots, public.coaches, public.services, public.trips,
@@ -412,7 +439,7 @@ create policy "pilot docs staff read" on storage.objects for select to authentic
   using (bucket_id = 'pilot-docs' and public.pilot_is_staff());
 drop policy if exists "pilot docs staff upload" on storage.objects;
 create policy "pilot docs staff upload" on storage.objects for insert to authenticated
-  with check (bucket_id = 'pilot-docs' and public.pilot_is_staff());
+  with check (bucket_id = 'pilot-docs' and public.pilot_can_write());
 drop policy if exists "pilot docs admin delete" on storage.objects;
 create policy "pilot docs admin delete" on storage.objects for delete to authenticated
   using (bucket_id = 'pilot-docs' and public.pilot_is_admin());
@@ -422,13 +449,13 @@ alter table public.pilot_documents enable row level security;
 drop policy if exists "staff read" on public.pilot_doc_types;
 create policy "staff read" on public.pilot_doc_types for select to authenticated using (public.pilot_is_staff());
 drop policy if exists "staff insert" on public.pilot_doc_types;
-create policy "staff insert" on public.pilot_doc_types for insert to authenticated with check (public.pilot_is_staff());
+create policy "staff insert" on public.pilot_doc_types for insert to authenticated with check (public.pilot_can_write());
 drop policy if exists "staff update" on public.pilot_doc_types;
-create policy "staff update" on public.pilot_doc_types for update to authenticated using (public.pilot_is_staff()) with check (public.pilot_is_staff());
+create policy "staff update" on public.pilot_doc_types for update to authenticated using (public.pilot_can_write()) with check (public.pilot_can_write());
 drop policy if exists "staff read" on public.pilot_documents;
 create policy "staff read" on public.pilot_documents for select to authenticated using (public.pilot_is_staff());
 drop policy if exists "staff insert" on public.pilot_documents;
-create policy "staff insert" on public.pilot_documents for insert to authenticated with check (public.pilot_is_staff());
+create policy "staff insert" on public.pilot_documents for insert to authenticated with check (public.pilot_can_write());
 drop policy if exists "admin delete" on public.pilot_documents;
 create policy "admin delete" on public.pilot_documents for delete to authenticated using (public.pilot_is_admin());
 
@@ -466,13 +493,15 @@ alter table public.trip_charges enable row level security;
 drop policy if exists "staff read" on public.charging_stations;
 create policy "staff read" on public.charging_stations for select to authenticated using (public.pilot_is_staff());
 drop policy if exists "staff insert" on public.charging_stations;
-create policy "staff insert" on public.charging_stations for insert to authenticated with check (public.pilot_is_staff());
+create policy "staff insert" on public.charging_stations for insert to authenticated with check (public.pilot_can_write());
 drop policy if exists "admin update" on public.charging_stations;
 create policy "admin update" on public.charging_stations for update to authenticated using (public.pilot_is_admin()) with check (public.pilot_is_admin());
 drop policy if exists "admin delete" on public.charging_stations;
 create policy "admin delete" on public.charging_stations for delete to authenticated using (public.pilot_is_admin());
 drop policy if exists "staff all" on public.trip_charges;
-create policy "staff all" on public.trip_charges for all to authenticated using (public.pilot_is_staff()) with check (public.pilot_is_staff());
+create policy "staff all" on public.trip_charges for all to authenticated using (public.pilot_can_write()) with check (public.pilot_can_write());
+drop policy if exists "staff read" on public.trip_charges;
+create policy "staff read" on public.trip_charges for select to authenticated using (public.pilot_is_staff());
 
 grant select, insert, update, delete on public.charging_stations, public.trip_charges to authenticated;
 grant all on public.charging_stations, public.trip_charges to service_role;
