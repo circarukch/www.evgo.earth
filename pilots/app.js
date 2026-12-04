@@ -24,7 +24,6 @@
   var MONL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   function fmt(s, withDow, withYear) { var d = parse(s); return (withDow ? DOW[d.getUTCDay()] + ' ' : '') + d.getUTCDate() + ' ' + MON[d.getUTCMonth()] + (withYear ? ' ' + d.getUTCFullYear() : ''); }
   function monthName(s) { var d = parse(s); return MONL[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); }
-  function weekLabel(ws) { var we = addDays(ws, 6); return fmt(ws, true) + ' – ' + fmt(we, true, true); }
   function rangeLabel(f, t) { return f === t ? fmt(f, true, true) : fmt(f, true, f.slice(0, 4) !== t.slice(0, 4)) + ' – ' + fmt(t, true, true); }
   // Date range picker: one-tap preset chips, ‹ › to step back/forward, and a calendar (tap first day, then last day).
   function presets() {
@@ -146,9 +145,9 @@
   } else { $('not-ready').hidden = false; return; }
 
   // ---------- state ----------
-  var S = { email: '', admin: false, pilots: [], coaches: [], services: [], staff: [], settings: null, locks: [],
+  var S = { email: '', admin: false, pilots: [], coaches: [], services: [], staff: [], settings: null,
     reg: { from: weekStart(today()), to: addDays(weekStart(today()), 6) }, payMode: 'week',
-    pay: { from: addDays(weekStart(today()), -7), to: addDays(weekStart(today()), -1) }, en: { from: monthStart(today()), to: monthEnd(today()) }, oc: { from: monthStart(today()), to: monthEnd(today()), by: 'day', coach: [], svc: [] }, slipPilot: null, slipMode: 'week', filt: { coach: [], svc: [], pilot: [] } };
+    pay: { from: addDays(weekStart(today()), -7), to: addDays(weekStart(today()), -1) }, en: { from: monthStart(today()), to: monthEnd(today()) }, oc: { from: monthStart(today()), to: monthEnd(today()), by: 'day', coach: [], svc: [] }, filt: { coach: [], svc: [], pilot: [] } };
   function P(id) { for (var i = 0; i < S.pilots.length; i++) if (S.pilots[i].id === id) return S.pilots[i]; return null; }
   function C(id) { for (var i = 0; i < S.coaches.length; i++) if (S.coaches[i].id === id) return S.coaches[i]; return null; }
   function V(id) { for (var i = 0; i < S.services.length; i++) if (S.services[i].id === id) return S.services[i]; return null; }
@@ -166,8 +165,6 @@
   function route(v) { return v ? v.origin + ' → ' + v.destination : '—'; }
   function defRate(cycle) { return Number(cycle === 'monthly' ? S.settings.monthly_rate : S.settings.weekly_rate); }
   function rateFor(p, cycle) { var v = cycle === 'monthly' ? p.monthly_rate : p.weekly_rate; return v != null && v !== '' ? Number(v) : defRate(cycle); }
-  function runOf(id) { for (var i = 0; i < S.locks.length; i++) if (S.locks[i].id === id) return S.locks[i]; return null; }
-  function runLabel(r) { return r ? (r.period_kind === 'month' ? 'Monthly pay' : 'Weekly pay') + ', ' + rangeLabel(r.period_start, r.period_end) : 'a pay run'; }
   // Pay date for dates ending on 'to': weekly = the next chosen weekday after 'to'; monthly = chosen day of the month after 'to'.
   function payDateFor(mode, to) {
     if (mode === 'month') { var n = addMonths(to, 1); return n.slice(0, 8) + pad(Number(S.settings.monthly_pay_day)); }
@@ -180,12 +177,11 @@
       q(sb.from('coaches').select('*').order('reg_no')),
       q(sb.from('services').select('*').order('origin').order('dep_time')),
       q(sb.from('pilot_staff').select('*').order('email')),
-      q(sb.from('pay_settings').select('*').eq('id', 1)),
-      q(sb.from('pay_locks').select('*').order('period_start', { ascending: false }))
+      q(sb.from('pay_settings').select('*').eq('id', 1))
     ]).then(function (r) {
       return q(sb.from('charging_stations').select('*').order('name')).then(function (st) { S.stations = st; S.noEnergy = false; }, function () { S.stations = []; S.noEnergy = true; }).then(function () { return r; });
     }).then(function (r) {
-      S.pilots = r[0]; S.coaches = r[1]; S.services = r[2]; S.staff = r[3]; S.settings = r[4][0] || { weekly_rate: 350, monthly_rate: 450, weekly_pay_day: 1, monthly_pay_day: 1 }; S.locks = r[5];
+      S.pilots = r[0]; S.coaches = r[1]; S.services = r[2]; S.staff = r[3]; S.settings = r[4][0] || { weekly_rate: 350, monthly_rate: 450, weekly_pay_day: 1, monthly_pay_day: 1 };
       var me = S.staff.filter(function (s) { return s.email === S.email; })[0];
       S.admin = !!(me && me.role === 'admin');
       // Share Holders see everything but cannot add, edit or delete (the database enforces this too).
@@ -1643,56 +1639,6 @@
     var img = w.document.images[0];
     var ready = function () { (w.document.fonts && w.document.fonts.ready ? w.document.fonts.ready : Promise.resolve()).then(function () { setTimeout(go, 250); }); };
     if (img && !img.complete) { img.onload = ready; img.onerror = ready; } else ready();
-  }
-
-  // ---------- Pay slip ----------
-  function vSlip() {
-    var wk = S.slipMode === 'week', mode = wk ? 'week' : 'month';
-    var from = S.pay.from, to = S.pay.to;
-    if (!S.slipPilot && S.pilots[0]) S.slipPilot = S.pilots[0].id;
-    var p = P(S.slipPilot);
-    if (!p) { main.innerHTML = '<div class="card"><p class="empty">Add pilots first.</p></div>'; return; }
-    return Promise.all([loadTrips(from, to), loadAdj(from, to), loadItems(from, to)]).then(function (r) {
-      var row = payModel(sortTrips(r[0]), r[1], r[2], mode).filter(function (x) { return x.pilot.id === p.id; })[0] ||
-        { trips: [], adj: [], paid: [], rate: rateFor(p, wk ? 'weekly' : 'monthly'), amount: 0, adjTotal: 0, net: 0, paidTotal: 0 };
-      var payDate = payDateFor(mode, to);
-      var period = rangeLabel(from, to);
-      var paidTrips = row.paid.filter(function (y) { return y.t; }), paidAdj = row.paid.filter(function (y) { return y.a; });
-      var status = !row.trips.length && !row.adj.length ? (row.paid.length ? '<span class="tag t-ok">Paid</span>' : '') : '<span class="tag t-warn">Not yet paid</span>';
-      var h = '<div class="row"><h2>Pay slip</h2><span class="sp"></span><select id="sl-p" aria-label="Pilot">' + opts(S.pilots, p.id, function (x) { return x.full_name; }) + '</select>' +
-        '<select id="sl-m" aria-label="Weekly or monthly"><option value="week"' + (wk ? ' selected' : '') + '>Weekly</option><option value="month"' + (!wk ? ' selected' : '') + '>Monthly</option></select>' +
-        rangeBar('sl', from, to) + '</div>' +
-        '<div class="row"><span class="sp"></span>' + (p.phone ? '<a class="btn g" id="sl-wa" target="_blank" rel="noopener">Share on WhatsApp</a>' : '<span class="sub">Add a mobile number to share on WhatsApp</span>') + '<button class="btn" id="sl-print">Download PDF</button></div>' +
-        '<div class="card slip"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><img src="../assets/evgo-logo.png" alt="EVGO" style="height:28px">' + status + '</div>' +
-        '<h3>' + esc(p.full_name) + '</h3><p class="muted small" style="margin:-4px 0 10px">' + esc(period) + (p.phone ? ' · ' + esc(p.phone) : '') + '</p>' +
-        '<div class="scroll"><table style="margin-bottom:10px"><tr><th>Date</th><th>Service</th><th>Seat</th><th class="r">Amount</th><th></th></tr>' +
-        row.trips.concat(paidTrips).sort(function (a, b) { return a.t.travel_date < b.t.travel_date ? -1 : a.t.travel_date > b.t.travel_date ? 1 : depOf(a.t) < depOf(b.t) ? -1 : 1; }).map(function (y) {
-          return '<tr><td>' + esc(fmt(y.t.travel_date, true)) + '</td><td>' + esc(tripLabel(y.t)) + '</td><td>Pilot ' + y.seat + '</td><td class="r">' + inr(y.item ? y.item.amount : row.rate) + '</td><td>' + (y.item ? '<span class="sub">paid · ' + esc((runOf(y.item.run_id) || {}).period_kind === 'month' ? 'monthly' : 'weekly') + '</span>' : '') + '</td></tr>';
-        }).join('') + '</table></div>' + (row.trips.length + paidTrips.length ? '' : '<p class="empty">No trips in this period.</p>');
-      if (row.paid.length) h += '<div class="ln"><span>Already paid (' + paidTrips.length + ' trip' + (paidTrips.length === 1 ? '' : 's') + (paidAdj.length ? ', with bonuses/deductions' : '') + ')</span><span>' + inr(row.paidTotal) + '</span></div>';
-      if (row.trips.length || row.adj.length) {
-        h += '<div class="ln"><span>Not yet paid: ' + row.trips.length + ' trip' + (row.trips.length === 1 ? '' : 's') + ' × ' + inr(row.rate) + ' (' + (wk ? 'weekly' : 'monthly') + ' amount)</span><span>' + inr(row.amount) + '</span></div>' +
-          row.adj.map(function (a) { return '<div class="ln' + (a.amount < 0 ? ' minus' : '') + '"><span>' + esc(a.reason) + ' (' + esc(fmt(a.on_date)) + ')</span><span>' + inr(a.amount) + '</span></div>'; }).join('') +
-          '<div class="ln tot"><span>To pay' + ' · ' + esc(fmt(payDate, true, true)) + '</span><span>' + inr(row.net) + '</span></div>';
-      } else h += '<div class="ln tot"><span>Total paid</span><span>' + inr(row.paidTotal) + '</span></div>';
-      h += '<p class="sub" style="margin-top:14px">EVGO Private Limited · 38-3-11, Indraneela, Punnammathota, MG Road, Vijayawada 520010</p></div>';
-      main.innerHTML = h;
-      $('sl-p').onchange = function (e) { S.slipPilot = +e.target.value; route_(); };
-      $('sl-m').onchange = function (e) { S.slipMode = e.target.value; route_(); };
-      bindRange('sl', function (f, t) { S.pay = { from: f, to: t }; });
-      $('sl-print').onclick = function () { window.print(); };
-      if ($('sl-wa')) {
-        var lines = ['*EVGO pay slip*', p.full_name, period, ''];
-        if (row.paid.length) lines.push('Already paid: ' + inr(row.paidTotal));
-        if (row.trips.length || row.adj.length) {
-          lines.push('Trips: ' + row.trips.length + ' × ' + inr(row.rate) + ' = ' + inr(row.amount));
-          row.adj.forEach(function (a) { lines.push(a.reason + ': ' + inr(a.amount)); });
-          lines.push('*To pay: ' + inr(row.net) + '* on ' + fmt(payDate, true, true));
-        }
-        lines.push('', 'Trips:'); row.trips.concat(paidTrips).forEach(function (y) { lines.push(fmt(y.t.travel_date, true) + ' ' + tripLabel(y.t)); });
-        $('sl-wa').href = 'https://wa.me/91' + p.phone + '?text=' + encodeURIComponent(lines.join('\n'));
-      }
-    });
   }
 
   // ---------- Suggestions ----------
