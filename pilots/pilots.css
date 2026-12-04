@@ -205,7 +205,7 @@ body.noadm #tabs a[data-v="settings"], body.noadm #tabs a[data-v="activity"], bo
 body.ro a[href^="#lists/"], body.ro a[href^="#stations/"], body.ro #pf button, body.ro #tf,
 body.ro #du, body.ro #dt, body.ro #dt-err, body.ro #cf, body.ro #vf, body.ro #sf2, body.ro #se, body.ro #se2, body.ro #ce, body.ro #af, body.ro #sf, body.ro #s-save,
 body.ro [data-chg], body.ro [data-up], body.ro [data-rm], body.ro [data-deladj], body.ro [data-staff], body.ro [data-svc], body.ro [data-stx],
-body.ro [data-coach], body.ro [data-cant], body.ro [data-delst], body.ro [data-dels], body.ro [data-delc], body.ro [data-deltrip], body.ro #tr-del, body.ro .bulk, body.ro .addbox { display: none !important; }
+body.ro [data-coach], body.ro [data-cant], body.ro [data-delst], body.ro [data-dels], body.ro [data-delc], body.ro [data-deltrip], body.ro #tr-del, body.ro .bulk, body.ro .addbox, body.ro .prf, body.ro [data-pred], body.ro [data-prdel] { display: none !important; }
 .rolesel { width: auto; min-width: 0; padding: 5px 8px; font-size: .88rem; }
 input.seatin{width:130px}
 td.nw{white-space:nowrap}
@@ -276,3 +276,25 @@ td.odoc .sub{margin-bottom:4px}
 .warnt{color:#8a5a00}
 .odrow .chbox{grid-template-columns:minmax(0,1fr)}.chline.odl input{min-width:0}
 .odrow td,.odrow .chbox b{white-space:normal}
+/* Charging station unit prices */
+.sttab tr.propen td{border-bottom-color:transparent;background:#f6fafd}
+.sttab tr.prrow>td{background:#f6fafd;padding-top:0}
+.prh{border:1px solid var(--line);border-radius:12px;background:#fff;padding:12px 14px}
+.prh h4{margin:0 0 8px;font-size:.92rem;color:var(--navy)}
+.prt{width:100%}
+.prt tr.cur td{background:#eefaf2}
+.prf{align-items:flex-end;gap:10px;flex-wrap:wrap}
+.prf .fl{display:flex;flex-direction:column;gap:3px;font-size:.78rem;font-weight:600;color:var(--muted)}
+.prf .fl input{min-width:0;width:150px}
+.prf .prl{align-self:center;color:var(--navy);font-size:.88rem;margin-right:4px}
+.iconbtn.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.btn.sure{background:var(--red);color:#fff;border-color:var(--red)}
+.err .info{color:#8a5a00}
+@media (max-width:640px){.prf .fl{flex:1 1 130px}.prf .fl input{width:100%}.prh{padding:10px}}
+.prh,.prh p,.prt td[colspan]{white-space:normal}
+@media(max-width:820px){.sttab,.sttab>tbody,.sttab>tbody>tr,.sttab>tbody>tr>td{display:block;width:100%}.sttab>tbody>tr:first-child{display:none}
+.sttab>tbody>tr{border-bottom:1px solid var(--line);padding:8px 0}.sttab>tbody>tr>td{border:0;padding:3px 4px;white-space:normal}.sttab>tbody>tr>td.r{text-align:left;padding-top:6px}
+.sttab tr.prrow>td{padding:0 0 8px}.prt,.prt>tbody,.prt>tbody>tr,.prt>tbody>tr>td{display:block;width:100%}.prt>tbody>tr:first-child{display:none}
+.prt>tbody>tr{border-bottom:1px solid var(--line);padding:8px 4px}.prt>tbody>tr>td{border:0;padding:2px 0;white-space:normal}.prt>tbody>tr>td.r{text-align:left}
+.prt td[data-l]:before{content:attr(data-l) ": ";color:var(--muted);font-size:.8rem}}
+@media(max-width:820px){.prt tr.cur{background:#eefaf2}}
