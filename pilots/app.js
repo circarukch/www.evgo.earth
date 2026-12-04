@@ -102,6 +102,13 @@
     return m;
   }
   function q(p) { return p.then(function (r) { if (r.error) throw r.error; return r.data; }); }
+  // The database returns at most 1000 rows per request: read every row in pages of 1000.
+  // make() must return a new query each time, with an order that ends on a unique column (id).
+  function qAll(make) {
+    var out = [];
+    function page(i) { return q(make().range(i, i + 999)).then(function (r) { out = out.concat(r); return r.length === 1000 ? page(i + 1000) : out; }); }
+    return page(0);
+  }
   var CONF_LINE = 'HIGHLY CONFIDENTIAL - Do not share with others.';
   function csv(name, rows) {
     // Every Excel download starts with the confidentiality line.
@@ -190,10 +197,10 @@
   }
   function roleName(r) { return r === 'admin' ? 'Admin' : r === 'shareholder' ? 'Share Holder' : 'Command Center Executive'; }
   function loadTrips(from, to) {
-    return q(sb.from('trips').select('*').gte('travel_date', from).lte('travel_date', to).order('travel_date'));
+    return qAll(function () { return sb.from('trips').select('*').gte('travel_date', from).lte('travel_date', to).order('travel_date').order('id'); });
   }
   function loadAdj(from, to) {
-    return q(sb.from('pilot_adjustments').select('*').gte('on_date', from).lte('on_date', to).order('on_date'));
+    return qAll(function () { return sb.from('pilot_adjustments').select('*').gte('on_date', from).lte('on_date', to).order('on_date').order('id'); });
   }
   function sortTrips(t) {
     return t.sort(function (a, b) {
@@ -815,13 +822,7 @@
   // ---------- Pilots ----------
   // Every completed trip, all time (read in pages of 1000, the most the database returns at once).
   function loadAllPilotSeats() {
-    var out = [];
-    function page(i) {
-      return q(sb.from('trips').select('pilot1_id,pilot2_id,status').eq('status', 'completed').order('id').range(i, i + 999)).then(function (r) {
-        out = out.concat(r); return r.length === 1000 ? page(i + 1000) : out;
-      });
-    }
-    return page(0);
+    return qAll(function () { return sb.from('trips').select('pilot1_id,pilot2_id,status').eq('status', 'completed').order('id'); });
   }
   function vPilots(editId) {
     var ws = weekStart(today());
@@ -1265,7 +1266,7 @@
         var sid = +ek[1], fix = $('se-fix').checked, fixed = 0;
         q(sb.from('services').update(row).eq('id', sid).select()).then(function () {
           if (!fix) return;
-          return Promise.all([q(sb.from('trips').select('id').eq('service_id', sid)), q(sb.from('pay_items').select('trip_id')).catch(noItems)]).then(function (r) {
+          return Promise.all([qAll(function () { return sb.from('trips').select('id').eq('service_id', sid).order('id'); }), q(sb.from('pay_items').select('trip_id')).catch(noItems)]).then(function (r) {
             var paid = {}; r[1].forEach(function (i) { if (i.trip_id) paid[i.trip_id] = 1; });
             return r[0].filter(function (t) { return !paid[t.id]; }).reduce(function (pr, t) {
               return pr.then(function () { return q(sb.from('trips').update({ service_code: row.code, origin: row.origin, destination: row.destination, dep_time: row.dep_time }).eq('id', t.id).select()).then(function () { fixed++; }); });
@@ -1877,7 +1878,7 @@
   }
   function vActivity() {
     var A = S.al || (S.al = { from: weekStart(today()), to: addDays(weekStart(today()), 6), who: [], kind: [], area: [], show: 100 });
-    return q(sb.from('pilot_activity').select('*').gte('at', istIso(A.from)).lte('at', istIso(A.to, true)).order('at', { ascending: false }).limit(5000)).then(function (all) {
+    return qAll(function () { return sb.from('pilot_activity').select('*').gte('at', istIso(A.from)).lte('at', istIso(A.to, true)).order('at', { ascending: false }).order('id', { ascending: false }); }).then(function (all) {
       var nameOf = {}; S.staff.forEach(function (s) { nameOf[s.email] = s.full_name || ''; });
       var emails = {}; S.staff.forEach(function (s) { emails[s.email] = 1; }); all.forEach(function (a) { if (a.email) emails[a.email] = 1; });
       var people = Object.keys(emails).sort().map(function (e) { return { id: e, label: (nameOf[e] ? nameOf[e] + ' · ' : '') + e }; });
