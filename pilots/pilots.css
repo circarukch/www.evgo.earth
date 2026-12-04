@@ -13,7 +13,7 @@ a{color:var(--blue)}
 .top .in{max-width:1200px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:12px}
 .top img{height:30px;display:block}
 .logo-btn{display:block;padding:4px;margin:-4px;border-radius:10px;line-height:0}.logo-btn:hover{background:var(--tint)}.logo-btn:focus-visible{outline:2px solid var(--teal)}
-@media(max-width:520px){/* Home */
+/* Home */
 .hero{display:grid;grid-template-columns:1.1fr 1fr;background:var(--white);border:1px solid var(--line);border-radius:18px;overflow:hidden;margin-bottom:14px}
 .htext{padding:28px 28px 26px;display:flex;flex-direction:column;justify-content:center}.htext h1{font-size:1.9rem;color:var(--navy);margin:0 0 6px}.hdate{margin:0 0 4px;color:var(--teal);font-weight:700;font-size:.9rem}
 .htext .muted{margin:0 0 18px;max-width:440px}.hcta{display:flex;gap:10px;flex-wrap:wrap}.htext .btn{align-self:flex-start}
