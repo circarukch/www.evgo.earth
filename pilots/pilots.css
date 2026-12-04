@@ -264,3 +264,15 @@ td.oc{white-space:nowrap}td.oc b{display:inline-block;width:40px}
 @media(max-width:820px){.pfoot .in{flex-direction:column;align-items:flex-start;padding-bottom:calc(20px + env(safe-area-inset-bottom))}}
 .login-tag{grid-row:3;text-wrap:balance;margin:18px 0 0;max-width:400px;text-align:center;color:#cfe0f3;font-style:italic;font-size:.92rem;line-height:1.5}
 @media print{.pfoot{display:none}}
+/* Odometer (Trip Register, Add a trip, Odometer Statistics) */
+td.odoc{min-width:120px}
+td.odoc .sub{margin-bottom:4px}
+.iconbtn.odo{margin-top:2px;white-space:nowrap}
+.iconbtn.odo.due{border-color:#f0c36d;background:#fff7e6;color:#8a5a00;font-weight:700}
+.chline.odl{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end}
+.chline.odl .fl{white-space:normal}
+@media(max-width:520px){.chline.odl{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.chline.odl>div:first-child{grid-column:auto}.chline.odl .odb{grid-column:1/-1}}
+.lock.odue{background:#fff7e6;border-color:#f0d9a8;color:#8a5a00}
+.warnt{color:#8a5a00}
+.odrow .chbox{grid-template-columns:minmax(0,1fr)}.chline.odl input{min-width:0}
+.odrow td,.odrow .chbox b{white-space:normal}
