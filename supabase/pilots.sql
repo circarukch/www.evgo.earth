@@ -507,6 +507,16 @@ grant select, insert, update, delete on public.charging_stations, public.trip_ch
 grant all on public.charging_stations, public.trip_charges to service_role;
 revoke all on public.charging_stations, public.trip_charges from anon;
 
+-- 11. Seats, occupancy and collection (4 Dec 2026) ---------------------------------
+-- Adds empty columns only; existing coaches and trips are untouched.
+-- coaches.seats = No. of Seats. Each trip keeps the coach's seats at entry (trips.seats), so later
+-- changes to a coach never rewrite old occupancy. Occupancy and ASP are worked out in the portal:
+--   Occupancy = (seats - seats_left) / seats      ASP = collection / (seats - seats_left)
+alter table public.coaches add column if not exists seats int check (seats is null or seats between 1 and 200);
+alter table public.trips   add column if not exists seats int check (seats is null or seats between 1 and 200);
+alter table public.trips   add column if not exists seats_left int check (seats_left is null or seats_left between 0 and 200);
+alter table public.trips   add column if not exists collection numeric(12,2) check (collection is null or (collection >= 0 and collection < 100000000));
+
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
   ('ukch@evgo.earth', 'Uday Circar', 'admin')
