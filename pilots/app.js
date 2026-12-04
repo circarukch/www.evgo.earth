@@ -404,14 +404,13 @@
   ['input', 'change'].forEach(function (ev) { main.addEventListener(ev, function (e) { var t = e.target, form = /^#(add|settings)|\//.test(location.hash);
     if (!e.isTrusted || t.id === 'pl-q' || t.closest('.range, .rpick, .msel, .mselp, .chips')) return;
     if (t.matches('textarea, input[type=text], input[type=number], input[type=tel], input[type=email], input:not([type])') || (form && t.matches('select, input[type=date], input[type=time]'))) S.dirty = true; }); });
-  // ↻ Refresh: reloads the lists and the current page in place. EVGO logo: goes to Home with fresh data.
+  // EVGO logo: goes to Home with fresh data (asks first if something typed is not saved).
   function refreshTo(hash, btn, msg) {
     if (S.dirty && !window.confirm('You have typed something that is not saved yet. Leave anyway? What you typed will be lost.')) return;
     if (btn) btn.classList.add('spin');
     loadRef().then(function () { if (hash && location.hash !== hash) { S.dirty = false; location.hash = hash; } else route_(); if (msg) toast(msg); }, function (e) { toast(friendly(e), true); })
       .then(function () { if (btn) setTimeout(function () { btn.classList.remove('spin'); }, 400); });
   }
-  $('btn-refresh').onclick = function () { if (!this.classList.contains('spin')) refreshTo(null, this, 'Refreshed'); };
   $('btn-home').onclick = function (e) { e.preventDefault(); navClose(); refreshTo('#home'); };
   // ---------- Home ----------
   // Greeting follows India time (IST): morning before 12 noon, afternoon 12 noon to 5 PM, evening from 5 PM. Updates every minute while Home is open.
