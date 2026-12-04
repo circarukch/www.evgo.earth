@@ -94,8 +94,6 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--teal);outline-of
 .seat{display:inline-block;min-width:20px;height:20px;border-radius:5px;text-align:center;line-height:20px;font-size:.7rem;font-weight:800;margin-right:6px;padding:0 4px}
 .s1{background:#d8e9f8;color:var(--blue)}.s2{background:#dff3e6;color:#0f7a55}
 .svc{font-weight:700;color:var(--navy)}.sub{color:var(--muted);font-size:.8rem}
-.wknav{display:flex;align-items:center;gap:6px}
-.wknav b{min-width:150px;text-align:center}
 .form{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 14px}
 .form label,.fl{display:block;font-size:.8rem;font-weight:700;color:var(--muted);margin-bottom:4px}
 .form select,.form input,.form textarea{width:100%}
@@ -109,12 +107,9 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--teal);outline-of
 .empty{color:var(--muted);padding:24px 8px;text-align:center}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 18px;border-radius:99px;font-weight:600;box-shadow:0 10px 30px rgba(11,31,77,.25);z-index:20;max-width:92vw}
 .toast.bad{background:var(--red)}
-.slip{max-width:620px}
-.slip .ln{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px dashed var(--line);gap:12px}
-.slip .tot{font-weight:800;font-size:1.15rem;color:var(--navy);border:0;padding-top:12px}
 .minus{color:var(--red)}
-.login{min-height:100vh;display:grid;place-items:center;background:linear-gradient(160deg,#0b1f4d,#12295e 60%,#0e5a6b);padding:16px}
-.login .box{background:#fff;border-radius:18px;padding:28px;width:min(400px,100%)}
+.login{min-height:100vh;display:grid;place-items:center;background:linear-gradient(160deg,#0b1f4d,#12295e 60%,#0e5a6b);padding:16px;grid-template-rows:1fr auto auto 1fr}
+.login .box{background:#fff;border-radius:18px;padding:28px;width:min(400px,100%);grid-row:2}
 .login-logo{height:38px;margin-bottom:12px}
 .login label{display:block;font-weight:600;font-size:.85rem;margin:12px 0 4px}
 .login input{width:100%}
@@ -163,12 +158,9 @@ tr.older td{background:#fafbfd;font-size:.85rem}
 .iconbtn.del.sure{background:var(--red);color:#fff;border-color:var(--red)}
 .btn.red.sure{background:var(--red);color:#fff;border-color:var(--red)}
 .bulk{background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 12px}
-.chsec{border-top:1px dashed var(--line);padding-top:12px}
-.sec2{font-weight:800;color:var(--navy);margin-bottom:8px}.sec2 .sub{font-weight:400;margin-left:6px}
 .chline{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:10px;align-items:start;margin-bottom:8px}
 .chline select,.chline input{width:100%}
 .chline .iconbtn{margin-top:6px}
-.chfoot{display:flex;justify-content:space-between;align-items:center;gap:10px}.chfoot b{color:var(--navy)}
 @media(max-width:520px){.chline{grid-template-columns:1fr 1fr}.chline>div:first-child{grid-column:1/-1}}
 td.units{white-space:normal;min-width:120px;max-width:200px}
 td.units .sub{margin-bottom:4px}
@@ -218,7 +210,6 @@ body.ro [data-coach], body.ro [data-delst], body.ro [data-dels], body.ro [data-d
 input.seatin{width:130px}
 td.nw{white-space:nowrap}
 /* Occupancy & ASP tab */
-.seg{display:flex;gap:6px;flex-wrap:wrap}
 td.oc{white-space:nowrap}td.oc b{display:inline-block;width:40px}
 .obar{display:inline-block;vertical-align:middle;width:52px;height:8px;border-radius:99px;background:#e9eef5;overflow:hidden}.obar i{display:block;height:100%;border-radius:99px}
 .o-hi .obar i,.obar.o-hi i{background:#16a34a}.obar.o-md i{background:#0a6fb5}.obar.o-lo i{background:#f59e0b}
@@ -271,6 +262,5 @@ td.oc{white-space:nowrap}td.oc b{display:inline-block;width:40px}
 .ptag{margin:0;font-style:italic;font-weight:600;color:var(--navy);font-size:.95rem}
 .pco{margin:0;color:var(--muted);font-size:.8rem}
 @media(max-width:820px){.pfoot .in{flex-direction:column;align-items:flex-start;padding-bottom:calc(20px + env(safe-area-inset-bottom))}}
-.login{grid-template-rows:1fr auto auto 1fr}.login .box{grid-row:2}
 .login-tag{grid-row:3;text-wrap:balance;margin:18px 0 0;max-width:400px;text-align:center;color:#cfe0f3;font-style:italic;font-size:.92rem;line-height:1.5}
 @media print{.pfoot{display:none}}
