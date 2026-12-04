@@ -465,7 +465,7 @@
         '<div class="row">' + msel('coach', S.coaches, f.coach, function (c) { return c.reg_no; }, 'All coaches', 'coaches') +
         msel('svc', S.services, f.svc, svcLabel, 'All services', 'services') +
         msel('pilot', S.pilots, f.pilot, function (p) { return p.full_name; }, 'All pilots', 'pilots') + (f.coach.length + f.svc.length + f.pilot.length ? '<button type="button" class="linkbtn" id="fl-clear">Clear filters</button>' : '') + '<span class="sp"></span>' +
-        '<button class="btn g" id="dl">Download Excel</button><a class="btn" href="#add">+ Add trip</a></div>' +
+        '<button class="btn g" id="dl">Download Excel</button><button class="btn g" id="tr-pdf"' + (list.length ? '' : ' disabled') + '>Download PDF</button>' + (S.ro ? '' : '<a class="btn" href="#add">+ Add trip</a>') + '</div>' +
         (lk ? '<div class="lock">✓ Some trips in these dates are already paid, so they can\'t be changed (shown as Paid).</div>' : '') +
         '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + (EN ? kpi(units(list.reduce(function (n, t) { return n + tu(t); }, 0)), 'Units charged (kWh)') : kpi(done.reduce(function (n, t) { return n + (t.pilot2_id ? 2 : 1); }, 0), 'Pilot trips (paid per trip)')) + '</div>' +
         (function (o) { return '<div class="grid k3">' + kpi(pctS(o.pct), 'Occupancy' + (o.n ? ' · ' + o.sold.toLocaleString('en-IN') + ' of ' + o.seats.toLocaleString('en-IN') + ' seats sold' : '')) + kpi(o.nc ? inr2(o.col) : '—', 'Collection' + (o.nc ? ' · ' + o.nc + ' trip' + (o.nc > 1 ? 's' : '') : '')) + kpi(inr2(o.asp), 'ASP (average selling price) · Including Commission and GST') + '</div>'; })(occSum(done));
@@ -556,6 +556,36 @@
           rows.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], tripCode(t), hhmm(depOf(t)), tripRoute(t), (C(t.coach_id) || {}).reg_no, p1.full_name, p1.phone, p2.full_name || '', p2.phone || '', seatsOf(t) || '', t.seats_left == null ? '' : t.seats_left, o ? o.sold : '', o ? Math.round(o.pct * 10) / 10 : '', t.collection == null ? '' : Number(t.collection), o && o.asp != null ? Math.round(o.asp * 100) / 100 : '', tu(t) || '', (CH[t.id] || []).map(function (c) { return ((ST(c.station_id) || {}).name || '?') + ' ' + Number(c.units); }).join('; '), t.remarks || '', t.edit_count || 0]);
         });
         csv('EVGO-trips-' + ws + '.csv', rows);
+      };
+      // Trip Register PDF: same dates and filters as on screen.
+      $('tr-pdf').onclick = function () {
+        if (!list.length) return;
+        var nd = Math.round((parse(we) - parse(ws)) / 864e5) + 1, os = occSum(done), ut = list.reduce(function (n, t) { return n + tu(t); }, 0);
+        var fl = [];
+        if (f.coach.length) fl.push('Coach: ' + f.coach.map(function (id) { return (C(+id) || {}).reg_no; }).join(', '));
+        if (f.svc.length) fl.push('Service: ' + f.svc.map(function (id) { var v = V(+id); return v ? svcLabel(v) : ''; }).join(', '));
+        if (f.pilot.length) fl.push('Pilot: ' + f.pilot.map(function (id) { return pname(+id); }).join(', '));
+        var cols = 9 + (EN ? 1 : 0), n = 0, last = '';
+        var tb = '<table class="t trr"><tr><th class="n">#</th><th>Dep</th><th>Route · service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th class="r">Occupancy</th><th class="r">Collection</th><th class="r">ASP<div style="font-size:7.5px;font-weight:500;text-transform:none;letter-spacing:0">incl. Commission &amp; GST</div></th>' + (EN ? '<th class="r">Units (kWh)</th>' : '') + '</tr>';
+        list.forEach(function (t) {
+          if (t.travel_date !== last) { last = t.travel_date; var k = list.filter(function (x) { return x.travel_date === last; }).length; tb += '<tr class="dy"><td colspan="' + cols + '">' + esc(fmt(last, true, true)) + ' · ' + k + ' trip' + (k > 1 ? 's' : '') + '</td></tr>'; }
+          var o = occ(t);
+          tb += '<tr><td class="n">' + (++n) + '</td><td class="nw"><b>' + esc(hhmm(depOf(t))) + '</b></td><td><span class="nw">' + esc(tripRoute(t)) + '</span><div class="m">' + esc(tripCode(t)) + (t.remarks ? ' · ' + esc(t.remarks) : '') + '</div></td><td class="nw">' + esc((C(t.coach_id) || {}).reg_no || '') + '</td><td>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? esc(pname(t.pilot2_id)) : '—') + '</td>' +
+            '<td class="r">' + (o ? pctS(o.pct) + '<div class="m">' + o.sold + ' / ' + o.seats + '</div>' : '—') + '</td><td class="r">' + (t.collection != null ? inr2(t.collection) : '—') + '</td><td class="r">' + (o && o.asp != null ? inr2(o.asp) : '—') + '</td>' +
+            (EN ? '<td class="r">' + (CH[t.id] ? units(tu(t)) + '<div class="m">' + CH[t.id].map(function (c) { return esc((ST(c.station_id) || {}).name || '?'); }).join(', ') + '</div>' : '—') + '</td>' : '') + '</tr>';
+        });
+        tb += '<tr class="tot"><td></td><td colspan="5">Total · ' + list.length + ' trip' + (list.length > 1 ? 's' : '') + '</td><td class="r">' + pctS(os.pct) + (os.n ? '<div class="m">' + os.sold + ' / ' + os.seats + '</div>' : '') + '</td><td class="r">' + (os.nc ? inr2(os.col) : '—') + '</td><td class="r">' + inr2(os.asp) + '</td>' + (EN ? '<td class="r">' + units(ut) + '</td>' : '') + '</tr></table>';
+        openPdf(function (w, logo) {
+          var body = pdfTop(logo, 'Trip Register', rangeLabel(ws, we) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')' + (fl.length ? ' · Filtered' : ''), [['Generated on', genStamp()], ['Prepared by', S.email]]) +
+            (fl.length ? '<p class="m" style="margin:10px 0 0">' + esc(fl.join(' · ')) + '</p>' : '') +
+            '<div class="kp"><div><span>Trips done</span><b>' + done.length + '</b><i>one-way runs</i></div><div><span>Coaches used</span><b>' + Object.keys(coaches).length + '</b><i>coaches</i></div><div><span>Pilots worked</span><b>' + Object.keys(people).length + '</b><i>' + done.reduce(function (k, t) { return k + (t.pilot2_id ? 2 : 1); }, 0) + ' pilot trips</i></div><div><span>' + (EN ? 'Units charged' : 'Occupancy') + '</span><b>' + (EN ? units(ut) : pctS(os.pct)) + '</b><i>' + (EN ? 'kWh' : 'seats sold ÷ seats') + '</i></div></div>' +
+            '<div class="kp kp2"><div><span>Occupancy</span><b>' + pctS(os.pct) + '</b><i>' + (os.n ? os.sold + ' of ' + os.seats + ' seats sold' : 'no seat data') + '</i></div><div><span>Collection</span><b>' + (os.nc ? inr2(os.col) : '—') + '</b><i>' + os.nc + ' trip' + (os.nc === 1 ? '' : 's') + '</i></div><div><span>ASP</span><b>' + inr2(os.asp) + '</b><i>Including Commission and GST</i></div><div><span>Seats left over</span><b>' + (os.n ? os.seats - os.sold : '—') + '</b><i>' + (os.n ? 'on ' + os.n + ' trips' : '') + '</i></div></div>' +
+            '<h2>Trips</h2>' + tb +
+            '<p class="note">Occupancy = (seats − seats left over) ÷ seats. ASP = collection ÷ seats sold, Including Commission and GST. Units (kWh) as recorded by the Command Center.</p>' +
+            pdfSign([['Prepared by', 'Command Center'], ['Checked by', 'Operations'], ['Approved by', 'Authorised signatory']]) +
+            '<footer><span>EVGO Private Limited · Trip Register · ' + esc(rangeLabel(ws, we)) + '</span><span>Computer-generated report</span></footer>';
+          pdfOut(w, 'EVGO Trip Register ' + ws + ' to ' + we, body);
+        });
       };
     });
   }
@@ -1460,6 +1490,7 @@
       '.meta{border-collapse:collapse;font-size:10.5px}.meta td{padding:2px 0 2px 14px;white-space:nowrap}.meta td:first-child{color:#4b5875}.meta td:last-child{font-weight:700;text-align:right}' +
       '.kp{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0 6px}.kp div{border:1px solid #e3e8f0;border-radius:10px;padding:10px 12px;background:#f6f9fc}.kp span{display:block;color:#4b5875;font-size:10px;text-transform:uppercase;letter-spacing:.05em}.kp b{display:block;font-size:18px;color:#0b1f4d;margin:2px 0}.kp i{font-style:normal;color:#4b5875;font-size:10px}' +
       '.kp div:first-child{background:#0b1f4d;border-color:#0b1f4d}.kp div:first-child span,.kp div:first-child i{color:#b9c7e4}.kp div:first-child b{color:#fff}' +
+      '.kp2{margin-top:0}.kp2 div:first-child{background:#e6f6ef;border-color:#cfe9e0}.kp2 div:first-child span,.kp2 div:first-child i{color:#4b5875}.kp2 div:first-child b{color:#0b1f4d}.trr td{font-size:9.5px;padding:5px 6px}.trr th{padding:6px;font-size:8.5px}.nw{white-space:nowrap}.t tr.dy td{background:#eef3fa!important;font-weight:800;color:#0b1f4d;padding:5px 8px;font-size:10.5px}' +
       'h2{font-size:13px;color:#0b1f4d;margin:20px 0 8px;padding-bottom:4px;border-bottom:2px solid #12a08a;display:inline-block}' +
       '.t{width:100%;border-collapse:collapse}.t th{background:#0b1f4d;color:#fff;font-size:9.5px;text-transform:uppercase;letter-spacing:.05em;padding:7px 8px;text-align:left}.t th:first-child{border-radius:6px 0 0 6px}.t th:last-child{border-radius:0 6px 6px 0}' +
       '.t td{padding:7px 8px;border-bottom:1px solid #e3e8f0;vertical-align:top}.t tr:nth-child(even) td{background:#f8fafc}.t tr{page-break-inside:avoid}.r{text-align:right;white-space:nowrap}.c{text-align:center}.n{width:26px;color:#4b5875}.m{color:#4b5875;font-size:10px}.neg{color:#c2410c}' +
