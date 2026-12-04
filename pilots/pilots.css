@@ -172,3 +172,10 @@ body.ro #du, body.ro #dt, body.ro #dt-err, body.ro #cf, body.ro #vf, body.ro #sf
 body.ro [data-chg], body.ro [data-up], body.ro [data-rm], body.ro [data-deladj], body.ro [data-staff], body.ro [data-svc], body.ro [data-stx],
 body.ro [data-coach], body.ro [data-delst], body.ro [data-dels], body.ro [data-delc], body.ro [data-deltrip], body.ro #tr-del, body.ro .bulk, body.ro .addbox { display: none !important; }
 .rolesel { width: auto; min-width: 0; padding: 5px 8px; font-size: .88rem; }
+/* Occupancy and ASP (trip form) */
+.occbox{display:flex;gap:10px;align-items:stretch}.occbox:empty{display:none}
+.occbox>div{flex:1;background:#eef7f4;border:1px solid #cfe9e0;border-radius:12px;padding:8px 12px;display:flex;flex-direction:column}
+.occbox span{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}.occbox b{font-size:1.35rem;color:var(--navy)}.occbox small{color:var(--muted);font-size:.8rem}
+.occbox .err{align-self:center}
+input.seatin{width:130px}
+td.nw{white-space:nowrap}
