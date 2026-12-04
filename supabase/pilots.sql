@@ -772,6 +772,40 @@ begin
 end $$;
 create index if not exists trips_coach_date_idx on public.trips (coach_id, travel_date);
 
+-- 16. Unit price (Rs per kWh, excluding GST) for each charging station, with effect from a date (4 Dec 2026) ---------
+-- Adds a new table only; existing stations and charging entries are untouched.
+-- A station's price can change many times. Each price applies from its "with effect from" date until the
+-- next price for that station starts. The cost of a charging entry = units (kWh) x the price in effect on
+-- the trip's travel date, so adding a new price never changes the cost of charging recorded before that date.
+-- Only the Admin can add, correct or remove a price. Everyone who can sign in can see the prices.
+-- Every add, correction and removal goes to the Activity Log.
+create table if not exists public.station_prices (
+  id          bigint generated always as identity primary key,
+  station_id  bigint not null references public.charging_stations (id) on delete cascade,
+  price       numeric(8,2) not null check (price > 0 and price < 1000),
+  from_date   date not null,
+  note        text check (note is null or length(note) <= 200),
+  created_by  text default lower(auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now()
+);
+create unique index if not exists station_prices_uq on public.station_prices (station_id, from_date);
+
+drop trigger if exists z_activity on public.station_prices;
+create trigger z_activity after insert or update or delete on public.station_prices for each row execute function public.pilot_activity_track();
+
+alter table public.station_prices enable row level security;
+drop policy if exists "staff read" on public.station_prices;
+create policy "staff read" on public.station_prices for select to authenticated using (public.pilot_is_staff());
+drop policy if exists "admin insert" on public.station_prices;
+create policy "admin insert" on public.station_prices for insert to authenticated with check (public.pilot_is_admin());
+drop policy if exists "admin update" on public.station_prices;
+create policy "admin update" on public.station_prices for update to authenticated using (public.pilot_is_admin()) with check (public.pilot_is_admin());
+drop policy if exists "admin delete" on public.station_prices;
+create policy "admin delete" on public.station_prices for delete to authenticated using (public.pilot_is_admin());
+revoke all on public.station_prices from anon, authenticated;
+grant select, insert, update, delete on public.station_prices to authenticated;
+grant all on public.station_prices to service_role;
+
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
   ('ukch@evgo.earth', 'Uday Circar', 'admin')
