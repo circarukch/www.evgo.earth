@@ -1850,7 +1850,7 @@
           '<td class="ald">' + esc(actText(a, all)) + (dev || a.ip ? '<div class="sub">' + esc(dev) + (a.ip ? (dev ? ' · ' : '') + 'IP ' + esc(a.ip) : '') + '</div>' : '') + '</td></tr>';
       }).join('');
       var h = '<div class="row"><h2>Activity Log</h2><span class="sp"></span><button class="btn g" id="al-dl"' + (list.length ? '' : ' disabled') + '>Download Excel</button><button class="btn" id="al-pdf"' + (list.length ? '' : ' disabled') + '>Download PDF</button></div>' +
-        '<p class="sub" style="margin:-6px 0 12px">Who signed in, what they downloaded and what they added, edited or deleted. Times are India time (IST). Only Admins can see this page, and entries can never be changed or deleted.</p>' +
+        '<p class="sub" style="margin:-6px 0 12px">Who signed in, what they downloaded and what they added, edited or deleted. Times are India time (IST). Only Admins can see this page, and entries can never be changed or deleted. Entries older than 90 days are removed automatically.</p>' +
         rangeBar('al', A.from, A.to) +
         '<div class="row" style="margin-top:10px">' + msel('alw', people, A.who, function (x) { return x.label; }, 'Everyone', 'people') + msel('alk', kinds, A.kind, function (x) { return x.label; }, 'All activity', 'types') +
         msel('ala', areaList, A.area, function (x) { return x.label; }, 'All sections', 'sections') + (filtered ? '<button class="linkbtn" id="al-clear">Clear filters</button>' : '') + '</div>' +
