@@ -633,7 +633,8 @@ grant select, insert on public.pilot_activity to service_role;
 
 -- 13. Suggestions (4 Dec 2026) ---------------------------------------------------------
 -- Anyone who can sign in (Admin, Command Center Executive, Share Holder) can suggest a new feature or a change.
--- Only the Admin can accept or reject a suggestion (with an optional reason) and tick it as executed.
+-- Only the Admin can accept or reject a suggestion (with an optional reason), tick it as executed, or switch it
+-- between Pending, Accepted, Rejected and Executed at any time.
 -- Nobody can edit someone's words or delete a suggestion. Every add and status change goes to the Activity Log.
 -- Adds a new table only; existing data is untouched.
 create table if not exists public.pilot_suggestions (
@@ -678,13 +679,11 @@ begin
   new.id := old.id; new.created_at := old.created_at; new.created_by := old.created_by; new.created_name := old.created_name;
   new.kind := old.kind; new.page := old.page; new.title := old.title; new.details := old.details;
   new.reason := nullif(btrim(coalesce(new.reason, '')), '');
-  if new.status = 'executed' and old.status not in ('accepted', 'executed') then
-    raise exception 'Only an accepted suggestion can be marked as executed.';
-  end if;
   if new.status = 'pending' then
     new.reason := null; new.decided_by := null; new.decided_name := null; new.decided_at := null;
-  elsif new.status in ('accepted', 'rejected') and new.status <> old.status and not (new.status = 'accepted' and old.status = 'executed') then
-    -- a new decision (unticking Executed keeps the original acceptance)
+  elsif (new.status in ('accepted', 'rejected') and new.status <> old.status and not (new.status = 'accepted' and old.status = 'executed'))
+     or (new.status = 'executed' and old.status in ('pending', 'rejected')) then
+    -- a new decision (the Admin can switch freely; unticking Executed keeps the original acceptance)
     new.decided_by := coalesce(me, 'system (SQL Editor)'); new.decided_at := now();
     new.decided_name := (select nullif(btrim(s.full_name), '') from pilot_staff s where s.email = new.decided_by);
   else
