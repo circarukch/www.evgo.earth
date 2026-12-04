@@ -1399,69 +1399,66 @@
     }; });
   }
 
-  // Operations > Amenities & Tolls: one day at a time. Opens on yesterday, because the wallet statement for a day is
-  // usually ready the next morning. The strip on top shows the last 7 days, with days whose tolls are not entered yet.
+  // Operations > Amenities & Tolls: any dates (same date bar as the reports; opens on yesterday, because the wallet
+  // statement for a day is usually ready the next morning). Tolls are entered day by day in the "Tolls by day" table.
   function vAmen() {
     if (S.noAmen) { main.innerHTML = '<div class="row"><h2>Amenities &amp; Tolls</h2></div>' + setupNote('Amenities &amp; Tolls'); return; }
-    var A = S.am || (S.am = { day: addDays(today(), -1) }), d = A.day, d0 = addDays(d, -6);
-    return fresh(Promise.all([loadTrips(d0, d), loadTolls(d0, d)])).then(function (r) {
-      var trips7 = r[0].filter(function (t) { return t.status === 'completed'; }), tol7 = {};
-      r[1].forEach(function (x) { tol7[x.on_date] = x; });
-      sortTrips(trips7);
-      var trips = trips7.filter(function (t) { return t.travel_date === d; }), toll = tol7[d] || null;
+    var y = addDays(today(), -1), A = S.am || (S.am = { from: y, to: y }), from = A.from, to = A.to, nd = Math.round((parse(to) - parse(from)) / 864e5) + 1;
+    return fresh(Promise.all([loadTrips(from, to), loadTolls(from, to)])).then(function (r) {
+      var trips = r[0].filter(function (t) { return t.status === 'completed'; }), tol = {};
+      r[1].forEach(function (x) { tol[x.on_date] = x; });
+      sortTrips(trips);
       var amSum = function (l) { return l.reduce(function (n, t) { return n + (amenCost(t) || 0); }, 0); };
-      var strip = '';
-      for (var x = d0; x <= d; x = addDays(x, 1)) {
-        var tx = trips7.filter(function (t) { return t.travel_date === x; }), tl = tol7[x], miss = !tl && x < today() && tx.length, am7 = amSum(tx);
-        strip += '<button type="button" class="amday' + (x === d ? ' on' : '') + (miss ? ' miss' : '') + '" data-amd="' + x + '"><small>' + esc(fmt(x, true)) + '</small><b>' + (tl || am7 ? rup((tl ? Number(tl.amount) : 0) + am7) : '—') + '</b><i>' + (tl ? '✓ Tolls ' + rup(tl.amount) : miss ? 'Tolls not entered' : tx.length ? 'Tolls not entered yet' : 'No trips') + '</i></button>';
-      }
-      var rt = rateOn(d), am = amSum(trips), tl = toll ? Number(toll.amount) : 0, noPax = trips.filter(function (t) { return pax(t) == null; });
-      var nPax = trips.reduce(function (n, t) { return n + (pax(t) || 0); }, 0);
-      // ----- tolls: one amount for the day -----
-      var tEdit = A.tEdit && toll;
-      var tollCard = '<div class="card amtoll"><h3>Tolls · ' + esc(fmt(d, true, true)) + '</h3><p class="muted small" style="margin-top:-4px">One amount for the day: what the toll (FASTag) wallet was debited for ' + esc(fmt(d, true)) + ', covering all tolls, all coaches and all services.</p>' +
-        (toll && !tEdit ? '<div class="tollv"><div><b>' + rate2(toll.amount) + '</b><div class="sub">' + (toll.remarks ? esc(toll.remarks) + ' · ' : '') + 'Entered by ' + esc(sgWho(null, toll.updated_by || toll.created_by)) + (trips.length ? ' · ' + rup(tl / trips.length) + ' per trip (' + trips.length + ' trips)' : '') + '</div></div><span class="sp"></span>' +
-          (S.ro ? '' : '<button type="button" class="iconbtn" id="tl-ed">Correct</button> <button type="button" class="iconbtn del" id="tl-del">Remove</button>') + '</div>'
-        : S.ro ? '<p class="empty" style="padding:8px 0">Not entered yet.</p>'
-        : '<form id="tl-form" class="row tlf" style="margin:0" novalidate><label class="fl">Amount debited (₹)<input id="tl-amt" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 13020" value="' + (toll ? Number(toll.amount) : '') + '"></label><label class="fl">Remarks<input id="tl-rem" maxlength="300" placeholder="Optional, e.g. 2 wallets" value="' + esc(toll ? toll.remarks || '' : '') + '"></label><button class="btn" id="tl-save">' + (toll ? 'Save changes' : 'Save tolls') + '</button>' + (toll ? '<button type="button" class="btn g" id="tl-x">Cancel</button>' : '') + '</form>' +
-          (d >= today() ? '<p class="sub" style="margin:6px 0 0">Today\'s debit is usually known tomorrow. Enter it from the wallet statement then.</p>' : '')) + '<p class="err" id="tl-err" role="alert"></p></div>';
+      var days = []; for (var x = from; x <= to; x = addDays(x, 1)) days.push(x);
+      var tl = r[1].reduce(function (n, x) { return n + Number(x.amount); }, 0), am = amSum(trips), nPax = trips.reduce(function (n, t) { return n + (pax(t) || 0); }, 0);
+      var noPax = trips.filter(function (t) { return pax(t) == null; }), miss = days.filter(function (d) { return !tol[d] && d < today() && trips.some(function (t) { return t.travel_date === d; }); });
+      // ----- tolls, one line per day -----
+      var tollRow = function (d) {
+        var tx = trips.filter(function (t) { return t.travel_date === d; }), t0 = tol[d], ed = A.tEdit === d, a = amSum(tx), v = t0 ? Number(t0.amount) : 0;
+        var cell = t0 && !ed ? '<b>' + rate2(t0.amount) + '</b>' + (t0.remarks ? '<div class="sub">' + esc(t0.remarks) + '</div>' : '') + '<div class="sub">by ' + esc(sgWho(null, t0.updated_by || t0.created_by)) + '</div>'
+          : S.ro || d > today() ? (d < today() && tx.length ? '<span class="tag t-warn">Not entered</span>' : '<span class="sub">—</span>')
+          : '<form class="tlrow" data-tld="' + d + '" novalidate><input name="a" type="number" inputmode="decimal" min="0" step="any" placeholder="₹ debited" aria-label="Amount debited on ' + esc(fmt(d, true)) + '" value="' + (t0 ? v : '') + '"><input name="r" maxlength="300" placeholder="Remarks (optional)" aria-label="Remarks" value="' + esc(t0 ? t0.remarks || '' : '') + '"><button class="btn sm">' + (t0 ? 'Save' : 'Save tolls') + '</button>' + (t0 ? '<button type="button" class="linkbtn" data-tlx="1">Cancel</button>' : '') + '</form>';
+        return '<tr' + (!t0 && d < today() && tx.length ? ' class="tlmiss"' : '') + '><td class="nw"><b>' + esc(fmt(d, true)) + '</b></td><td class="r">' + tx.length + '</td><td class="tlc">' + cell + '<p class="err" id="tl-err-' + d + '"></p></td>' +
+          '<td class="r">' + (a ? rup(a) : '—') + '</td><td class="r"><b>' + (v + a ? rup(v + a) : '—') + '</b></td><td class="r">' + (tx.length && (t0 || a) ? rup((v + a) / tx.length) : '—') + '</td>' +
+          '<td class="r nw">' + (t0 && !ed && !S.ro ? '<button type="button" class="iconbtn" data-tle="' + d + '">Correct</button> <button type="button" class="iconbtn del" data-tldel="' + t0.id + '">Remove</button>' : '') + '</td></tr>';
+      };
+      var tollCard = '<div class="card amtoll scroll"><h3>Tolls by day</h3><p class="muted small" style="margin-top:-4px">One amount per day: what the toll (FASTag) wallet was debited for that day, covering all tolls, all coaches and all services. Today\'s debit is usually known tomorrow.</p>' +
+        '<table class="tlt"><tr><th>Date</th><th class="r">Trips</th><th>Tolls (wallet debit)</th><th class="r">Amenities</th><th class="r">Total</th><th class="r">Per trip</th><th></th></tr>' + days.slice().reverse().map(tollRow).join('') +
+        (nd > 1 ? '<tr class="total"><td>Total</td><td class="r">' + trips.length + '</td><td>' + rup(tl) + '</td><td class="r">' + rup(am) + '</td><td class="r">' + rup(tl + am) + '</td><td class="r">' + (trips.length ? rup((tl + am) / trips.length) : '—') + '</td><td></td></tr>' : '') + '</table></div>';
       // ----- amenities: worked out from passengers -----
-      var amCard = '<div class="card"><h3>Amenities · ' + esc(fmt(d, true, true)) + '</h3><p class="muted small" style="margin-top:-4px">' + (rt ? 'Budget <b>' + rate2(rt.rate) + ' per passenger</b> (with effect from ' + esc(fmt(rt.from_date, false, true)) + '). ' : '') + 'Passengers = seats − seats left over, from the Trip Register. Nothing to type here.</p>' +
-        (!rt ? '<div class="warn" style="margin-bottom:10px">⚠ No amenity budget in effect on this day. ' + (S.admin ? 'Add one in <a href="#items">Masters &gt; Amenity Budget</a>.' : 'An admin can add it in Masters &gt; Amenity Budget.') + '</div>' : '') +
-        (trips.length ? '<div class="scroll"><table><tr><th>Trip</th><th>Service no.</th><th class="r">Seats</th><th class="r">Passengers</th><th class="r">Amenity cost</th></tr>' + trips.map(function (t) {
-          var p = pax(t), c = amenCost(t);
-          return '<tr><td class="nw"><b>' + esc(amTripLabel(t)) + '</b></td><td class="sub">' + esc(tripCode(t)) + '</td><td class="r">' + (seatsOf(t) || '—') + '</td><td class="r">' + (p == null ? '<span class="tag t-warn">Seats left over not entered</span>' + (S.ro ? '' : ' <a class="iconbtn" href="#add/' + t.id + '">Fix</a>') : p) + '</td><td class="r"><b>' + (c == null ? '—' : rup(c)) + '</b></td></tr>';
-        }).join('') + '<tr class="total"><td>Total</td><td></td><td></td><td class="r">' + nPax + '</td><td class="r">' + rup(am) + '</td></tr></table></div>' : '<p class="empty">No trips on this day.</p>') + '</div>';
-      main.innerHTML = '<div class="row"><h2>Amenities &amp; Tolls</h2><span class="sp"></span><div class="dpick"><button type="button" class="rstep" data-amd="' + addDays(d, -1) + '" aria-label="Previous day">‹</button><input type="date" id="am-day" value="' + d + '" aria-label="Day"><button type="button" class="rstep" data-amd="' + addDays(d, 1) + '" aria-label="Next day">›</button>' +
-        '<span class="chips"><button type="button" class="chip' + (d === addDays(today(), -1) ? ' on' : '') + '" data-amd="' + addDays(today(), -1) + '">Yesterday</button><button type="button" class="chip' + (d === today() ? ' on' : '') + '" data-amd="' + today() + '">Today</button></span></div></div>' +
-        '<p class="muted small" style="margin-top:-6px">Tolls: one amount per day (the wallet debit). Amenities: worked out from passengers × the amenity budget. ' + (S.ro ? 'View only.' : 'Reports &gt; Amenities &amp; Tolls has totals for any dates, with Excel and PDF.') + '</p>' +
-        '<div class="amstrip">' + strip + '</div>' +
-        '<div class="grid k4">' + kpi(rup(tl + am), 'Spent on ' + fmt(d, true)) + kpi(toll ? rup(tl) : '<span style="color:var(--amber)">Not entered</span>', 'Tolls (wallet debit)') + kpi(rup(am), 'Amenities (' + nPax + ' passengers)') + kpi(trips.length && (toll || am) ? rup((tl + am) / trips.length) : '—', 'Per trip (' + trips.length + ' trip' + (trips.length === 1 ? '' : 's') + ')') + '</div>' +
+      var rt = rateOn(to);
+      var amCard = '<div class="card"><h3>Amenities by trip</h3><p class="muted small" style="margin-top:-4px">' + (rt ? 'Budget <b>' + rate2(rt.rate) + ' per passenger</b> (with effect from ' + esc(fmt(rt.from_date, false, true)) + '). ' : '') + 'Amenity cost = passengers × the budget in effect on the travel date. Passengers = seats − seats left over, from the Trip Register. Nothing to type here.</p>' +
+        (trips.some(function (t) { return !rateOn(t.travel_date); }) ? '<div class="warn" style="margin-bottom:10px">⚠ Some of these dates have no amenity budget in effect. ' + (S.admin ? 'Add one in <a href="#items">Masters &gt; Amenity Budget</a>.' : 'An admin can add it in Masters &gt; Amenity Budget.') + '</div>' : '') +
+        (trips.length ? '<div class="scroll"><table><tr><th>Date</th><th>Trip</th><th>Service no.</th><th class="r">Seats</th><th class="r">Passengers</th><th class="r">Budget</th><th class="r">Amenity cost</th></tr>' + trips.map(function (t) {
+          var p = pax(t), c = amenCost(t), rr = rateOn(t.travel_date);
+          return '<tr><td class="nw">' + esc(fmt(t.travel_date, true)) + '</td><td class="nw"><b>' + esc(amTripLabel(t)) + '</b></td><td class="sub">' + esc(tripCode(t)) + '</td><td class="r">' + (seatsOf(t) || '—') + '</td><td class="r">' + (p == null ? '<span class="tag t-warn">Seats left over not entered</span>' + (S.ro ? '' : ' <a class="iconbtn" href="#add/' + t.id + '">Fix</a>') : p) + '</td><td class="r">' + (rr ? rate2(rr.rate) : '—') + '</td><td class="r"><b>' + (c == null ? '—' : rup(c)) + '</b></td></tr>';
+        }).join('') + '<tr class="total"><td>Total</td><td></td><td></td><td></td><td class="r">' + nPax + '</td><td></td><td class="r">' + rup(am) + '</td></tr></table></div>' : '<p class="empty">No trips in these dates.</p>') + '</div>';
+      main.innerHTML = '<div class="row"><h2>Amenities &amp; Tolls</h2><span class="sp"></span>' + rangeBar('am', from, to) + '</div>' +
+        '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Tolls: one amount per day (the wallet debit). Amenities: worked out from passengers × the amenity budget. ' + (S.ro ? 'View only.' : 'Reports &gt; Amenities &amp; Tolls has the breakdowns, with Excel and PDF.') + '</p>' +
+        '<div class="grid k4">' + kpi(rup(tl + am), 'Total spent') + kpi(miss.length && !tl ? '<span style="color:var(--amber)">Not entered</span>' : rup(tl), 'Tolls (wallet debit)') + kpi(rup(am), 'Amenities (' + nPax.toLocaleString('en-IN') + ' passengers)') + kpi(trips.length && (tl || am) ? rup((tl + am) / trips.length) : '—', 'Per trip (' + trips.length + ' trip' + (trips.length === 1 ? '' : 's') + ')') + '</div>' +
+        (miss.length ? '<div class="warn" style="margin-bottom:14px">⚠ Tolls not entered for ' + miss.slice(0, 6).map(function (d) { return fmt(d, true); }).join(', ') + (miss.length > 6 ? ' and ' + (miss.length - 6) + ' more days' : '') + '.</div>' : '') +
         (noPax.length ? '<div class="warn" style="margin-bottom:14px">⚠ ' + noPax.length + ' trip' + (noPax.length > 1 ? 's have' : ' has') + ' no seats left over entered, so ' + (noPax.length > 1 ? 'their' : 'its') + ' amenity cost is not counted.</div>' : '') +
         tollCard + amCard;
-      main.querySelectorAll('[data-amd]').forEach(function (b) { b.onclick = function () { if (S.dirty && !window.confirm('You have typed something that is not saved yet. Leave anyway?')) return; A.day = b.dataset.amd; A.tEdit = false; route_(); }; });
-      (function () { var st = main.querySelector('.amstrip'), on = st && st.querySelector('.on'); if (on && st.scrollWidth > st.clientWidth) st.scrollLeft = on.offsetLeft - st.offsetLeft - st.clientWidth + on.offsetWidth + 8; })();
-      $('am-day').onchange = function () { if (this.value) { A.day = this.value; A.tEdit = false; route_(); } };
+      bindRange('am', function (f, t) { A.from = f; A.to = t; A.tEdit = null; });
       if (S.ro) return;
-      if ($('tl-ed')) $('tl-ed').onclick = function () { A.tEdit = true; vAmen(); };
-      if ($('tl-x')) $('tl-x').onclick = function () { A.tEdit = false; vAmen(); };
-      if ($('tl-del')) $('tl-del').onclick = function () {
-        var b = this;
+      main.querySelectorAll('[data-tle]').forEach(function (b) { b.onclick = function () { A.tEdit = b.dataset.tle; vAmen(); }; });
+      main.querySelectorAll('[data-tlx]').forEach(function (b) { b.onclick = function () { A.tEdit = null; vAmen(); }; });
+      main.querySelectorAll('[data-tldel]').forEach(function (b) { b.onclick = function () {
         if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sure? Tap to remove'; b.classList.add('sure'); setTimeout(function () { if (b.isConnected && b.dataset.sure === '1') { b.dataset.sure = ''; b.textContent = 'Remove'; b.classList.remove('sure'); } }, 5000); return; }
         b.disabled = true;
-        q(sb.from('toll_daily').delete().eq('id', toll.id).select()).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); toast('Tolls removed'); route_(); }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
-      };
-      if ($('tl-form')) $('tl-form').addEventListener('submit', function (e) {
+        q(sb.from('toll_daily').delete().eq('id', +b.dataset.tldel).select()).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); toast('Tolls removed'); route_(); }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
+      }; });
+      main.querySelectorAll('[data-tld]').forEach(function (f) { f.addEventListener('submit', function (e) {
         e.preventDefault();
-        var v = $('tl-amt').value, amt = Number(String(v).replace(/[₹,\s]/g, ''));
-        if (v === '' || !(amt >= 0)) { $('tl-err').textContent = 'Enter the amount debited in ₹.'; return; }
-        var row = { on_date: d, amount: amt, remarks: $('tl-rem').value.trim() || null };
-        $('tl-save').disabled = true;
-        q(toll ? sb.from('toll_daily').update(row).eq('id', toll.id).select() : sb.from('toll_daily').insert(row).select()).then(function (x) {
+        var d = f.dataset.tld, t0 = tol[d], v = f.a.value, amt = Number(String(v).replace(/[₹,\s]/g, '')), el = $('tl-err-' + d), btn = f.querySelector('button');
+        if (v === '' || !(amt >= 0)) { el.textContent = 'Enter the amount debited in ₹.'; return; }
+        var row = { on_date: d, amount: amt, remarks: f.r.value.trim() || null };
+        btn.disabled = true;
+        q(t0 ? sb.from('toll_daily').update(row).eq('id', t0.id).select() : sb.from('toll_daily').insert(row).select()).then(function (x) {
           if (!x || !x.length) throw new Error('permission denied');
-          toast('Tolls ' + rate2(amt) + ' saved for ' + fmt(d, true)); A.tEdit = false; S.dirty = false; return vAmen();
-        }).catch(function (er) { $('tl-save').disabled = false; $('tl-err').textContent = /duplicate|_uq|unique/i.test(er.message || '') ? 'Tolls for this day are already entered. Refresh the page to see them.' : /toll_daily/i.test(er.message || '') && /exist|schema|relation/i.test(er.message || '') ? 'Run the latest pilots.sql in Supabase first.' : friendly(er); });
-      });
+          toast('Tolls ' + rate2(amt) + ' saved for ' + fmt(d, true)); A.tEdit = null; S.dirty = false; return vAmen();
+        }).catch(function (er) { btn.disabled = false; el.textContent = /duplicate|_uq|unique/i.test(er.message || '') ? 'Tolls for this day are already entered. Refresh the page to see them.' : /toll_daily/i.test(er.message || '') && /exist|schema|relation/i.test(er.message || '') ? 'Run the latest pilots.sql in Supabase first.' : friendly(er); });
+      }); });
     });
   }
 
