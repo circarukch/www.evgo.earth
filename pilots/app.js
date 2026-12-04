@@ -1035,8 +1035,8 @@
       else h += '<div class="card scroll"><h3>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h3>' + rowsHtml(periods, by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month', true) + '</div>' +
         '<div class="card"><h3>Calendar</h3><p class="sub" style="margin-top:-4px">Each day shows occupancy and collection. <span class="lg o-hi">85% and above</span> <span class="lg o-md">65–84%</span> <span class="lg o-lo">below 65%</span> <span class="lg o-na">no data</span></p><div class="ocals">' + cal + '</div></div>' +
         '<div class="card scroll"><h3>By service</h3>' + rowsHtml(bySvc, 'Service') + '</div>' +
-        '<div class="grid two"><div class="card scroll"><h3>By route</h3>' + rowsHtml(byRoute, 'Route') + '</div><div class="card scroll"><h3>By departure time</h3>' + rowsHtml(byTime, 'Departs') + '</div></div>' +
-        '<div class="grid two"><div class="card scroll"><h3>By coach</h3>' + rowsHtml(byCoach, 'Coach') + '</div><div class="card scroll"><h3>By day of the week</h3>' + rowsHtml(byDow, 'Day', false) + '</div></div>';
+        '<div class="card scroll"><h3>By route</h3>' + rowsHtml(byRoute, 'Route') + '</div><div class="card scroll"><h3>By departure time</h3>' + rowsHtml(byTime, 'Departs') + '</div>' +
+        '<div class="card scroll"><h3>By coach</h3>' + rowsHtml(byCoach, 'Coach') + '</div><div class="card scroll"><h3>By day of the week</h3>' + rowsHtml(byDow, 'Day', false) + '</div>';
       main.innerHTML = h;
       bindRange('oc', function (f, t) { O.from = f; O.to = t; });
       bindMsel('ocoach', function (v) { O.coach = v; route_(); });
@@ -1060,7 +1060,7 @@
             '.ocg .cd{border-radius:5px;padding:3px 4px;min-height:40px;display:flex;flex-direction:column;line-height:1.15}.ocg .cd b{font-size:8px;color:#4b5875;font-weight:600}.ocg .cd i{font-style:normal;font-weight:800;font-size:10px;color:#0b1f4d}.ocg .cd small{font-size:7.5px;color:#334155}' +
             '.o-hi{background:#dcf5e5}.o-md{background:#e0edfb}.o-lo{background:#fdf0d5}.o-na{background:#f3f5f8}.cd.out{opacity:.35}.lg{display:inline-block;padding:1px 7px;border-radius:99px;font-size:9px;margin-right:4px;color:#334155}</style>' +
             '<div style="page-break-inside:avoid"><h2>Calendar</h2><p class="m" style="margin:0 0 6px">Each day shows occupancy and collection. <span class="lg o-hi">85% and above</span><span class="lg o-md">65–84%</span><span class="lg o-lo">below 65%</span><span class="lg o-na">no data</span></p><div class="pcal"' + (mN > 1 ? '' : ' style="grid-template-columns:1fr;max-width:460px"') + '>' + cal + '</div></div>' +
-            '<h2>By service</h2>' + t(rowsHtml(bySvc, 'Service')) + '<h2>By coach</h2>' + t(rowsHtml(byCoach, 'Coach')) + '<h2>By day of the week</h2>' + t(rowsHtml(byDow, 'Day')) +
+            '<h2>By service</h2>' + t(rowsHtml(bySvc, 'Service')) + '<h2>By route</h2>' + t(rowsHtml(byRoute, 'Route')) + '<h2>By departure time</h2>' + t(rowsHtml(byTime, 'Departs')) + '<h2>By coach</h2>' + t(rowsHtml(byCoach, 'Coach')) + '<h2>By day of the week</h2>' + t(rowsHtml(byDow, 'Day')) +
             '<p class="note">Occupancy = (seats − seats left over) ÷ seats. ASP = collection ÷ seats sold, Including Commission and GST. Trips without seats left over entered are not counted.</p>' +
             '<footer><span>EVGO Private Limited · Occupancy &amp; ASP · ' + esc(rangeLabel(from, to)) + '</span><span>Computer-generated report</span></footer>';
           pdfOut(w, 'EVGO Occupancy ASP ' + from + ' to ' + to, body);
