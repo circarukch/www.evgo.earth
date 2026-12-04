@@ -11,7 +11,11 @@ a{color:var(--blue)}
 .err{color:var(--red);font-size:.88rem;min-height:1.2em;margin:.5em 0 0}
 .top{background:var(--white);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 .top .in{max-width:1200px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:12px}
-.top img{height:30px}
+.top img{height:30px;display:block}
+.logo-btn{position:relative;border:0;background:none;padding:4px;margin:-4px;border-radius:10px;cursor:pointer;line-height:0}.logo-btn:hover{background:var(--tint)}.logo-btn:focus-visible{outline:2px solid var(--teal)}
+.logo-btn .rf{position:absolute;right:-8px;bottom:-4px;width:18px;height:18px;border-radius:50%;background:var(--white);border:1px solid var(--line);color:var(--teal);font-size:12px;line-height:16px;text-align:center;font-weight:800;opacity:0;transition:opacity .15s}
+.logo-btn:hover .rf,.logo-btn:focus-visible .rf,.logo-btn.spin .rf{opacity:1}.logo-btn.spin .rf{animation:rfspin .8s linear infinite}@keyframes rfspin{to{transform:rotate(360deg)}}
+@media(hover:none){.logo-btn .rf{opacity:1}}
 .brand{color:var(--navy)}
 .who{margin-left:auto;font-size:.85rem;color:var(--muted);text-align:right}
 /* Menu: grouped dropdowns on desktop, ☰ menu on phones */
