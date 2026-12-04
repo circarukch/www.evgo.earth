@@ -166,7 +166,7 @@ tr.rsopen td{background:#fff8f5}.rsbox{border:1px dashed var(--red);border-radiu
 @media(max-width:820px){.mselp{position:fixed;left:12px;right:12px;bottom:12px;top:auto;width:auto;max-width:none;padding:16px}.msell{max-height:50vh}.msell .chk{padding:6px 0}.mselb{max-width:none}}
 
 /* Settings tab: admins only. Share Holders: view only. Hide every add / edit / delete control (the database also refuses these changes). */
-body.noadm #tabs a[data-v="settings"], body.ro #tabs a[data-v="add"], body.ro a[href="#add"], body.ro a[href^="#add/"], body.ro a[href="#pilots/new"],
+body.noadm #tabs a[data-v="settings"], body.noadm #tabs a[data-v="activity"], body.ro #tabs a[data-v="add"], body.ro a[href="#add"], body.ro a[href^="#add/"], body.ro a[href="#pilots/new"],
 body.ro a[href^="#lists/"], body.ro a[href^="#stations/"], body.ro #pf button, body.ro #tf,
 body.ro #du, body.ro #dt, body.ro #dt-err, body.ro #cf, body.ro #vf, body.ro #sf2, body.ro #se, body.ro #se2, body.ro #ce, body.ro #af, body.ro #sf, body.ro #s-save,
 body.ro [data-chg], body.ro [data-up], body.ro [data-rm], body.ro [data-deladj], body.ro [data-staff], body.ro [data-svc], body.ro [data-stx],
@@ -189,3 +189,14 @@ td.oc{white-space:nowrap}td.oc b{display:inline-block;width:40px}
 .kpi .n small{font-size:.8rem;font-weight:600;color:var(--muted);margin-left:4px}
 @media(max-width:820px){.ocals{grid-template-columns:1fr}.ocg .cd{min-height:46px}.ocg .cd small{display:none}}
 .thn{font-size:.62rem;font-weight:500;text-transform:none;letter-spacing:0;color:var(--muted);white-space:normal;line-height:1.2}
+
+/* Activity Log (Admin only) */
+.altab td{vertical-align:top}
+.altab .alt{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--navy);font-weight:600}
+.altab .alw{min-width:150px}
+.altab .ald{white-space:normal;min-width:260px;line-height:1.45}
+.altab tr.alday td{background:#eef3f9;font-weight:700;color:var(--navy);font-size:.85rem}
+@media(max-width:820px){.altab,.altab tbody,.altab tr,.altab td{display:block;width:100%}.altab tr:first-child{display:none}
+.altab tr{border-bottom:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:auto 1fr;gap:2px 10px}.altab td{border:0;padding:0;min-width:0!important}
+.altab .alt{grid-row:1}.altab .alw{grid-column:2;grid-row:1}.altab td:nth-child(3){grid-column:1/-1;margin-top:4px}.altab .ald{grid-column:1/-1}
+.altab tr.alday{display:block;padding:0;border:0}.altab tr.alday td{padding:8px 10px;border-radius:8px}}

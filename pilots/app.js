@@ -109,6 +109,22 @@
     a.download = name; document.body.appendChild(a); a.click(); a.remove();
   }
 
+  // ---------- Activity log ----------
+  // Sign-ins, sign-outs and downloads are recorded for the Admin (adds, edits and deletes are recorded by the database itself).
+  // Never blocks or slows the person: if recording fails, the action still happens.
+  function logAct(kind, area, summary, details) {
+    try {
+      var p = Promise.resolve(sb.rpc('pilot_log', { p_kind: kind, p_area: area || null, p_summary: summary || null, p_details: details || null })).then(function () {}, function () {});
+      return Promise.race([p, new Promise(function (res) { setTimeout(res, 2500); })]);
+    } catch (e) { return Promise.resolve(); }
+  }
+  function deviceName(ua) {
+    ua = ua || ''; if (!ua) return '';
+    var os = /iPad/.test(ua) ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' + (/Mobile/.test(ua) ? ' phone' : ' tablet') : /Windows/.test(ua) ? 'Windows' : /Macintosh|Mac OS X/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux' : 'Other device';
+    var br = /Edg\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : 'Browser';
+    return br + ' on ' + os;
+  }
+
   // ---------- Supabase ----------
   var demo = /[?&]demo=1/.test(location.search) && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   var sb;
@@ -233,10 +249,10 @@
     sb.auth.verifyOtp({ email: pendingEmail, token: tok, type: 'email' }).then(function (r) {
       b.disabled = false; b.textContent = 'Sign in';
       if (r.error || !r.data || !r.data.session) { $('err-code').textContent = 'That code is not right or has expired.'; return; }
-      start(r.data.session);
+      start(r.data.session, true);
     }, function () { b.disabled = false; b.textContent = 'Sign in'; $('err-code').textContent = 'Network problem. Please try again.'; });
   });
-  $('btn-out').onclick = function () { idleStop(); sb.auth.signOut().then(function () { location.hash = ''; showLogin(); }); };
+  $('btn-out').onclick = function () { idleStop(); logAct('signout', 'auth', 'Signed out').then(function () { return sb.auth.signOut(); }).then(function () { location.hash = ''; showLogin(); }); };
 
   // ---------- Auto sign-out ----------
   // Signs out after 30 minutes with no activity (in any open tab), with a 1-minute warning.
@@ -257,7 +273,7 @@
   }
   function idleOut() {
     idleStop();
-    sb.auth.signOut().then(null, function () {}).then(function () {
+    logAct('auto_signout', 'auth', 'Signed out automatically after 30 minutes without activity').then(function () { return sb.auth.signOut(); }).then(null, function () {}).then(function () {
       location.hash = ''; showLogin();
       $('err-email').textContent = 'You were signed out after 30 minutes without activity. Enter your email to sign in again.';
     });
@@ -277,15 +293,16 @@
   });
   if (sb.auth.onAuthStateChange) sb.auth.onAuthStateChange(function (ev) { if (ev === 'SIGNED_OUT' && !$('app').hidden) { idleStop(); location.hash = ''; showLogin(); } });
 
-  function start(session) {
+  function start(session, fresh) {
     S.email = (session.user.email || '').toLowerCase();
     q(sb.rpc('pilot_is_staff')).then(function (ok) {
       if (!ok) {
-        sb.auth.signOut();
+        (fresh ? logAct('denied') : Promise.resolve()).then(function () { sb.auth.signOut(); });
         showLogin(); $('err-email').textContent = S.email + ' is not on the list of people who can sign in. Ask the admin to add you.';
         return;
       }
       $('who-email').textContent = S.email;
+      if (fresh) logAct('signin', 'auth', 'Signed in', { device: deviceName(navigator.userAgent), screen: screen.width + '×' + screen.height });
       return loadRef().then(function () {
         $('login').hidden = true; $('app').hidden = false;
         idleStart();
@@ -345,14 +362,35 @@
   }
   function tripLine(t) { return fmt(t.travel_date, true, true) + ' · ' + tripLabel(t) + ' · ' + tripCode(t) + ' · ' + ((C(t.coach_id) || {}).reg_no || ''); }
 
+  // Downloads (Excel, PDF, WhatsApp share) are recorded for the Admin with the report, dates and filters used.
+  var DLS = { 'dl': ['Trip Register', 'Excel', 'reg'], 'tr-pdf': ['Trip Register', 'PDF', 'reg'], 'en-dl': ['Energy', 'Excel', 'en'], 'en-pdf': ['Energy', 'PDF', 'en'],
+    'oc-dl': ['Occupancy & ASP', 'Excel', 'oc'], 'oc-pdf': ['Occupancy & ASP', 'PDF', 'oc'], 'pm-dl': ['Payments', 'Excel', 'pay'], 'pm-pdf': ['Payments', 'PDF', 'pay'],
+    'rs-pdf': ['Reschedule plan', 'PDF', ''], 'rs-wa': ['Reschedule plan', 'WhatsApp share', ''], 'al-dl': ['Activity Log', 'Excel', 'al'], 'al-pdf': ['Activity Log', 'PDF', 'al'] };
+  function dlFilters(k) {
+    var r = k === 'reg' ? S.reg : k === 'en' ? S.en : k === 'oc' ? S.oc : k === 'pay' ? S.pay : k === 'al' ? S.al : null, f = [];
+    var cn = function (l) { return l.map(function (id) { return (C(+id) || {}).reg_no; }).join(', '); }, vn = function (l) { return l.map(function (id) { var v = V(+id); return v ? svcLabel(v) : ''; }).join(', '); };
+    if (k === 'reg') { if (S.filt.coach.length) f.push('Coach: ' + cn(S.filt.coach)); if (S.filt.svc.length) f.push('Service: ' + vn(S.filt.svc)); if (S.filt.pilot.length) f.push('Pilot: ' + S.filt.pilot.map(function (id) { return pname(+id); }).join(', ')); }
+    if (k === 'en' && (S.enSts || []).length) f.push('Station: ' + S.enSts.map(function (id) { return (ST(+id) || {}).name; }).join(', '));
+    if (k === 'oc') { if (S.oc.coach.length) f.push('Coach: ' + cn(S.oc.coach)); if (S.oc.svc.length) f.push('Service: ' + vn(S.oc.svc)); }
+    if (k === 'pay') f.push((S.payMode === 'month' ? 'Monthly' : 'Weekly') + ' amount');
+    if (k === 'al') { if (S.al.who.length) f.push('Person: ' + S.al.who.join(', ')); if (S.al.kind.length) f.push('Type: ' + S.al.kind.map(function (x) { return (AK[x] || [x])[0]; }).join(', ')); if (S.al.area.length) f.push('Section: ' + S.al.area.map(areaName).join(', ')); }
+    return { from: r ? r.from : null, to: r ? r.to : null, filters: f };
+  }
+  main.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button,a'), d = b && DLS[b.id]; if (!d) return;
+    var x = dlFilters(d[2]);
+    logAct('download', d[0], d[0] + ' · ' + d[1] + (x.from ? ' · ' + rangeLabel(x.from, x.to) : '') + (x.filters.length ? ' · ' + x.filters.join(' · ') : ''), { report: d[0], format: d[1], from: x.from, to: x.to, filters: x.filters });
+  }, true);
+
   // ---------- routing ----------
-  var views = { occ: vOcc, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings };
+  var views = { occ: vOcc, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings, activity: vActivity };
   function route_() {
     var h = (location.hash || '#lists').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
     var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'lists';
-    if (!S.admin && v === 'settings') v = 'lists';
+    if (!S.admin && (v === 'settings' || v === 'activity')) v = 'lists'; // Settings and Activity Log are for admins only
     if (S.ro && v === 'add') { v = 'trips'; m = []; } // Share Holders: view only, no adding or editing trips
     document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
+    var on = document.querySelector('#tabs a.on'); if (on && on.scrollIntoView) try { on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {}
     main.innerHTML = '<p class="empty">Loading…</p>';
     Promise.resolve(views[v](m[2])).catch(function (e) { main.innerHTML = '<div class="card"><p class="err">' + esc(friendly(e)) + '</p></div>'; });
     window.scrollTo(0, 0);
@@ -820,6 +858,8 @@
     function re(o) { S.docOpen = o; return loadDocs().then(function (nd) { D = nd; docsCard(p, el, D); }); }
     el.querySelectorAll('[data-view]').forEach(function (b) { b.onclick = function () {
       var d = D.docs.filter(function (x) { return x.id === +b.dataset.view; })[0], w = window.open('', '_blank');
+      var dt = D.types.filter(function (x) { return x.id === d.doc_type_id; })[0];
+      logAct('view', 'pilot_documents', 'Opened ' + (dt ? dt.name : 'document') + ' of ' + p.full_name, { pilot_id: p.id, doc_id: d.id });
       signed(d.path).then(function (u) { if (w) w.location = u; else location.href = u; }).catch(function (e) { if (w) w.close(); toast(friendly(e), true); });
     }; });
     el.querySelectorAll('[data-up]').forEach(function (b) { b.onclick = function () { re(open === 'u' + b.dataset.up ? '' : 'u' + b.dataset.up); }; });
@@ -1599,11 +1639,142 @@
     });
   }
 
+  // ---------- Activity Log (Admin only) ----------
+  // Who signed in and out, what they downloaded and what they added, edited or deleted.
+  // The database lets only an Admin read it, and nobody can change or delete it.
+  var AK = { signin: ['Signed in', 't-ok'], signout: ['Signed out', 't-grey'], auto_signout: ['Auto signed out', 't-grey'], denied: ['Sign-in refused', 't-bad'],
+    download: ['Download', 't-info'], view: ['Viewed document', 't-info'], add: ['Added', 't-ok'], edit: ['Edited', 't-warn'], delete: ['Deleted', 't-bad'] };
+  var AREA = { auth: 'Sign in / out', signin: 'Sign in / out', trips: 'Trips', trip_charges: 'Charging', pilots: 'Pilots', pilot_documents: 'Pilot documents', pilot_doc_types: 'Document types',
+    coaches: 'Coaches', services: 'Services', charging_stations: 'Charging stations', pilot_staff: 'People & roles', pay_settings: 'Pay day', pilot_adjustments: 'Bonuses & deductions' };
+  var AFIELD = { role: 'Role', email: 'Email', weekly_pay_day: 'Weekly pay day', monthly_pay_day: 'Monthly pay day', units: 'Units (kWh)', station_id: 'Station', name: 'Name', place: 'Place',
+    amount: 'Amount', reason: 'Reason', on_date: 'Date', doc_no: 'Number', expires_on: 'Expires on', trip_id: 'Trip', pilot_id: 'Pilot', has_number: 'Has a number', has_expiry: 'Has an expiry date', pay_cycle: 'Paid' };
+  function areaName(a) { return AREA[a] || a || '—'; }
+  function istParts(ts) {
+    var d = new Date(ts), o = { timeZone: 'Asia/Kolkata' };
+    try {
+      return { date: d.toLocaleDateString('en-CA', o), day: d.toLocaleDateString('en-IN', Object.assign({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }, o)),
+        time: d.toLocaleTimeString('en-IN', Object.assign({ hour: 'numeric', minute: '2-digit', hour12: true }, o)).replace(/\b(am|pm)\b/, function (m) { return m.toUpperCase(); }) };
+    } catch (e) { return { date: d.toISOString().slice(0, 10), day: d.toDateString(), time: d.toTimeString().slice(0, 8) }; }
+  }
+  function istIso(day, end) { return new Date(day + (end ? 'T23:59:59.999' : 'T00:00:00.000') + '+05:30').toISOString(); }
+  function aval(k, v) {
+    if (v == null || v === '') return '(blank)';
+    if (k === 'station_id') return (ST(+v) || {}).name || '#' + v;
+    if (k === 'pilot_id') return pname(+v);
+    if (k === 'role') return roleName(v);
+    if (k === 'weekly_pay_day') return DOWL[+v % 7];
+    if (k === 'amount') return inr(v);
+    if (k === 'on_date' || k === 'expires_on') return fmt(v, false, true);
+    if (k === 'has_number' || k === 'has_expiry') return v ? 'Yes' : 'No';
+    return fval(k, v);
+  }
+  function tripIdent(t) {
+    if (!t) return '';
+    var rt = t.origin ? t.origin + ' → ' + t.destination : route(V(t.service_id));
+    return (t.travel_date ? fmt(t.travel_date, true, true) : '') + (t.dep_time ? ' · ' + hhmm(t.dep_time) : '') + ' · ' + rt + (t.coach_id ? ' · ' + ((C(t.coach_id) || {}).reg_no || '') : '');
+  }
+  // One readable line for each entry.
+  function actText(a, all) {
+    var d = a.details || {}, r = d.row || {}, k = a.kind;
+    if (k === 'signin') return 'Signed in' + (d.screen ? ' · screen ' + d.screen : '');
+    if (k === 'signout' || k === 'auto_signout' || k === 'denied' || k === 'download' || k === 'view') return a.summary || AK[k][0];
+    var what = '';
+    if (a.area === 'trips') what = 'Trip ' + tripIdent(r) + (k !== 'edit' ? ' · Pilot 1 ' + pname(r.pilot1_id) + (r.pilot2_id ? ', Pilot 2 ' + pname(r.pilot2_id) : '') : '');
+    else if (a.area === 'trip_charges') {
+      var tr = d.trip; if (!tr && all) { var m = all.filter(function (x) { return x.area === 'trips' && x.details && x.details.row && String(x.details.row.id) === String(r.trip_id); })[0]; tr = m && m.details.row; }
+      what = 'Charging ' + Number(r.units) + ' kWh at ' + ((ST(r.station_id) || {}).name || 'station') + (tr ? ' · trip ' + tripIdent(tr) : ' · trip #' + r.trip_id);
+    }
+    else if (a.area === 'pilots') what = 'Pilot ' + (r.full_name || '') + (k === 'add' && r.phone ? ' · ' + r.phone : '');
+    else if (a.area === 'coaches') what = 'Coach ' + (r.reg_no || '');
+    else if (a.area === 'services') what = 'Service ' + (r.code || '') + (k === 'add' ? ' · ' + hhmm(r.dep_time) + ' ' + r.origin + ' → ' + r.destination : '');
+    else if (a.area === 'charging_stations') what = 'Charging station ' + (r.name || '');
+    else if (a.area === 'pilot_staff') what = 'Sign-in access for ' + (r.email || '') + (k === 'add' ? ' as ' + roleName(r.role) : '');
+    else if (a.area === 'pay_settings') what = 'Pay day';
+    else if (a.area === 'pilot_adjustments') what = (Number(r.amount) < 0 ? 'Deduction ' : 'Bonus ') + inr(r.amount) + ' for ' + pname(r.pilot_id) + ' · ' + (r.reason || '') + (r.on_date ? ' · ' + fmt(r.on_date, false, true) : '');
+    else if (a.area === 'pilot_documents') what = 'Document for ' + pname(r.pilot_id);
+    else if (a.area === 'pilot_doc_types') what = 'Document type ' + (r.name || '');
+    else what = areaName(a.area) + ' #' + (a.row_ref || '');
+    if (k === 'edit') {
+      var ch = Object.keys(d.old || {}).filter(function (x) { return x !== 'id'; }).map(function (x) { return (FIELD[x] || AFIELD[x] || x) + ': ' + aval(x, d.old[x]) + ' → ' + aval(x, r[x]); });
+      if (a.area === 'pilot_staff' && ch.length === 1 && 'active' in (d.old || {})) return (r.active ? 'Restored ' : 'Removed ') + 'sign-in access for ' + r.email;
+      return what + (ch.length ? ' — ' + ch.join('; ') : '');
+    }
+    return what;
+  }
+  function vActivity() {
+    var A = S.al || (S.al = { from: weekStart(today()), to: addDays(weekStart(today()), 6), who: [], kind: [], area: [], show: 100 });
+    return q(sb.from('pilot_activity').select('*').gte('at', istIso(A.from)).lte('at', istIso(A.to, true)).order('at', { ascending: false }).limit(5000)).then(function (all) {
+      var nameOf = {}; S.staff.forEach(function (s) { nameOf[s.email] = s.full_name || ''; });
+      var emails = {}; S.staff.forEach(function (s) { emails[s.email] = 1; }); all.forEach(function (a) { if (a.email) emails[a.email] = 1; });
+      var people = Object.keys(emails).sort().map(function (e) { return { id: e, label: (nameOf[e] ? nameOf[e] + ' · ' : '') + e }; });
+      var kinds = Object.keys(AK).map(function (k) { return { id: k, label: AK[k][0] }; });
+      var areas = {}; all.forEach(function (a) { if (a.area) areas[a.area === 'signin' ? 'auth' : a.area] = 1; });
+      var areaList = Object.keys(areas).sort(function (x, y) { return areaName(x).localeCompare(areaName(y)); }).map(function (x) { return { id: x, label: areaName(x) }; });
+      var list = all.filter(function (a) {
+        return (!A.who.length || A.who.indexOf(a.email) >= 0) && (!A.kind.length || A.kind.indexOf(a.kind) >= 0) && (!A.area.length || A.area.indexOf(a.area === 'signin' ? 'auth' : a.area) >= 0);
+      });
+      var cnt = function (f) { return list.filter(f).length; };
+      var nIn = cnt(function (a) { return a.kind === 'signin'; }), nDl = cnt(function (a) { return a.kind === 'download' || a.kind === 'view'; }), nCh = cnt(function (a) { return a.kind === 'add' || a.kind === 'edit' || a.kind === 'delete'; });
+      var act = {}; list.forEach(function (a) { if (a.email && a.kind !== 'denied') act[a.email] = 1; });
+      var filtered = A.who.length || A.kind.length || A.area.length;
+      var shown = list.slice(0, A.show);
+      var lastDay = '';
+      var rowsH = shown.map(function (a) {
+        var t = istParts(a.at), dev = deviceName(a.device), hd = '';
+        if (t.date !== lastDay) { lastDay = t.date; var nDay = list.filter(function (x) { return istParts(x.at).date === t.date; }).length; hd = '<tr class="alday"><td colspan="4">' + esc(t.day) + ' · ' + nDay + ' entr' + (nDay === 1 ? 'y' : 'ies') + '</td></tr>'; }
+        return hd + '<tr><td class="alt">' + esc(t.time) + '</td><td class="alw"><b>' + esc(nameOf[a.email] || a.email || '—') + '</b>' + (nameOf[a.email] ? '<div class="sub">' + esc(a.email) + '</div>' : '') + (a.role ? '<div class="sub">' + esc(roleName(a.role)) + '</div>' : '') + '</td>' +
+          '<td><span class="tag ' + (AK[a.kind] || ['', 't-grey'])[1] + '">' + esc((AK[a.kind] || [a.kind])[0]) + '</span>' + (a.area && a.area !== 'auth' && a.area !== 'signin' ? '<div class="sub">' + esc(areaName(a.area)) + '</div>' : '') + '</td>' +
+          '<td class="ald">' + esc(actText(a, all)) + (dev || a.ip ? '<div class="sub">' + esc(dev) + (a.ip ? (dev ? ' · ' : '') + 'IP ' + esc(a.ip) : '') + '</div>' : '') + '</td></tr>';
+      }).join('');
+      var h = '<div class="row"><h2>Activity Log</h2><span class="sp"></span><button class="btn g" id="al-dl"' + (list.length ? '' : ' disabled') + '>Download Excel</button><button class="btn" id="al-pdf"' + (list.length ? '' : ' disabled') + '>Download PDF</button></div>' +
+        '<p class="sub" style="margin:-6px 0 12px">Who signed in, what they downloaded and what they added, edited or deleted. Times are India time (IST). Only Admins can see this page, and entries can never be changed or deleted.</p>' +
+        rangeBar('al', A.from, A.to) +
+        '<div class="row" style="margin-top:10px">' + msel('alw', people, A.who, function (x) { return x.label; }, 'Everyone', 'people') + msel('alk', kinds, A.kind, function (x) { return x.label; }, 'All activity', 'types') +
+        msel('ala', areaList, A.area, function (x) { return x.label; }, 'All sections', 'sections') + (filtered ? '<button class="linkbtn" id="al-clear">Clear filters</button>' : '') + '</div>' +
+        '<div class="grid k4">' + kpi(nIn, 'Sign-ins') + kpi(nDl, 'Downloads') + kpi(nCh, 'Data changes') + kpi(Object.keys(act).length, 'People active') + '</div>' +
+        (list.length ? '<div class="card"><div class="scroll"><table class="altab"><tr><th>Time (IST)</th><th>Who</th><th>Activity</th><th>Details · device</th></tr>' + rowsH + '</table></div>' +
+          (list.length > shown.length ? '<div class="row" style="margin:12px 0 0"><span class="sub">Showing ' + shown.length + ' of ' + list.length + '</span><button class="btn g sm" id="al-more">Show more</button></div>' : '') + '</div>'
+          : '<div class="card"><p class="empty">No activity ' + (filtered ? 'matches these filters' : 'in these dates') + '.</p></div>') +
+        (all.length >= 5000 ? '<p class="warn">Only the latest 5,000 entries in these dates are shown. Pick fewer days to see the rest.</p>' : '');
+      main.innerHTML = h;
+      bindRange('al', function (f, t) { A.from = f; A.to = t; A.show = 100; });
+      bindMsel('alw', function (v) { A.who = v; A.show = 100; route_(); });
+      bindMsel('alk', function (v) { A.kind = v; A.show = 100; route_(); });
+      bindMsel('ala', function (v) { A.area = v; A.show = 100; route_(); });
+      if ($('al-clear')) $('al-clear').onclick = function () { A.who = []; A.kind = []; A.area = []; route_(); };
+      if ($('al-more')) $('al-more').onclick = function () { A.show += 200; route_(); };
+      var flt = dlFilters('al').filters;
+      $('al-dl').onclick = function () {
+        var out = [['EVGO Activity Log · ' + rangeLabel(A.from, A.to) + (flt.length ? ' · ' + flt.join(' · ') : '')], ['Generated on ' + genStamp() + ' by ' + S.email], [],
+          ['Date (IST)', 'Time (IST)', 'Email', 'Name', 'Role', 'Activity', 'Section', 'Details', 'Device', 'Browser details', 'IP address']];
+        list.forEach(function (a) { var t = istParts(a.at); out.push([t.date, t.time, a.email || '', nameOf[a.email] || '', a.role ? roleName(a.role) : '', (AK[a.kind] || [a.kind])[0], a.area && a.area !== 'auth' && a.area !== 'signin' ? areaName(a.area) : '', actText(a, all), deviceName(a.device), a.device || '', a.ip || '']); });
+        csv('EVGO-activity-log-' + A.from + '-to-' + A.to + '.csv', out);
+      };
+      $('al-pdf').onclick = function () {
+        openPdf(function (w, logo) {
+          var nd = Math.round((parse(A.to) - parse(A.from)) / 864e5) + 1, ld = '';
+          var body = pdfTop(logo, 'Activity Log', rangeLabel(A.from, A.to) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')' + (flt.length ? ' · Filtered' : ''), [['Generated on', genStamp()], ['Prepared by', S.email]]) +
+            (flt.length ? '<p class="m" style="margin:10px 0 0">' + esc(flt.join(' · ')) + '</p>' : '') +
+            '<div class="kp"><div><span>Entries</span><b>' + list.length + '</b><i>in these dates</i></div><div><span>Sign-ins</span><b>' + nIn + '</b><i>' + Object.keys(act).length + ' people active</i></div><div><span>Downloads</span><b>' + nDl + '</b><i>Excel, PDF, documents</i></div><div><span>Data changes</span><b>' + nCh + '</b><i>added, edited, deleted</i></div></div>' +
+            '<h2>Activity</h2><table class="t trr"><tr><th>Time (IST)</th><th>Who</th><th>Activity</th><th>Details</th><th>Device</th></tr>' + list.map(function (a) {
+              var t = istParts(a.at), hd = '';
+              if (t.date !== ld) { ld = t.date; hd = '<tr class="dy"><td colspan="5">' + esc(t.day) + '</td></tr>'; }
+              return hd + '<tr><td class="nw">' + esc(t.time) + '</td><td>' + esc(nameOf[a.email] || a.email || '') + (a.role ? '<div class="m">' + esc(roleName(a.role)) + '</div>' : '') + '</td><td class="nw">' + esc((AK[a.kind] || [a.kind])[0]) + (a.area && a.area !== 'auth' && a.area !== 'signin' ? '<div class="m">' + esc(areaName(a.area)) + '</div>' : '') + '</td><td>' + esc(actText(a, all)) + '</td><td>' + esc(deviceName(a.device)) + (a.ip ? '<div class="m">' + esc(a.ip) + '</div>' : '') + '</td></tr>';
+            }).join('') + '</table>';
+          pdfOut(w, 'EVGO Activity Log ' + A.from + ' to ' + A.to, body);
+        });
+      };
+    }, function (e) {
+      if (/pilot_activity|schema cache|does not exist/i.test(String(e && e.message || e))) { main.innerHTML = '<div class="card"><h2>Activity Log</h2><p class="warn">The activity log needs one setup step: run the latest pilots.sql in Supabase (section 12), then refresh this page.</p></div>'; return; }
+      throw e;
+    });
+  }
+
   // ---------- boot ----------
   sb.auth.getSession().then(function (r) {
     var s = r && r.data && r.data.session, last = idleGet();
     // A sign-in left idle (for example the browser was closed) for over 30 minutes is not reused.
-    if (s && last && Date.now() - last >= IDLE_MS) { idleStop(); sb.auth.signOut().then(null, function () {}).then(function () { showLogin(); $('err-email').textContent = 'You were signed out after 30 minutes without activity. Enter your email to sign in again.'; }); return; }
+    if (s && last && Date.now() - last >= IDLE_MS) { idleStop(); logAct('auto_signout', 'auth', 'Signed out automatically: portal was left without activity for over 30 minutes').then(function () { return sb.auth.signOut(); }).then(null, function () {}).then(function () { showLogin(); $('err-email').textContent = 'You were signed out after 30 minutes without activity. Enter your email to sign in again.'; }); return; }
     if (s) start(s); else showLogin();
   }, showLogin);
 })();
