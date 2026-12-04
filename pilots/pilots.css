@@ -243,3 +243,23 @@ td.oc{white-space:nowrap}td.oc b{display:inline-block;width:40px}
 .altab tr{border-bottom:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:auto 1fr;gap:2px 10px}.altab td{border:0;padding:0;min-width:0!important}
 .altab .alt{grid-row:1}.altab .alw{grid-column:2;grid-row:1}.altab td:nth-child(3){grid-column:1/-1;margin-top:4px}.altab .ald{grid-column:1/-1}
 .altab tr.alday{display:block;padding:0;border:0}.altab tr.alday td{padding:8px 10px;border-radius:8px}}
+/* Suggestions */
+.sg-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+#sg-f label,.sg .sg-act>label:not(.sg-ex){display:block;font-size:.8rem;font-weight:700;color:var(--muted);margin:10px 0 4px}#sg-f .sg-grid label{margin-top:0}
+#sg-f input,#sg-f select,#sg-f textarea{width:100%}
+.sg-tabs{margin:4px 0 14px}.sg-tabs .chip b{margin-left:4px;font-weight:800;opacity:.75}
+.sg .sg-h{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.sg h3{margin:0 0 6px;font-size:1.02rem;line-height:1.35;overflow-wrap:anywhere}
+.sg .sg-d{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+.sg .sg-by{margin:0}
+.sg .sg-dec{margin:10px 0 0;padding:8px 12px;border-radius:10px;font-size:.88rem;background:#e7f1fb;color:var(--navy);overflow-wrap:anywhere}
+.sg .sg-dec.no{background:#fdeae2}.sg .sg-dec span{color:var(--ink)}
+.sg .sg-act{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.sg .sg-act>label:first-child:not(.sg-ex){width:100%;margin-top:0}.sg .sg-act>input{width:100%}.sg .sg-act .row{width:100%}
+.sg .sg-ex{display:inline-flex;align-items:center;gap:6px;font-weight:700;color:var(--navy);cursor:pointer;margin:0;padding:6px 12px;border:1px solid var(--line);border-radius:99px;background:#fff}
+.sg .sg-ex input{width:18px;height:18px;accent-color:#0f7a55;margin:0}
+.btn.sg-no,.btn.sg-no:hover{background:var(--red);color:#fff}
+.btn.g.sg-rej{color:var(--red);border-color:#f3c7b5}
+@media(max-width:600px){.sg-grid{grid-template-columns:1fr}}
+.sg .sg-edit{display:grid;grid-template-columns:200px 1fr;gap:10px 12px;width:100%}.sg .sg-edit label{display:block;font-size:.8rem;font-weight:700;color:var(--muted);margin:0 0 4px}.sg .sg-edit select,.sg .sg-edit input{width:100%}
+@media(max-width:600px){.sg .sg-edit{grid-template-columns:1fr}}
