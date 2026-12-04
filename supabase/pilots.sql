@@ -756,6 +756,22 @@ begin
   end if;
 end $$;
 
+-- 15. Odometer readings (4 Dec 2026) ------------------------------------------------------
+-- Adds two empty columns only; existing trips are untouched.
+-- odo_start = Odometer Reading (Trip Starting), entered with the trip in Trips: add a trip.
+-- odo_end   = Odometer Reading (Trip Ending), entered later from the Trip Register once the trip is over.
+-- Km for a trip = odo_end - odo_start. The ending reading can never be lower than the starting reading.
+-- Odometer Statistics (Reports menu) combines these km with the units charged (kWh) on each trip.
+alter table public.trips add column if not exists odo_start numeric(9,1) check (odo_start is null or odo_start >= 0);
+alter table public.trips add column if not exists odo_end   numeric(9,1) check (odo_end is null or odo_end >= 0);
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'trips_odo_order' and conrelid = 'public.trips'::regclass) then
+    alter table public.trips add constraint trips_odo_order check (odo_start is null or odo_end is null or odo_end >= odo_start);
+  end if;
+end $$;
+create index if not exists trips_coach_date_idx on public.trips (coach_id, travel_date);
+
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
   ('ukch@evgo.earth', 'Uday Circar', 'admin')

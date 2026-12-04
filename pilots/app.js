@@ -96,6 +96,8 @@
     if (/trips_service_day_uq|duplicate key/i.test(m)) return 'That trip (same date, service and coach) is already in the register.';
     if (/seats|collection/i.test(m) && /column|schema/i.test(m)) return 'To save seats and collection, the admin needs to run the latest pilots.sql in Supabase first.';
     if (/trips_two_pilots/i.test(m)) return 'Pilot 1 and Pilot 2 must be different people.';
+    if (/trips_odo_order/i.test(m)) return 'Odometer Reading (Trip Ending) must be equal to or more than the starting reading.';
+    if (/odo_start|odo_end/i.test(m) && /column|schema/i.test(m)) return 'To save odometer readings, the admin needs to run the latest pilots.sql in Supabase first (section 15).';
     if (/row-level security|permission denied/i.test(m)) return 'You do not have permission to do that.';
     if (/fetch|network/i.test(m)) return 'Network problem. Please try again.';
     return m;
@@ -147,7 +149,7 @@
   // ---------- state ----------
   var S = { email: '', admin: false, pilots: [], coaches: [], services: [], staff: [], settings: null,
     reg: { from: weekStart(today()), to: addDays(weekStart(today()), 6) }, payMode: 'week',
-    pay: { from: addDays(weekStart(today()), -7), to: addDays(weekStart(today()), -1) }, en: { from: monthStart(today()), to: monthEnd(today()) }, oc: { from: monthStart(today()), to: monthEnd(today()), by: 'day', coach: [], svc: [] }, filt: { coach: [], svc: [], pilot: [] } };
+    pay: { from: addDays(weekStart(today()), -7), to: addDays(weekStart(today()), -1) }, en: { from: monthStart(today()), to: monthEnd(today()) }, oc: { from: monthStart(today()), to: monthEnd(today()), by: 'day', coach: [], svc: [] }, od: { from: monthStart(today()), to: monthEnd(today()), coach: [], svc: [], pilot: [] }, filt: { coach: [], svc: [], pilot: [] } };
   function P(id) { for (var i = 0; i < S.pilots.length; i++) if (S.pilots[i].id === id) return S.pilots[i]; return null; }
   function C(id) { for (var i = 0; i < S.coaches.length; i++) if (S.coaches[i].id === id) return S.coaches[i]; return null; }
   function V(id) { for (var i = 0; i < S.services.length; i++) if (S.services[i].id === id) return S.services[i]; return null; }
@@ -371,15 +373,16 @@
   function tripLine(t) { return fmt(t.travel_date, true, true) + ' · ' + tripLabel(t) + ' · ' + tripCode(t) + ' · ' + ((C(t.coach_id) || {}).reg_no || ''); }
 
   // Downloads (Excel, PDF, WhatsApp share) are recorded for the Admin with the report, dates and filters used.
-  var DLS = { 'dl': ['Trip Register', 'Excel', 'reg'], 'tr-pdf': ['Trip Register', 'PDF', 'reg'], 'en-dl': ['Energy', 'Excel', 'en'], 'en-pdf': ['Energy', 'PDF', 'en'],
+  var DLS = { 'dl': ['Trip Register', 'Excel', 'reg'], 'tr-pdf': ['Trip Register', 'PDF', 'reg'], 'en-dl': ['Energy', 'Excel', 'en'], 'en-pdf': ['Energy', 'PDF', 'en'], 'od-dl': ['Odometer Statistics', 'Excel', 'od'], 'od-pdf': ['Odometer Statistics', 'PDF', 'od'],
     'oc-dl': ['Occupancy & ASP', 'Excel', 'oc'], 'oc-pdf': ['Occupancy & ASP', 'PDF', 'oc'], 'pm-dl': ['Payments', 'Excel', 'pay'], 'pm-pdf': ['Payments', 'PDF', 'pay'],
     'rs-pdf': ['Reschedule plan', 'PDF', ''], 'rs-wa': ['Reschedule plan', 'WhatsApp share', ''], 'al-dl': ['Activity Log', 'Excel', 'al'], 'al-pdf': ['Activity Log', 'PDF', 'al'] };
   function dlFilters(k) {
-    var r = k === 'reg' ? S.reg : k === 'en' ? S.en : k === 'oc' ? S.oc : k === 'pay' ? S.pay : k === 'al' ? S.al : null, f = [];
+    var r = k === 'reg' ? S.reg : k === 'en' ? S.en : k === 'od' ? S.od : k === 'oc' ? S.oc : k === 'pay' ? S.pay : k === 'al' ? S.al : null, f = [];
     var cn = function (l) { return l.map(function (id) { return (C(+id) || {}).reg_no; }).join(', '); }, vn = function (l) { return l.map(function (id) { var v = V(+id); return v ? svcLabel(v) : ''; }).join(', '); };
     if (k === 'reg') { if (S.filt.coach.length) f.push('Coach: ' + cn(S.filt.coach)); if (S.filt.svc.length) f.push('Service: ' + vn(S.filt.svc)); if (S.filt.pilot.length) f.push('Pilot: ' + S.filt.pilot.map(function (id) { return pname(+id); }).join(', ')); }
     if (k === 'en' && (S.enSts || []).length) f.push('Station: ' + S.enSts.map(function (id) { return (ST(+id) || {}).name; }).join(', '));
     if (k === 'oc') { if (S.oc.coach.length) f.push('Coach: ' + cn(S.oc.coach)); if (S.oc.svc.length) f.push('Service: ' + vn(S.oc.svc)); }
+    if (k === 'od') { if (S.od.coach.length) f.push('Coach: ' + cn(S.od.coach)); if (S.od.svc.length) f.push('Service: ' + vn(S.od.svc)); if (S.od.pilot.length) f.push('Pilot: ' + S.od.pilot.map(function (id) { return pname(+id); }).join(', ')); }
     if (k === 'pay') f.push((S.payMode === 'month' ? 'Monthly' : 'Weekly') + ' amount');
     if (k === 'al') { if (S.al.who.length) f.push('Person: ' + S.al.who.join(', ')); if (S.al.kind.length) f.push('Type: ' + S.al.kind.map(function (x) { return (AK[x] || [x])[0]; }).join(', ')); if (S.al.area.length) f.push('Section: ' + S.al.area.map(areaName).join(', ')); }
     return { from: r ? r.from : null, to: r ? r.to : null, filters: f };
@@ -391,7 +394,7 @@
   }, true);
 
   // ---------- routing ----------
-  var views = { home: vHome, occ: vOcc, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings, activity: vActivity, sugg: vSugg };
+  var views = { home: vHome, occ: vOcc, odo: vOdo, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings, activity: vActivity, sugg: vSugg };
   function route_() {
     var h = (location.hash || '#home').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
     var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'home';
@@ -505,11 +508,31 @@
   function pctS(x) { return x == null ? '—' : Math.round(x) + '%'; }
   function inr2(n) { return n == null ? '—' : '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 }); }
   function tripLabel(t) { return hhmm(depOf(t)) + ' · ' + tripRoute(t); }
+  // Odometer: km for a trip = ending reading - starting reading (both needed).
+  function odoKm(t) { return t.odo_start != null && t.odo_end != null ? Number(t.odo_end) - Number(t.odo_start) : null; }
+  function kmS(n) { return n == null ? '—' : Number(n).toLocaleString('en-IN', { maximumFractionDigits: 1 }); }
+  function odoNum(v) { v = String(v == null ? '' : v).replace(/[,\s]/g, ''); return v === '' ? null : Number(v); }
+  // Checks a pair of readings typed in. Returns an error message, or '' when fine.
+  function odoErr(a, b) {
+    if (a != null && !(a >= 0 && a < 1e8)) return 'Enter the starting reading in km (numbers only).';
+    if (b != null && !(b >= 0 && b < 1e8)) return 'Enter the ending reading in km (numbers only).';
+    if (b != null && a == null) return 'Enter the starting reading too.';
+    if (a != null && b != null && b < a) return 'Odometer Reading (Trip Ending) must be equal to or more than the starting reading (' + kmS(a) + ').';
+    return '';
+  }
+  // The latest ending reading of this coach before the given date and departure (for the "Use it" hint on Add a trip).
+  function lastOdo(cid, d, dep, exclId) {
+    if (!cid || !d) return Promise.resolve(null);
+    return q(sb.from('trips').select('id,travel_date,dep_time,origin,destination,service_id,coach_id,odo_start,odo_end').eq('coach_id', cid).lte('travel_date', d).order('travel_date', { ascending: false }).order('dep_time', { ascending: false }).limit(12)).then(function (r) {
+      r = r.filter(function (x) { return x.id !== exclId && (x.travel_date < d || (dep && hhmm(x.dep_time) < hhmm(dep))) && (x.odo_end != null || x.odo_start != null); });
+      return r[0] || null;
+    }, function () { return null; });
+  }
   function edited() { return ''; } // "Edited (N)" tag removed at user request (2026-11-30)
   function after(p, msg, errEl) { return q(p).then(function (r) { if (r && Array.isArray(r) && !r.length) throw new Error('permission denied'); return loadRef(); }).then(function () { toast(msg); route_(); }).catch(function (e) { if (errEl) $(errEl).textContent = friendly(e); else toast(friendly(e), true); }); }
   var FIELD = { travel_date: 'Date', service_id: 'Service', coach_id: 'Coach', pilot1_id: 'Pilot 1', pilot2_id: 'Pilot 2', status: 'Status', dep_time: 'Departure', actual_dep: 'Actual departure',
     actual_arr: 'Actual arrival', remarks: 'Remarks', full_name: 'Name', phone: 'Mobile', weekly_rate: 'Per trip · weekly', monthly_rate: 'Per trip · monthly', active: 'Active', notes: 'Notes', reg_no: 'Coach number', mobile: 'Mobile', code: 'Service number', origin: 'From', destination: 'To',
-    seats: 'No. of Seats', seats_left: 'Seats left over', collection: 'Collection' };
+    seats: 'No. of Seats', seats_left: 'Seats left over', collection: 'Collection', odo_start: 'Odometer (trip starting)', odo_end: 'Odometer (trip ending)' };
   function fval(k, v) {
     if (v == null || v === '') return '(blank)';
     if (k === 'service_id') { var x = V(v); return x ? svcLabel(x) : '#' + v; }
@@ -587,27 +610,39 @@
         (lk ? '<div class="lock">✓ Some trips in these dates are already paid, so they can\'t be changed (shown as Paid).</div>' : '') +
         '<div class="grid k4">' + kpi(done.length, 'Trips done') + kpi(Object.keys(coaches).length, 'Coaches used') + kpi(Object.keys(people).length, 'Pilots worked') + (EN ? kpi(units(list.reduce(function (n, t) { return n + tu(t); }, 0)), 'Units charged (kWh)') : kpi(done.reduce(function (n, t) { return n + (t.pilot2_id ? 2 : 1); }, 0), 'Pilot trips (paid per trip)')) + '</div>' +
         (function (o) { return '<div class="grid k3">' + kpi(pctS(o.pct), 'Occupancy' + (o.n ? ' · ' + o.sold.toLocaleString('en-IN') + ' of ' + o.seats.toLocaleString('en-IN') + ' seats sold' : '')) + kpi(o.nc ? inr2(o.col) : '—', 'Collection' + (o.nc ? ' · ' + o.nc + ' trip' + (o.nc > 1 ? 's' : '') : '')) + kpi(inr2(o.asp), 'ASP (average selling price) · Including Commission and GST') + '</div>'; })(occSum(done));
+      var odoDue = list.filter(function (t) { return t.odo_start != null && t.odo_end == null; }).length;
+      if (odoDue) h += '<div class="lock odue">⏱ ' + odoDue + ' trip' + (odoDue > 1 ? 's are' : ' is') + ' waiting for the ending odometer reading.' + (S.ro ? '' : ' Use <b>+ Ending reading</b> on the trip.') + '</div>';
       if (!list.length) h += '<div class="card"><p class="empty">No trips in these dates yet.' + (S.ro ? '' : ' Use <a href="#add">Trips</a> to add one.') + '</p></div>';
       else {
         var A = S.admin, del = A ? list.filter(function (t) { return !paid[t.id]; }) : [];
         if (A) h += '<div class="row bulk"><label class="chk"><input type="checkbox" id="tr-all"' + (del.length ? '' : ' disabled') + '> Tick all ' + del.length + ' trip' + (del.length === 1 ? '' : 's') + ' shown</label><span class="sp"></span><span class="sub">Admins only</span>' +
           '<button class="btn red sm" id="tr-del" disabled>Delete ticked trips</button></div>';
-        h += '<div class="card scroll"><table><tr>' + (A ? '<th></th>' : '') + '<th>Dep</th><th>Route</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th class="r">Occupancy</th><th class="r">Collection · ASP<div class="thn">ASP Including Commission and GST</div></th>' + (EN ? '<th class="r">Units charged</th>' : '') + '<th></th><th></th></tr>';
+        h += '<div class="card scroll"><table><tr>' + (A ? '<th></th>' : '') + '<th>Dep</th><th>Route</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th class="r">Occupancy</th><th class="r">Collection · ASP<div class="thn">ASP Including Commission and GST</div></th><th class="r">Odometer<div class="thn">km for the trip</div></th>' + (EN ? '<th class="r">Units charged</th>' : '') + '<th></th><th></th></tr>';
         var last = '';
         list.forEach(function (t) {
           if (t.travel_date !== last) {
             last = t.travel_date;
             var n = list.filter(function (x) { return x.travel_date === last; }).length;
-            h += '<tr class="day"><td colspan="' + (10 + (A ? 1 : 0) + (EN ? 1 : 0)) + '">' + esc(fmt(last, true, true)) + ' · ' + n + ' trip' + (n > 1 ? 's' : '') + '</td></tr>';
+            h += '<tr class="day"><td colspan="' + (11 + (A ? 1 : 0) + (EN ? 1 : 0)) + '">' + esc(fmt(last, true, true)) + ' · ' + n + ' trip' + (n > 1 ? 's' : '') + '</td></tr>';
           }
           var v = V(t.service_id) || {}, c = C(t.coach_id) || {};
           h += '<tr class="' + (t.status === 'cancelled' ? 'cancel' : '') + '">' + (A ? '<td class="c">' + (paid[t.id] ? '' : '<input type="checkbox" class="tr-pick" data-id="' + t.id + '" aria-label="Tick this trip">') + '</td>' : '') + '<td class="svc">' + hhmm(depOf(t)) + '</td><td>' + esc(tripRoute(t)) + (t.remarks ? '<div class="sub">' + esc(t.remarks) + '</div>' : '') + '</td><td class="sub">' + esc(tripCode(t)) + '</td><td>' + esc(c.reg_no) +
-            '</td><td><span class="seat s1">1</span>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? '<span class="seat s2">2</span>' + esc(pname(t.pilot2_id)) : '<span class="sub">—</span>') + '</td>' + occCells(t) + (EN ? '<td class="r units">' + (CH[t.id] ? '<b>' + units(tu(t)) + '</b><div class="sub">' + CH[t.id].map(function (c) { return esc((ST(c.station_id) || {}).name || '?') + ' ' + units(c.units); }).join(' · ') + '</div>' : '') +
+            '</td><td><span class="seat s1">1</span>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? '<span class="seat s2">2</span>' + esc(pname(t.pilot2_id)) : '<span class="sub">—</span>') + '</td>' + occCells(t) + odoCell(t) + (EN ? '<td class="r units">' + (CH[t.id] ? '<b>' + units(tu(t)) + '</b><div class="sub">' + CH[t.id].map(function (c) { return esc((ST(c.station_id) || {}).name || '?') + ' ' + units(c.units); }).join(' · ') + '</div>' : '') +
               '<button type="button" class="iconbtn chg" data-chg="' + t.id + '">⚡ ' + (CH[t.id] ? 'Charging' : '+ Add charging') + '</button></td>' : '') +
             '<td>' + (t.status === 'cancelled' ? '<span class="tag t-bad">Cancelled</span>' : '') + edited(t.edit_count, '#add/' + t.id) +
             '</td><td>' + (paid[t.id] ? '<span class="tag t-ok">Paid</span>' : '<a class="iconbtn" href="#add/' + t.id + '">Edit</a>' + (A ? ' <button class="iconbtn del" data-deltrip="' + t.id + '">Delete</button>' : '')) + '</td></tr>';
         });
         h += '</table></div>';
+      }
+      // Odometer: km for the trip with the two readings; the ending reading is added here after the trip (inline box).
+      function odoCell(t) {
+        var k = odoKm(t), can = !S.ro && !paid[t.id], h = '';
+        if (k != null) h = '<b>' + kmS(k) + ' km</b><div class="sub nw">' + kmS(t.odo_start) + ' → ' + kmS(t.odo_end) + '</div>';
+        else if (t.odo_start != null) h = '<div class="sub nw">Start ' + kmS(t.odo_start) + '</div>' + (can ? '' : '<span class="tag t-warn">End pending</span>');
+        else if (t.odo_end != null) h = '<div class="sub nw">End ' + kmS(t.odo_end) + '</div>';
+        else if (!can) h = '<span class="sub">—</span>';
+        if (can) h += '<button type="button" class="iconbtn odo' + (t.odo_start != null && t.odo_end == null ? ' due' : '') + '" data-odo="' + t.id + '">' + (k != null ? 'Odometer' : t.odo_start != null ? '+ Ending reading' : '+ Odometer') + '</button>';
+        return '<td class="r odoc">' + h + '</td>';
       }
       function occCells(t) {
         var o = occ(t), add = S.ro || paid[t.id] ? '<span class="sub">—</span>' : '<a class="iconbtn" href="#add/' + t.id + '">+ Add</a>';
@@ -621,7 +656,7 @@
       // Quick "Add charging" on a trip row: station + units, saved straight away (no full edit needed).
       main.querySelectorAll('[data-chg]').forEach(function (b) { b.onclick = function () {
         var tid = +b.dataset.chg, tr = b.closest('tr'), open = tr.nextElementSibling && tr.nextElementSibling.classList.contains('chrow');
-        main.querySelectorAll('tr.chrow').forEach(function (x) { x.remove(); });
+        main.querySelectorAll('tr.chrow, tr.odrow').forEach(function (x) { x.remove(); });
         if (open) return;
         var t = all.filter(function (x) { return x.id === tid; })[0], cols = tr.children.length, row = document.createElement('tr'); row.className = 'chrow';
         var have = CH[tid] || [];
@@ -647,6 +682,39 @@
           q(sb.from('trip_charges').delete().eq('id', +x.dataset.rmch).select()).then(function () { redraw('Removed'); }).catch(function (e) { toast(friendly(e), true); });
         }; });
       }; });
+      // Odometer box on a trip row: starting and ending readings (the ending one is usually added here after the trip).
+      main.querySelectorAll('[data-odo]').forEach(function (b) { b.onclick = function () {
+        var tid = +b.dataset.odo, tr = b.closest('tr'), nx = tr.nextElementSibling, open = nx && nx.classList.contains('odrow');
+        main.querySelectorAll('tr.chrow, tr.odrow').forEach(function (x) { x.remove(); });
+        if (open) return;
+        var t = all.filter(function (x) { return x.id === tid; })[0], row = document.createElement('tr'); row.className = 'odrow';
+        var vv = function (x) { return x == null ? '' : Number(x); };
+        row.innerHTML = '<td colspan="' + tr.children.length + '"><div class="chbox"><b>Odometer · ' + esc(fmt(t.travel_date, true)) + ' · ' + esc(tripLabel(t)) + ' · ' + esc((C(t.coach_id) || {}).reg_no || '') + '</b>' +
+          '<div class="chline odl"><div><label class="fl" for="qo-s">Odometer Reading (Trip Starting)</label><input id="qo-s" type="number" inputmode="decimal" min="0" step="any" value="' + vv(t.odo_start) + '" placeholder="km"></div>' +
+          '<div><label class="fl" for="qo-e">Odometer Reading (Trip Ending)</label><input id="qo-e" type="number" inputmode="decimal" min="0" step="any" value="' + vv(t.odo_end) + '" placeholder="km"></div>' +
+          '<div class="odb"><button type="button" class="btn sm" id="qo-save">Save</button> <button type="button" class="linkbtn" id="qo-x">Close</button></div></div><p class="hint" id="qo-km"></p><p class="err" id="qo-err"></p></div></td>';
+        tr.after(row);
+        var sv = $('qo-save'), calc = function () {
+          var a = odoNum($('qo-s').value), e = odoNum($('qo-e').value), er = odoErr(a, e), k = !er && a != null && e != null ? e - a : null;
+          $('qo-km').innerHTML = k != null ? 'Km for this trip: <b>' + kmS(k) + '</b>' : ''; $('qo-err').textContent = er && e != null ? er : '';
+          sv.dataset.sure = ''; sv.textContent = 'Save'; return { a: a, e: e, er: er, k: k };
+        };
+        $('qo-s').oninput = calc; $('qo-e').oninput = calc; calc();
+        (t.odo_start == null ? $('qo-s') : $('qo-e')).focus();
+        $('qo-x').onclick = function () { row.remove(); };
+        sv.onclick = function () {
+          var sure = sv.dataset.sure === '1', r = calc(); if (r.er) { $('qo-err').textContent = r.er; return; }
+          if (r.a == null && r.e == null && t.odo_start == null && t.odo_end == null) { $('qo-err').textContent = 'Enter the readings first.'; return; }
+          // Unusual distance: ask for a second tap before saving.
+          if (r.k != null && (r.k === 0 || r.k > 800) && !sure) { $('qo-err').textContent = 'That is ' + kmS(r.k) + ' km for one trip. Check the readings, then tap again to save.'; sv.dataset.sure = '1'; sv.textContent = 'Yes, ' + kmS(r.k) + ' km is right'; return; }
+          sv.disabled = true;
+          q(sb.from('trips').update({ odo_start: r.a, odo_end: r.e }).eq('id', tid).select()).then(function (x) {
+            if (!x || !x.length) throw new Error('permission denied');
+            var y = window.scrollY; toast(r.k != null ? 'Odometer saved · ' + kmS(r.k) + ' km' : 'Odometer saved'); vTrips().then(function () { window.scrollTo(0, y); });
+          }).catch(function (e) { sv.disabled = false; $('qo-err').textContent = friendly(e); });
+        };
+        ['qo-s', 'qo-e'].forEach(function (k) { $(k).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); sv.click(); } }); });
+      }; });
       if ($('tr-del')) {
         // Delete one, several or all ticked trips; always asks to confirm first. Paid trips are never offered.
         var picks = function () { return Array.prototype.map.call(main.querySelectorAll('.tr-pick:checked'), function (c) { return +c.dataset.id; }); };
@@ -668,10 +736,10 @@
       ['coach', 'svc', 'pilot'].forEach(function (k) { bindMsel(k, function (v) { S.filt[k] = v; route_(); }); });
       if ($('fl-clear')) $('fl-clear').onclick = function () { S.filt = { coach: [], svc: [], pilot: [] }; route_(); };
       $('dl').onclick = function () {
-        var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'No. of Seats', 'Seats left over', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'ASP (Rs, Including Commission and GST)', 'Units charged (kWh)', 'Charging stops', 'Remarks', 'Edits']];
+        var rows = [['Travel date', 'Day', 'Service no.', 'Departure', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 phone', 'Pilot 2', 'Pilot 2 phone', 'No. of Seats', 'Seats left over', 'Seats sold', 'Occupancy %', 'Collection (Rs)', 'ASP (Rs, Including Commission and GST)', 'Odometer start (km)', 'Odometer end (km)', 'Km', 'Units charged (kWh)', 'Charging stops', 'Remarks', 'Edits']];
         list.forEach(function (t) {
           var v = V(t.service_id) || {}, p1 = P(t.pilot1_id) || {}, p2 = P(t.pilot2_id) || {}, o = occ(t);
-          rows.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], tripCode(t), hhmm(depOf(t)), tripRoute(t), (C(t.coach_id) || {}).reg_no, p1.full_name, p1.phone, p2.full_name || '', p2.phone || '', seatsOf(t) || '', t.seats_left == null ? '' : t.seats_left, o ? o.sold : '', o ? Math.round(o.pct * 10) / 10 : '', t.collection == null ? '' : Number(t.collection), o && o.asp != null ? Math.round(o.asp * 100) / 100 : '', tu(t) || '', (CH[t.id] || []).map(function (c) { return ((ST(c.station_id) || {}).name || '?') + ' ' + Number(c.units); }).join('; '), t.remarks || '', t.edit_count || 0]);
+          rows.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], tripCode(t), hhmm(depOf(t)), tripRoute(t), (C(t.coach_id) || {}).reg_no, p1.full_name, p1.phone, p2.full_name || '', p2.phone || '', seatsOf(t) || '', t.seats_left == null ? '' : t.seats_left, o ? o.sold : '', o ? Math.round(o.pct * 10) / 10 : '', t.collection == null ? '' : Number(t.collection), o && o.asp != null ? Math.round(o.asp * 100) / 100 : '', t.odo_start == null ? '' : Number(t.odo_start), t.odo_end == null ? '' : Number(t.odo_end), odoKm(t) == null ? '' : odoKm(t), tu(t) || '', (CH[t.id] || []).map(function (c) { return ((ST(c.station_id) || {}).name || '?') + ' ' + Number(c.units); }).join('; '), t.remarks || '', t.edit_count || 0]);
         });
         csv('EVGO-trips-' + ws + '.csv', rows);
       };
@@ -683,16 +751,16 @@
         if (f.coach.length) fl.push('Coach: ' + f.coach.map(function (id) { return (C(+id) || {}).reg_no; }).join(', '));
         if (f.svc.length) fl.push('Service: ' + f.svc.map(function (id) { var v = V(+id); return v ? svcLabel(v) : ''; }).join(', '));
         if (f.pilot.length) fl.push('Pilot: ' + f.pilot.map(function (id) { return pname(+id); }).join(', '));
-        var cols = 9 + (EN ? 1 : 0), n = 0, last = '';
-        var tb = '<table class="t trr"><tr><th class="n">#</th><th>Dep</th><th>Route · service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th class="r">Occupancy</th><th class="r">Collection</th><th class="r">ASP<div style="font-size:7.5px;font-weight:500;text-transform:none;letter-spacing:0">incl. Commission &amp; GST</div></th>' + (EN ? '<th class="r">Units (kWh)</th>' : '') + '</tr>';
+        var cols = 10 + (EN ? 1 : 0), n = 0, last = '', kmT = list.reduce(function (s2, t) { var k = odoKm(t); return s2 + (k || 0); }, 0);
+        var tb = '<table class="t trr"><tr><th class="n">#</th><th>Dep</th><th>Route · service no.</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th class="r">Occupancy</th><th class="r">Collection</th><th class="r">ASP<div style="font-size:7.5px;font-weight:500;text-transform:none;letter-spacing:0">incl. Commission &amp; GST</div></th><th class="r">Km</th>' + (EN ? '<th class="r">Units (kWh)</th>' : '') + '</tr>';
         list.forEach(function (t) {
           if (t.travel_date !== last) { last = t.travel_date; var k = list.filter(function (x) { return x.travel_date === last; }).length; tb += '<tr class="dy"><td colspan="' + cols + '">' + esc(fmt(last, true, true)) + ' · ' + k + ' trip' + (k > 1 ? 's' : '') + '</td></tr>'; }
           var o = occ(t);
           tb += '<tr><td class="n">' + (++n) + '</td><td class="nw"><b>' + esc(hhmm(depOf(t))) + '</b></td><td><span class="nw">' + esc(tripRoute(t)) + '</span><div class="m">' + esc(tripCode(t)) + (t.remarks ? ' · ' + esc(t.remarks) : '') + '</div></td><td class="nw">' + esc((C(t.coach_id) || {}).reg_no || '') + '</td><td>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? esc(pname(t.pilot2_id)) : '—') + '</td>' +
-            '<td class="r">' + (o ? pctS(o.pct) + '<div class="m">' + o.sold + ' / ' + o.seats + '</div>' : '—') + '</td><td class="r">' + (t.collection != null ? inr2(t.collection) : '—') + '</td><td class="r">' + (o && o.asp != null ? inr2(o.asp) : '—') + '</td>' +
+            '<td class="r">' + (o ? pctS(o.pct) + '<div class="m">' + o.sold + ' / ' + o.seats + '</div>' : '—') + '</td><td class="r">' + (t.collection != null ? inr2(t.collection) : '—') + '</td><td class="r">' + (o && o.asp != null ? inr2(o.asp) : '—') + '</td><td class="r">' + (odoKm(t) != null ? kmS(odoKm(t)) + '<div class="m">' + kmS(t.odo_start) + '–' + kmS(t.odo_end) + '</div>' : t.odo_start != null ? '<div class="m">Start ' + kmS(t.odo_start) + '</div>' : '—') + '</td>' +
             (EN ? '<td class="r">' + (CH[t.id] ? units(tu(t)) + '<div class="m">' + CH[t.id].map(function (c) { return esc((ST(c.station_id) || {}).name || '?'); }).join(', ') + '</div>' : '—') + '</td>' : '') + '</tr>';
         });
-        tb += '<tr class="tot"><td></td><td colspan="5">Total · ' + list.length + ' trip' + (list.length > 1 ? 's' : '') + '</td><td class="r">' + pctS(os.pct) + (os.n ? '<div class="m">' + os.sold + ' / ' + os.seats + '</div>' : '') + '</td><td class="r">' + (os.nc ? inr2(os.col) : '—') + '</td><td class="r">' + inr2(os.asp) + '</td>' + (EN ? '<td class="r">' + units(ut) + '</td>' : '') + '</tr></table>';
+        tb += '<tr class="tot"><td></td><td colspan="5">Total · ' + list.length + ' trip' + (list.length > 1 ? 's' : '') + '</td><td class="r">' + pctS(os.pct) + (os.n ? '<div class="m">' + os.sold + ' / ' + os.seats + '</div>' : '') + '</td><td class="r">' + (os.nc ? inr2(os.col) : '—') + '</td><td class="r">' + inr2(os.asp) + '</td><td class="r">' + (kmT ? kmS(kmT) : '—') + '</td>' + (EN ? '<td class="r">' + units(ut) + '</td>' : '') + '</tr></table>';
         openPdf(function (w, logo) {
           var body = pdfTop(logo, 'Trip Register', rangeLabel(ws, we) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')' + (fl.length ? ' · Filtered' : ''), [['Generated on', genStamp()], ['Prepared by', S.email]]) +
             (fl.length ? '<p class="m" style="margin:10px 0 0">' + esc(fl.join(' · ')) + '</p>' : '') +
@@ -723,6 +791,8 @@
         '<div><label for="t-p2">Pilot 2</label><select id="t-p2"></select></div>' +
         '<div><label for="t-left">Seats left over</label><input id="t-left" type="number" inputmode="numeric" min="0" step="1" placeholder="e.g. 6" value="' + (t.seats_left == null ? '' : t.seats_left) + '"><div class="hint" id="t-seats"></div></div>' +
         '<div><label for="t-col">Collection (₹)</label><input id="t-col" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 12600" value="' + (t.collection == null ? '' : Number(t.collection)) + '"></div>' +
+        '<div><label for="t-odo1">Odometer Reading (Trip Starting)</label><input id="t-odo1" type="number" inputmode="decimal" min="0" step="any" placeholder="km, e.g. 125430" value="' + (t.odo_start == null ? '' : Number(t.odo_start)) + '"><div class="hint" id="t-odoh"></div></div>' +
+        (id ? '<div><label for="t-odo2">Odometer Reading (Trip Ending)</label><input id="t-odo2" type="number" inputmode="decimal" min="0" step="any" placeholder="km, after the trip" value="' + (t.odo_end == null ? '' : Number(t.odo_end)) + '"><div class="hint" id="t-odoh2"></div></div>' : '') +
         '<div class="full"><label for="t-rem">Remarks</label><input id="t-rem" maxlength="200" value="' + esc(t.remarks || '') + '"></div>' +
         '<div class="full" id="t-check"></div>' +
         '<div class="full"><button class="btn" id="t-save">' + (id ? 'Save changes' : 'Save trip') + '</button> ' +
@@ -777,6 +847,29 @@
       }
       ['t-coach', 't-left'].forEach(function (k) { $(k).addEventListener('input', showOcc); $(k).addEventListener('change', showOcc); });
       showOcc();
+      // Odometer: shows this coach's last ending reading (tap "Use it" to copy it) and checks what is typed.
+      var lastO = null, lastKey = '';
+      function showOdo() {
+        var cid = +$('t-coach').value, d = $('t-date').value, sv = V(+$('t-svc').value) || {}, key = cid + '|' + d + '|' + (sv.dep_time || '');
+        var draw = function () {
+          var a = odoNum($('t-odo1').value), b = $('t-odo2') ? odoNum($('t-odo2').value) : null, le = lastO && lastO.odo_end != null ? Number(lastO.odo_end) : null, h = '';
+          if (!cid) h = 'Choose the coach to see its last reading.';
+          else if (le != null) h = 'Last ending reading for this coach: <b>' + kmS(le) + '</b> (' + esc(fmt(lastO.travel_date, true)) + ' · ' + esc(tripLabel(lastO)) + ').' + (a !== le && !S.ro ? ' <button type="button" class="linkbtn" id="t-odo-use">Use it</button>' : '');
+          else if (lastO) h = 'The previous trip of this coach (' + esc(fmt(lastO.travel_date, true)) + ' · ' + esc(tripLabel(lastO)) + ') has no ending reading yet.';
+          else h = 'No earlier reading for this coach yet.';
+          if (a != null && le != null && a < le) h += '<br><span class="err">This is ' + kmS(le - a) + ' km lower than the last ending reading. Please check.</span>';
+          else if (a != null && le != null && a - le > 5) h += '<br><span class="warnt">' + kmS(a - le) + ' km more than the last ending reading (running not on any trip).</span>';
+          if (!id) h += '<br>The ending reading is added from the Trip Register after the trip.';
+          $('t-odoh').innerHTML = h;
+          if ($('t-odo-use')) $('t-odo-use').onclick = function () { $('t-odo1').value = le; S.dirty = true; draw(); };
+          if ($('t-odoh2')) { var e = odoErr(a, b), k = a != null && b != null && !e ? b - a : null; $('t-odoh2').innerHTML = e ? '<span class="err">' + esc(e) + '</span>' : k != null ? 'Km for this trip: <b>' + kmS(k) + '</b>' : 'Add this after the trip is over.'; }
+        };
+        if (key === lastKey) { draw(); return; }
+        lastKey = key; lastO = null; draw();
+        lastOdo(cid, d, sv.dep_time, t.id).then(function (r) { if (key !== lastKey) return; lastO = r; draw(); });
+      }
+      ['t-coach', 't-date', 't-svc', 't-odo1', 't-odo2'].forEach(function (k) { if (!$(k)) return; $(k).addEventListener('input', showOdo); $(k).addEventListener('change', showOdo); });
+      showOdo();
       function save(again) {
         $('t-err').textContent = '';
         var sv = V(+$('t-svc').value) || {};
@@ -789,6 +882,10 @@
         var seats = tripSeats(), left = num('t-left'), col = num('t-col');
         if (left != null && (!(left >= 0) || left % 1 || left > (seats || 200))) { $('t-err').textContent = 'Seats left over must be a whole number from 0 to ' + (seats || 200) + '.'; return; }
         if (col != null && !(col >= 0 && col < 1e8)) { $('t-err').textContent = 'Enter the collection in rupees, or leave it empty.'; return; }
+        var o1 = odoNum($('t-odo1').value), o2 = $('t-odo2') ? odoNum($('t-odo2').value) : (t.odo_end == null ? null : Number(t.odo_end)), oe = odoErr(o1, o2);
+        if (oe) { $('t-err').textContent = oe; return; }
+        if (o1 != null || t.odo_start != null) row.odo_start = o1;
+        if ($('t-odo2') && (o2 != null || t.odo_end != null)) row.odo_end = o2;
         // New columns are sent only when used, so trips can still be saved before pilots.sql is updated.
         if (seats && (seats !== t.seats)) row.seats = seats;
         if (left != null || t.seats_left != null) row.seats_left = left;
@@ -1181,6 +1278,153 @@
           pdfOut(w, 'EVGO Occupancy ASP ' + from + ' to ' + to, body);
         });
       };
+    });
+  }
+
+  // ---------- Odometer Statistics ----------
+  // Reads the Trip Register only. Km for a trip = ending reading - starting reading.
+  // Energy use (kWh per km, km per kWh) uses only trips that have both km and charging recorded, so missing entries don't skew it.
+  // Each coach's readings are also checked trip after trip: a starting reading lower than the previous ending reading,
+  // or km between trips (running not on any trip), is shown under "Readings to check".
+  function vOdo() {
+    var O = S.od, from = O.from, to = O.to, nd = Math.round((parse(to) - parse(from)) / 864e5) + 1;
+    // A few days before the dates chosen are read too, so the first trip of each coach can be compared with the one before it.
+    return loadTrips(addDays(from, -10), to).then(function (raw) {
+      raw = raw.filter(function (t) { return t.status === 'completed'; });
+      sortTrips(raw);
+      var prevEnd = {};
+      raw.forEach(function (t) {
+        var p = prevEnd[t.coach_id]; t._prev = null; t._gap = null;
+        if (p && t.odo_start != null) { t._prev = p; t._gap = Number(t.odo_start) - Number(p.odo_end); }
+        if (t.odo_end != null) prevEnd[t.coach_id] = t; else if (t.odo_start != null) prevEnd[t.coach_id] = null; // a trip without an end breaks the chain
+      });
+      var has = function (l, v) { return !l.length || l.indexOf(String(v)) >= 0; };
+      var trips = raw.filter(function (t) { return t.travel_date >= from && has(O.coach, t.coach_id) && has(O.svc, t.service_id) && (!O.pilot.length || O.pilot.indexOf(String(t.pilot1_id)) >= 0 || O.pilot.indexOf(String(t.pilot2_id)) >= 0); });
+      return loadCharges(trips).then(function (CH) {
+        var tu = function (t) { return (CH[t.id] || []).reduce(function (n, c) { return n + Number(c.units); }, 0); };
+        // Usual km for each route (middle value), to spot unusual distances.
+        var rk = {}; trips.forEach(function (t) { var k = odoKm(t); if (k > 0) (rk[tripRoute(t)] = rk[tripRoute(t)] || []).push(k); });
+        var med = {}; Object.keys(rk).forEach(function (r) { var l = rk[r].sort(function (a, b) { return a - b; }), m = l.length >> 1; if (l.length >= 3) med[r] = l.length % 2 ? l[m] : (l[m - 1] + l[m]) / 2; });
+        var checks = [], gapKm = 0;
+        trips.forEach(function (t) {
+          var k = odoKm(t), m = med[tripRoute(t)], iss = [];
+          if (t.odo_start != null && t.odo_end == null) iss.push(['End reading missing', 't-warn']);
+          if (t.odo_start == null && t.odo_end != null) iss.push(['Starting reading missing', 't-warn']);
+          if (k === 0) iss.push(['0 km', 't-bad']);
+          else if (k != null && m && (k > m * 1.3 || k < m * 0.7)) iss.push(['Unusual distance · usual ' + kmS(Math.round(m)) + ' km', 't-bad']);
+          if (t._gap != null && t._gap < 0) iss.push(['Start is ' + kmS(-t._gap) + ' km lower than previous end (' + kmS(t._prev.odo_end) + ', ' + fmt(t._prev.travel_date) + ' ' + hhmm(depOf(t._prev)) + ')', 't-bad']);
+          if (t._gap != null && t._gap > 5) { gapKm += t._gap; iss.push([kmS(t._gap) + ' km since previous trip ended (not on any trip)', 't-info']); }
+          if (iss.length) checks.push({ t: t, iss: iss });
+        });
+        // Totals for a group of trips.
+        var sum = function (list) {
+          var o = { trips: list.length, nk: 0, km: 0, u: 0, mk: 0, mu: 0, nm: 0 };
+          list.forEach(function (t) { var k = odoKm(t), u = tu(t); o.u += u; if (k != null) { o.nk++; o.km += k; if (u > 0 && k > 0) { o.nm++; o.mk += k; o.mu += u; } } });
+          o.avg = o.nk ? o.km / o.nk : null; o.kpk = o.mk ? o.mu / o.mk : null; o.kmpk = o.mu ? o.mk / o.mu : null;
+          return o;
+        };
+        var group = function (keyOf, labelOf, order) {
+          var m = {}; trips.forEach(function (t) { [].concat(keyOf(t)).forEach(function (k) { if (k == null) return; (m[k] || (m[k] = [])).push(t); }); });
+          var keys = Object.keys(m); keys.sort(order || function (a, b) { return a < b ? -1 : a > b ? 1 : 0; });
+          return keys.map(function (k) { var o = sum(m[k]); o.key = k; o.label = labelOf(k, m[k]); o.list = m[k]; return o; });
+        };
+        var tot = sum(trips);
+        var by = nd <= 31 ? 'day' : nd <= 124 ? 'week' : 'month', pk = by === 'week' ? function (t) { return weekStart(t.travel_date); } : by === 'month' ? function (t) { return monthStart(t.travel_date); } : function (t) { return t.travel_date; };
+        var pl = by === 'week' ? function (k) { var a = k < from ? from : k, e = addDays(k, 6); e = e > to ? to : e; return a === e ? fmt(a, true) : fmt(a) + ' – ' + fmt(e); } : by === 'month' ? function (k) { return monthName(k); } : function (k) { return fmt(k, true); };
+        var periods = group(pk, pl);
+        var byCoach = group(function (t) { return t.coach_id; }, function (k) { return (C(+k) || {}).reg_no || '?'; });
+        byCoach.forEach(function (o) {
+          var rs = o.list.filter(function (t) { return t.odo_start != null; }), re = o.list.filter(function (t) { return t.odo_end != null; });
+          o.first = rs.length ? Number(rs[0].odo_start) : null; o.last = re.length ? Number(re[re.length - 1].odo_end) : null;
+          o.gap = o.list.reduce(function (n, t) { return n + (t._gap > 5 ? t._gap : 0); }, 0);
+        });
+        var byRoute = group(function (t) { return tripRoute(t); }, function (k) { return k; });
+        var bySvc = group(function (t) { return hhmm(depOf(t)) + '|' + tripRoute(t); }, function (k) { var p = k.split('|'); return p[0] + ' · ' + p[1]; });
+        var byPilot = group(function (t) { return [t.pilot1_id, t.pilot2_id]; }, function (k) { return pname(+k); }, function (a, b) { return pname(+a).localeCompare(pname(+b)); });
+        var withKm = tot.nk, noRead = trips.filter(function (t) { return t.odo_start == null && t.odo_end == null; }).length;
+        var eff = function (o) { return o.kpk == null ? '—' : o.kpk.toFixed(2); }, effR = function (o) { return o.kmpk == null ? '—' : o.kmpk.toFixed(2); };
+        var head = function (first, extra) { return '<table><tr><th>' + first + '</th><th class="r">Trips</th><th class="r">With km</th><th class="r">Km</th><th class="r">Avg km<div class="thn">per trip</div></th><th class="r">Units<div class="thn">kWh charged</div></th><th class="r">kWh per km</th><th class="r">Km per kWh</th>' + (extra || '') + '</tr>'; };
+        var cells = function (o) { return '<td class="r">' + o.trips + '</td><td class="r">' + o.nk + '</td><td class="r"><b>' + (o.nk ? kmS(o.km) : '—') + '</b></td><td class="r">' + (o.avg == null ? '—' : kmS(Math.round(o.avg))) + '</td><td class="r">' + (o.u ? units(o.u) : '—') + '</td><td class="r">' + eff(o) + '</td><td class="r">' + effR(o) + '</td>'; };
+        var rowsHtml = function (list, first, total) {
+          return head(first) + list.map(function (o) { return '<tr><td>' + esc(o.label) + '</td>' + cells(o) + '</tr>'; }).join('') + (total ? '<tr class="total"><td>Total</td>' + cells(tot) + '</tr>' : '') + '</table>';
+        };
+        var coachHtml = head('Coach', '<th class="r">First reading</th><th class="r">Last reading</th><th class="r">Km not on trips</th>') + byCoach.map(function (o) {
+          return '<tr><td class="nw">' + esc(o.label) + '</td>' + cells(o) + '<td class="r">' + kmS(o.first) + '</td><td class="r">' + kmS(o.last) + '</td><td class="r">' + (o.gap ? kmS(o.gap) : '—') + '</td></tr>';
+        }).join('') + '<tr class="total"><td>Total</td>' + cells(tot) + '<td></td><td></td><td class="r">' + (gapKm ? kmS(gapKm) : '—') + '</td></tr></table>';
+        var pilotHtml = head('Pilot') + byPilot.map(function (o) { return '<tr><td>' + esc(o.label) + '</td>' + cells(o) + '</tr>'; }).join('') + '</table>';
+        var fixable = !S.ro;
+        var checkHtml = '<table><tr><th>Date</th><th>Dep</th><th>Route</th><th>Coach</th><th class="r">Start</th><th class="r">End</th><th class="r">Km</th><th>To check</th>' + (fixable ? '<th></th>' : '') + '</tr>' + checks.map(function (x) {
+          var t = x.t;
+          return '<tr><td class="nw">' + esc(fmt(t.travel_date, true)) + '</td><td>' + esc(hhmm(depOf(t))) + '</td><td>' + esc(tripRoute(t)) + '</td><td class="nw">' + esc((C(t.coach_id) || {}).reg_no || '') + '</td><td class="r">' + kmS(t.odo_start) + '</td><td class="r">' + kmS(t.odo_end) + '</td><td class="r">' + kmS(odoKm(t)) + '</td><td>' +
+            x.iss.map(function (i) { return '<span class="tag ' + i[1] + '">' + esc(i[0]) + '</span>'; }).join(' ') + '</td>' + (fixable ? '<td><a class="iconbtn" href="#add/' + t.id + '">Fix</a></td>' : '') + '</tr>';
+        }).join('') + '</table>';
+        var nBad = checks.filter(function (x) { return x.iss.some(function (i) { return i[1] !== 't-info'; }); }).length;
+        var best = byCoach.filter(function (o) { return o.kpk != null; }).sort(function (a, b) { return a.kpk - b.kpk; });
+        var h = '<div class="row"><h2>Odometer Statistics</h2><span class="sp"></span>' + rangeBar('od', from, to) + '</div>' +
+          '<div class="row">' + msel('odc', S.coaches, O.coach, function (c) { return c.reg_no; }, 'All coaches', 'coaches') + msel('ods', S.services, O.svc, svcLabel, 'All services', 'services') + msel('odp', S.pilots, O.pilot, function (p) { return p.full_name; }, 'All pilots', 'pilots') +
+          (O.coach.length + O.svc.length + O.pilot.length ? '<button type="button" class="linkbtn" id="od-clear">Clear filters</button>' : '') + '<span class="sp"></span>' +
+          '<button class="btn g" id="od-dl"' + (trips.length ? '' : ' disabled title="No trips in these dates"') + '>Download Excel</button><button class="btn" id="od-pdf"' + (trips.length ? '' : ' disabled title="No trips in these dates"') + '>Download PDF</button></div>' +
+          '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Km = Odometer Reading (Trip Ending) − Odometer Reading (Trip Starting). kWh per km uses trips that have both km and charging recorded.</p>' +
+          '<div class="grid k4">' + kpi(withKm ? kmS(tot.km) : '—', 'Km run (on trips)') + kpi(tot.u ? units(tot.u) : '—', 'Units charged (kWh)') + kpi(tot.kpk == null ? '—' : tot.kpk.toFixed(2), 'kWh per km') + kpi(tot.kmpk == null ? '—' : tot.kmpk.toFixed(2), 'Km per kWh') + '</div>' +
+          '<div class="grid k4">' + kpi(tot.avg == null ? '—' : kmS(Math.round(tot.avg)), 'Average km per trip') + kpi(withKm + ' of ' + trips.length, 'Trips with both readings') +
+          kpi(best.length > 1 ? esc(best[0].kpk.toFixed(2)) + ' <small>' + esc(best[0].label) + '</small>' : '—', 'Most efficient coach (kWh per km)') + kpi(gapKm ? kmS(gapKm) : '0', 'Km between trips (not on any trip)') + '</div>' +
+          (nBad ? '<div class="warn" style="margin-bottom:14px">⚠ ' + nBad + ' trip' + (nBad > 1 ? 's have' : ' has') + ' readings to check. See <a href="#odo" id="od-go">Readings to check</a> below.</div>' : '') +
+          (noRead && trips.length ? '<p class="muted small">' + noRead + ' of ' + trips.length + ' trip' + (trips.length > 1 ? 's have' : ' has') + ' no odometer readings yet' + (noRead === trips.length ? '. Readings start from the day this was switched on.' : ', so ' + (noRead > 1 ? 'they are' : 'it is') + ' not counted in km.') + '</p>' : '');
+        if (!trips.length) h += '<div class="card"><p class="empty">No trips in these dates.</p></div>';
+        else h += '<div class="card scroll"><h3>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h3>' + rowsHtml(periods, by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month', true) + '</div>' +
+          '<div class="card scroll"><h3>By coach</h3>' + coachHtml + '<p class="sub" style="margin:8px 0 0">Km not on trips = km between one trip\'s ending reading and the same coach\'s next starting reading (depot runs, workshop visits or trips not entered).</p></div>' +
+          '<div class="card scroll"><h3>By route</h3>' + rowsHtml(byRoute, 'Route') + '</div><div class="card scroll"><h3>By service</h3>' + rowsHtml(bySvc, 'Service') + '</div>' +
+          '<div class="card scroll"><h3>By pilot</h3>' + pilotHtml + '<p class="sub" style="margin:8px 0 0">Each trip counts for both Pilot 1 and Pilot 2.</p></div>' +
+          '<div class="card scroll" id="od-checks"><h3>Readings to check</h3>' + (checks.length ? checkHtml : '<p class="empty">✓ Nothing to check in these dates.</p>') + '</div>';
+        main.innerHTML = h;
+        bindRange('od', function (f, t) { O.from = f; O.to = t; });
+        bindMsel('odc', function (v) { O.coach = v; route_(); });
+        bindMsel('ods', function (v) { O.svc = v; route_(); });
+        bindMsel('odp', function (v) { O.pilot = v; route_(); });
+        if ($('od-clear')) $('od-clear').onclick = function () { O.coach = []; O.svc = []; O.pilot = []; route_(); };
+        if ($('od-go')) $('od-go').onclick = function (e) { e.preventDefault(); $('od-checks').scrollIntoView({ behavior: 'smooth' }); };
+        var r2 = function (x) { return x == null ? '' : Math.round(x * 100) / 100; };
+        var sumRow = function (o, label) { return [label, o.trips, o.nk, o.nk ? r2(o.km) : '', o.avg == null ? '' : r2(o.avg), o.u ? r2(o.u) : '', r2(o.kpk), r2(o.kmpk)]; };
+        var sumHead = ['Trips', 'Trips with km', 'Km', 'Avg km per trip', 'Units charged (kWh)', 'kWh per km', 'Km per kWh'];
+        if ($('od-dl')) $('od-dl').onclick = function () {
+          var flt = dlFilters('od').filters;
+          var out = [['Odometer Statistics · ' + rangeLabel(from, to) + (flt.length ? ' · ' + flt.join(' · ') : '')], ['Generated on ' + genStamp() + ' by ' + S.email], [],
+            [by === 'day' ? 'Date' : by === 'week' ? 'Week starting' : 'Month'].concat(sumHead)];
+          periods.forEach(function (o) { out.push(sumRow(o, o.key)); }); out.push(sumRow(tot, 'Total'));
+          out.push([], ['Coach'].concat(sumHead, ['First reading', 'Last reading', 'Km not on trips']));
+          byCoach.forEach(function (o) { out.push(sumRow(o, o.label).concat([o.first == null ? '' : o.first, o.last == null ? '' : o.last, o.gap ? r2(o.gap) : 0])); });
+          out.push([], ['Route'].concat(sumHead)); byRoute.forEach(function (o) { out.push(sumRow(o, o.label)); });
+          out.push([], ['Service'].concat(sumHead)); bySvc.forEach(function (o) { out.push(sumRow(o, o.label)); });
+          out.push([], ['Pilot'].concat(sumHead)); byPilot.forEach(function (o) { out.push(sumRow(o, o.label)); });
+          var iss = {}; checks.forEach(function (x) { iss[x.t.id] = x.iss.map(function (i) { return i[0]; }).join('; '); });
+          out.push([], ['Trip details'], ['Travel date', 'Day', 'Departure', 'Service no.', 'Route', 'Coach', 'Pilot 1', 'Pilot 2', 'Odometer start (km)', 'Odometer end (km)', 'Km', 'Units charged (kWh)', 'kWh per km', 'Km per kWh', 'To check']);
+          trips.forEach(function (t) { var k = odoKm(t), u = tu(t); out.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], hhmm(depOf(t)), tripCode(t), tripRoute(t), (C(t.coach_id) || {}).reg_no, pname(t.pilot1_id), t.pilot2_id ? pname(t.pilot2_id) : '', t.odo_start == null ? '' : Number(t.odo_start), t.odo_end == null ? '' : Number(t.odo_end), k == null ? '' : k, u || '', k > 0 && u > 0 ? r2(u / k) : '', k > 0 && u > 0 ? r2(k / u) : '', iss[t.id] || '']); });
+          csv('EVGO-odometer-statistics-' + from + '-to-' + to + '.csv', out);
+        };
+        if ($('od-pdf')) $('od-pdf').onclick = function () {
+          var flt = dlFilters('od').filters;
+          openPdf(function (w, logo) {
+            var t = function (x) { return x.replace('<table>', '<table class="t">').replace(/<tr class="total">/g, '<tr class="tot">').replace(/<div class="thn">/g, '<div style="font-size:7.5px;font-weight:500;text-transform:none;letter-spacing:0">'); };
+            var chk = checks.length ? '<table class="t trr"><tr><th>Date</th><th>Dep</th><th>Route</th><th>Coach</th><th class="r">Start</th><th class="r">End</th><th class="r">Km</th><th>To check</th></tr>' + checks.map(function (x) {
+              var tr = x.t; return '<tr><td class="nw">' + esc(fmt(tr.travel_date, true)) + '</td><td>' + esc(hhmm(depOf(tr))) + '</td><td>' + esc(tripRoute(tr)) + '</td><td class="nw">' + esc((C(tr.coach_id) || {}).reg_no || '') + '</td><td class="r">' + kmS(tr.odo_start) + '</td><td class="r">' + kmS(tr.odo_end) + '</td><td class="r">' + kmS(odoKm(tr)) + '</td><td>' + esc(x.iss.map(function (i) { return i[0]; }).join(' · ')) + '</td></tr>';
+            }).join('') + '</table>' : '<p class="note">Nothing to check in these dates.</p>';
+            var ann = trips.length <= 400 ? '<h2>Annexure: trips in this period</h2><table class="t tl"><thead><tr><th>Date</th><th>Dep</th><th>Route</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th><th class="r">Start</th><th class="r">End</th><th class="r">Km</th><th class="r">kWh</th></tr></thead><tbody>' + trips.map(function (tr) {
+              var u = tu(tr); return '<tr><td class="nw">' + esc(fmt(tr.travel_date, true)) + '</td><td>' + esc(hhmm(depOf(tr))) + '</td><td>' + esc(tripRoute(tr)) + '</td><td class="nw">' + esc((C(tr.coach_id) || {}).reg_no || '') + '</td><td>' + esc(pname(tr.pilot1_id)) + '</td><td>' + (tr.pilot2_id ? esc(pname(tr.pilot2_id)) : '—') + '</td><td class="r">' + kmS(tr.odo_start) + '</td><td class="r">' + kmS(tr.odo_end) + '</td><td class="r">' + kmS(odoKm(tr)) + '</td><td class="r">' + (u ? units(u) : '—') + '</td></tr>';
+            }).join('') + '</tbody></table>' : '';
+            var body = pdfTop(logo, 'Odometer Statistics', (flt.length ? 'Filtered · ' : '') + rangeLabel(from, to) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')', [['Generated on', genStamp()], ['Prepared by', S.email]]) +
+              (flt.length ? '<p class="m" style="margin:10px 0 0">' + esc(flt.join(' · ')) + '</p>' : '') +
+              '<div class="kp"><div><span>Km run</span><b>' + (withKm ? kmS(tot.km) : '—') + '</b><i>' + withKm + ' of ' + trips.length + ' trips with both readings</i></div><div><span>Units charged</span><b>' + (tot.u ? units(tot.u) : '—') + '</b><i>kWh</i></div><div><span>kWh per km</span><b>' + eff(tot) + '</b><i>trips with km and charging</i></div><div><span>Km per kWh</span><b>' + effR(tot) + '</b><i>' + tot.nm + ' trips</i></div></div>' +
+              '<div class="kp kp2"><div><span>Average km per trip</span><b>' + (tot.avg == null ? '—' : kmS(Math.round(tot.avg))) + '</b><i>one-way runs</i></div><div><span>Km not on trips</span><b>' + kmS(gapKm || 0) + '</b><i>between trips</i></div><div><span>Readings to check</span><b>' + nBad + '</b><i>trips</i></div><div><span>No readings</span><b>' + noRead + '</b><i>trips</i></div></div>' +
+              '<h2>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h2>' + t(rowsHtml(periods, by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month', true)) +
+              '<h2>By coach</h2>' + t(coachHtml) + '<h2>By route</h2>' + t(rowsHtml(byRoute, 'Route')) + '<h2>By service</h2>' + t(rowsHtml(bySvc, 'Service')) + '<h2>By pilot</h2>' + t(pilotHtml) +
+              '<h2>Readings to check</h2>' + chk +
+              '<div class="keep"><p class="note">Km = Odometer Reading (Trip Ending) − Odometer Reading (Trip Starting). kWh per km and km per kWh use only trips with both km and charging recorded. Km not on trips = km between a trip\'s ending reading and the same coach\'s next starting reading. For pilots, each trip counts for both Pilot 1 and Pilot 2.</p>' +
+              pdfSign([['Prepared by', 'Command Center'], ['Checked by', 'Operations'], ['Approved by', 'Authorised signatory']]) + '</div>' + ann +
+              '<footer><span>EVGO Private Limited · Odometer Statistics · ' + esc(rangeLabel(from, to)) + '</span><span>Computer-generated report</span></footer>';
+            pdfOut(w, 'EVGO Odometer Statistics ' + from + ' to ' + to, body);
+          });
+        };
+      });
     });
   }
 
