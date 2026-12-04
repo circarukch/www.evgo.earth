@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="pilots.css?v=20261204f">
+  <link rel="stylesheet" href="pilots.css?v=20261204m">
 </head>
 <body>
   <!-- Sign in -->
@@ -48,18 +48,33 @@
         <strong class="brand">Pilots</strong>
         <div class="who"><span id="who-role"></span><b id="who-email"></b> <button class="linkbtn" id="btn-out">Sign out</button></div>
       </div>
-      <nav class="tabs" id="tabs">
-        <a href="#lists" data-v="lists">Coaches &amp; Services</a>
-        <a href="#stations" data-v="stations">Charging Stations</a>
-        <a href="#pilots" data-v="pilots">Pilots</a>
-        <a href="#add" data-v="add">Trips</a>
-        <a href="#trips" data-v="trips">Trip Register</a>
-        <a href="#occ" data-v="occ">Occupancy &amp; ASP</a>
-        <a href="#energy" data-v="energy">Energy</a>
-        <a href="#pay" data-v="pay">Payments</a>
-        <a href="#resched" data-v="resched">Reschedule</a>
-        <a href="#settings" data-v="settings">Settings</a>
-        <a href="#activity" data-v="activity">Activity Log</a>
+      <nav class="tabs" id="tabs" aria-label="Portal menu">
+        <button type="button" class="hamb" id="nav-btn" aria-expanded="false" aria-controls="nav-grps"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span><span class="cur"><small id="nav-grp">Menu</small><b id="nav-cur">Menu</b></span></button>
+        <div class="grps" id="nav-grps">
+          <div class="grp" data-g="ops"><button type="button" class="gb" aria-expanded="false">Operations<i class="car" aria-hidden="true"></i></button>
+            <div class="dd">
+              <a href="#add" data-v="add">Trips<small>Add a trip</small></a>
+              <a href="#trips" data-v="trips">Trip Register<small>All trips, charging, PDF</small></a>
+              <a href="#resched" data-v="resched">Reschedule<small>Coach status and plan</small></a>
+            </div></div>
+          <div class="grp" data-g="rep"><button type="button" class="gb" aria-expanded="false">Reports<i class="car" aria-hidden="true"></i></button>
+            <div class="dd">
+              <a href="#occ" data-v="occ">Occupancy &amp; ASP<small>Seats and collection</small></a>
+              <a href="#energy" data-v="energy">Energy<small>Units by station and coach</small></a>
+              <a href="#pay" data-v="pay">Payments<small>Pilot pay for any dates</small></a>
+            </div></div>
+          <div class="grp" data-g="mst"><button type="button" class="gb" aria-expanded="false">Masters<i class="car" aria-hidden="true"></i></button>
+            <div class="dd">
+              <a href="#lists" data-v="lists">Coaches &amp; Services<small>Coaches, seats, routes, timings</small></a>
+              <a href="#stations" data-v="stations">Charging Stations<small>Stations list</small></a>
+              <a href="#pilots" data-v="pilots">Pilots<small>Pilots, amounts, documents</small></a>
+            </div></div>
+          <div class="grp" data-g="adm"><button type="button" class="gb" aria-expanded="false">Admin<i class="car" aria-hidden="true"></i></button>
+            <div class="dd">
+              <a href="#settings" data-v="settings">Settings<small>Who can sign in, pay day</small></a>
+              <a href="#activity" data-v="activity">Activity Log<small>Who did what, when</small></a>
+            </div></div>
+        </div>
       </nav>
     </header>
     <main id="main"></main>
@@ -68,6 +83,6 @@
 
   <script src="../assets/supabase-2.118.0.min.js"></script>
   <script src="../assets/documents-config.js?v=20261129a"></script>
-  <script src="app.js?v=20261204k"></script>
+  <script src="app.js?v=20261204m"></script>
 </body>
 </html>

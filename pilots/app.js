@@ -390,12 +390,35 @@
     if (!S.admin && (v === 'settings' || v === 'activity')) v = 'lists'; // Settings and Activity Log are for admins only
     if (S.ro && v === 'add') { v = 'trips'; m = []; } // Share Holders: view only, no adding or editing trips
     document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
-    var on = document.querySelector('#tabs a.on'); if (on && on.scrollIntoView) try { on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {}
+    navSync();
     main.innerHTML = '<p class="empty">Loading…</p>';
     Promise.resolve(views[v](m[2])).catch(function (e) { main.innerHTML = '<div class="card"><p class="err">' + esc(friendly(e)) + '</p></div>'; });
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', function () { if (!$('app').hidden) route_(); });
+  // ---------- menu: grouped dropdowns on desktop, ☰ menu on phones ----------
+  function navClose() {
+    document.querySelectorAll('#tabs .grp.open').forEach(function (g) { g.classList.remove('open'); g.querySelector('.gb').setAttribute('aria-expanded', 'false'); });
+    document.body.classList.remove('navopen'); $('nav-btn').setAttribute('aria-expanded', 'false');
+  }
+  function navSync() {
+    navClose();
+    var on = document.querySelector('#tabs a.on'), g = on && on.closest('.grp');
+    document.querySelectorAll('#tabs .grp').forEach(function (x) { x.classList.toggle('on', x === g); });
+    $('nav-cur').textContent = on ? on.firstChild.textContent : 'Menu';
+    $('nav-grp').textContent = g ? g.querySelector('.gb').firstChild.textContent : '';
+  }
+  (function () {
+    var tabs = $('tabs');
+    $('nav-btn').onclick = function () { var o = !document.body.classList.contains('navopen'); navClose(); document.body.classList.toggle('navopen', o); this.setAttribute('aria-expanded', String(o)); };
+    tabs.addEventListener('click', function (e) {
+      var gb = e.target.closest('.gb');
+      if (gb) { var g = gb.parentNode, o = !g.classList.contains('open'); document.querySelectorAll('#tabs .grp.open').forEach(function (x) { if (x !== g) { x.classList.remove('open'); x.querySelector('.gb').setAttribute('aria-expanded', 'false'); } }); g.classList.toggle('open', o); gb.setAttribute('aria-expanded', String(o)); return; }
+      if (e.target.closest('.dd a')) navClose();
+    });
+    document.addEventListener('click', function (e) { if (!e.target.closest('#tabs')) navClose(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') navClose(); });
+  })();
   function kpi(n, l) { return '<div class="card kpi"><div class="n">' + n + '</div><div class="l">' + esc(l) + '</div></div>'; }
   function opts(list, val, label, empty) {
     return (empty != null ? '<option value="">' + esc(empty) + '</option>' : '') + list.map(function (x) { return '<option value="' + x.id + '"' + (String(x.id) === String(val) ? ' selected' : '') + '>' + esc(label(x)) + '</option>'; }).join('');
