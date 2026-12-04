@@ -517,6 +517,120 @@ alter table public.trips   add column if not exists seats int check (seats is nu
 alter table public.trips   add column if not exists seats_left int check (seats_left is null or seats_left between 0 and 200);
 alter table public.trips   add column if not exists collection numeric(12,2) check (collection is null or (collection >= 0 and collection < 100000000));
 
+-- 12. Activity log for the Admin (4 Dec 2026) ----------------------------------------
+-- Records who signed in and out, what they downloaded, and every add, edit and delete of portal data.
+-- Only an Admin can read it. Nobody can change or delete it: there is no edit or delete permission,
+-- and a guard stops changes even from the SQL Editor. Adds a new table only; existing data is untouched.
+create table if not exists public.pilot_activity (
+  id       bigint generated always as identity primary key,
+  at       timestamptz not null default now(),
+  email    text,
+  role     text,
+  kind     text not null check (kind in ('signin', 'signout', 'auto_signout', 'denied', 'download', 'view', 'add', 'edit', 'delete')),
+  area     text,
+  row_ref  text,
+  summary  text,
+  details  jsonb,
+  device   text,
+  ip       text
+);
+create index if not exists pilot_activity_at_idx on public.pilot_activity (at desc);
+create index if not exists pilot_activity_email_idx on public.pilot_activity (email, at desc);
+
+-- Who, when, which device and which internet address (from the request, so it can't be typed in by the user).
+create or replace function public.pilot_activity_stamp() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare h json;
+begin
+  begin h := nullif(current_setting('request.headers', true), '')::json; exception when others then h := null; end;
+  new.at := now();
+  new.email := lower(coalesce(auth.jwt() ->> 'email', new.email, 'system (SQL Editor)'));
+  new.role := coalesce((select s.role from pilot_staff s where s.email = new.email), new.role);
+  new.device := left(coalesce(h ->> 'user-agent', new.device), 400);
+  new.ip := left(coalesce(h ->> 'cf-connecting-ip', h ->> 'x-real-ip', split_part(h ->> 'x-forwarded-for', ',', 1), new.ip), 60);
+  return new;
+end $$;
+drop trigger if exists a_activity_stamp on public.pilot_activity;
+create trigger a_activity_stamp before insert on public.pilot_activity for each row execute function public.pilot_activity_stamp();
+
+-- The log can only grow: no row can be changed or removed.
+create or replace function public.pilot_activity_guard() returns trigger
+language plpgsql as $$
+begin
+  raise exception 'The activity log cannot be changed or deleted.';
+end $$;
+drop trigger if exists a_activity_guard on public.pilot_activity;
+create trigger a_activity_guard before update or delete on public.pilot_activity for each row execute function public.pilot_activity_guard();
+drop trigger if exists a_activity_guard_tr on public.pilot_activity;
+create trigger a_activity_guard_tr before truncate on public.pilot_activity for each statement execute function public.pilot_activity_guard();
+
+-- Every add, edit and delete in the portal is written to the log by the database itself.
+-- If writing the log ever fails, the data entry still goes through.
+create or replace function public.pilot_activity_track() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare o jsonb; n jsonb; k text; oc jsonb := '{}'; r jsonb; ref text; extra jsonb := '{}';
+  noise text[] := array['edit_count','updated_by','updated_at','created_at','created_by','uploaded_at','uploaded_by'];
+begin
+  begin
+    if tg_op <> 'INSERT' then o := to_jsonb(old) - noise; end if;
+    if tg_op <> 'DELETE' then n := to_jsonb(new) - noise; end if;
+    if tg_op = 'UPDATE' then
+      for k in select jsonb_object_keys(n) loop
+        if (o -> k) is distinct from (n -> k) then oc := oc || jsonb_build_object(k, o -> k); end if;
+      end loop;
+      if oc = '{}'::jsonb then return null; end if;
+    end if;
+    r := coalesce(n, o);
+    ref := coalesce(r ->> 'id', r ->> 'email');
+    -- charging entries keep which trip they belong to, so the log still makes sense after a trip is deleted
+    if tg_table_name = 'trip_charges' then
+      select jsonb_build_object('trip', jsonb_build_object('travel_date', t.travel_date, 'dep_time', t.dep_time, 'origin', t.origin,
+               'destination', t.destination, 'service_code', t.service_code, 'coach_id', t.coach_id))
+        into extra from trips t where t.id = (r ->> 'trip_id')::bigint;
+    end if;
+    insert into pilot_activity (kind, area, row_ref, details)
+    values (case tg_op when 'INSERT' then 'add' when 'UPDATE' then 'edit' else 'delete' end, tg_table_name, ref,
+            jsonb_build_object('row', r) || case when tg_op = 'UPDATE' then jsonb_build_object('old', oc) else '{}'::jsonb end || coalesce(extra, '{}'::jsonb));
+  exception when others then null;
+  end;
+  return null;
+end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['trips','trip_charges','pilots','coaches','services','charging_stations','pilot_staff','pay_settings',
+                           'pilot_adjustments','pilot_documents','pilot_doc_types'] loop
+    execute format('drop trigger if exists z_activity on public.%I', t);
+    execute format('create trigger z_activity after insert or update or delete on public.%I for each row execute function public.pilot_activity_track()', t);
+  end loop;
+end $$;
+
+-- Sign-ins, sign-outs and downloads are sent by the portal through this function (the only way in).
+create or replace function public.pilot_log(p_kind text, p_area text default null, p_summary text default null, p_details jsonb default null)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_kind = 'denied' then
+    -- someone signed in with an email that is not on the list
+    if auth.jwt() ->> 'email' is null or pilot_is_staff() then return; end if;
+    insert into pilot_activity (kind, area, summary) values ('denied', 'signin', 'Not on the list of people who can sign in');
+    return;
+  end if;
+  if not pilot_is_staff() then raise exception 'permission denied'; end if;
+  if p_kind not in ('signin', 'signout', 'auto_signout', 'download', 'view') then raise exception 'Unknown activity.'; end if;
+  insert into pilot_activity (kind, area, summary, details)
+  values (p_kind, left(p_area, 60), left(p_summary, 500), case when p_details is null or length(p_details::text) > 4000 then null else p_details end);
+end $$;
+revoke execute on function public.pilot_log(text, text, text, jsonb) from public, anon;
+grant execute on function public.pilot_log(text, text, text, jsonb) to authenticated;
+
+alter table public.pilot_activity enable row level security;
+drop policy if exists "admin read" on public.pilot_activity;
+create policy "admin read" on public.pilot_activity for select to authenticated using (public.pilot_is_admin());
+revoke all on public.pilot_activity from anon, authenticated;
+grant select on public.pilot_activity to authenticated;
+grant select, insert on public.pilot_activity to service_role;
+
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
   ('ukch@evgo.earth', 'Uday Circar', 'admin')
