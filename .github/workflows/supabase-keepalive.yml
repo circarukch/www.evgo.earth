@@ -1,5 +1,5 @@
 # Supabase free projects pause after 7 days without activity.
-# This pings the documents backend twice a week so downloads keep working.
+# This pings the backend every 3 days so the Download Center, enquiry form and Pilots portal keep working.
 name: Keep documents backend awake
 on:
   schedule:
@@ -17,4 +17,5 @@ jobs:
           URL=$(grep -oP "supabaseUrl:\s*'\K[^']+" assets/documents-config.js || true)
           KEY=$(grep -oP "supabaseAnonKey:\s*'\K[^']+" assets/documents-config.js || true)
           if [ -z "$URL" ] || [ -z "$KEY" ]; then echo "Not configured yet, skipping."; exit 0; fi
-          curl -fsS "$URL/rest/v1/document_visitors?select=user_id&limit=1" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -o /dev/null -w "HTTP %{http_code}\n"
+          # A harmless database call that any visitor may make (it answers "false"); reads no data.
+          curl -fsS -X POST "$URL/rest/v1/rpc/pilot_is_staff" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}' -w " HTTP %{http_code}\n"

@@ -1,20 +1,24 @@
 # EVGO corporate website (www.evgo.earth)
 
-Static site: plain HTML and CSS, no build step. Open `index.html` in a browser to preview,
+Static site: plain HTML, CSS and JavaScript, no build step. Open `index.html` in a browser to preview,
 or serve the folder locally with `python3 -m http.server` from this directory.
 
-- `index.html`: all sections (About and vision, Mobility, Charging infrastructure, Our chargers, Contact)
-- `styles.css`: responsive layout for phones, tablets, laptops and desktops
-- `assets/`: logo, favicon and optimized photos
+- `index.html`: the public website (About, Mobility, Energy and charging stations, charging cost
+  calculator, Hospitality, Manufacturing, enquiry form, Contact). Styles in `styles.css`.
+- `documents.html`: Download Center. Visitors verify their email with a code, then download files
+  from the private Supabase bucket `documents` (`assets/documents.js`).
+- `assets/enquiry.js`: enquiry form, sent through the Supabase Edge Function `supabase/functions/enquiry`.
+- `pilots/`: Pilots portal (internal, sign-in required, hidden from search): `index.html`, `app.js`,
+  `pilots.css`. Database rules and tables in `supabase/pilots.sql` (safe to re-run, never deletes data).
+- `assets/`: logo, icons, photos, the Supabase library and the public project settings
+  (`documents-config.js`, publishable key only).
+- `supabase/`: SQL for the Download Center (`setup.sql`), enquiries (`enquiries.sql`) and the portal.
 
 ## Hosting
 
-Any static host works (Netlify, Vercel, Cloudflare Pages, GitHub Pages). Publish the
-repository root as the site root.
-
-The domain's DNS is at GoDaddy and GoDaddy email is in use. When pointing the domain at the
-host, change only the website records (the `@` A record and the `www` CNAME). Do not change
-the MX, SPF/TXT or other email records.
+GitHub Pages from the `main` branch (custom domain in `CNAME`). Changes go live 1 to 3 minutes after
+merging. The domain's DNS is at GoDaddy and GoDaddy email is in use: never change the MX, SPF/TXT or
+other email records.
 
 ## Safety check before changes go live
 
