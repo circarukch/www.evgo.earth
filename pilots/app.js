@@ -1698,7 +1698,6 @@
   function sgWho(name, email) { return name || (email ? String(email).split('@')[0] : '—'); }
   function vSugg() {
     var G = S.sg || (S.sg = { tab: 'pending' });
-    var pages = [].map.call(document.querySelectorAll('#tabs .dd a'), function (a) { return a.firstChild.textContent.trim(); });
     return q(sb.from('pilot_suggestions').select('*').order('created_at', { ascending: false }).limit(2000)).then(function (all) {
       var byId = {}; all.forEach(function (x) { byId[x.id] = x; });
       var n = { pending: 0, accepted: 0, rejected: 0, executed: 0 }; all.forEach(function (x) { n[x.status]++; });
@@ -1708,8 +1707,7 @@
       var h = '<div class="row"><h2>Suggestions</h2></div><p class="muted small" style="margin-top:-6px">Ideas for a new feature or a change to this portal. Everyone can add one and see them all. ' +
         (S.admin ? 'As Admin, you accept or reject each one, tick Executed when it is done, and can use Edit to change the status at any time.' : 'The Admin accepts or rejects each one and ticks Executed when it is done.') + '</p>' +
         '<div class="card"><h3>Make a suggestion</h3><form id="sg-f" novalidate>' +
-          '<div class="sg-grid"><div><label for="sg-k">Type</label><select id="sg-k"><option value="feature">New feature</option><option value="change">Change to something</option></select></div>' +
-          '<div><label for="sg-p">Which page? (optional)</label><select id="sg-p"><option value="">Whole portal / not sure</option>' + ['Home'].concat(pages).map(function (p) { return '<option>' + esc(p) + '</option>'; }).join('') + '</select></div></div>' +
+          '<div class="sg-grid"><div><label for="sg-k">Type</label><select id="sg-k"><option value="feature">New feature</option><option value="change">Change to something</option></select></div></div>' +
           '<label for="sg-t">Your suggestion in one line</label><input id="sg-t" maxlength="200" placeholder="e.g. Show coach mobile number in Trip Register">' +
           '<label for="sg-d">More details (optional)</label><textarea id="sg-d" rows="3" maxlength="3000" placeholder="Why it helps, how it should work"></textarea>' +
           '<div class="row" style="margin:10px 0 0"><button class="btn" id="sg-b">Send suggestion</button><span class="sub">Your name and the time are added automatically.</span></div><p class="err" id="sg-err" role="alert"></p>' +
@@ -1726,7 +1724,7 @@
           }
           var dec = x.status !== 'pending' && x.decided_at ? '<p class="sg-dec ' + (x.status === 'rejected' ? 'no' : 'yes') + '"><b>' + (x.status === 'rejected' ? 'Rejected' : 'Accepted') + '</b> by ' + esc(sgWho(x.decided_name, x.decided_by)) + ' · ' + esc(sgWhen(x.decided_at)) +
             (x.reason ? '<br><span>Reason: ' + esc(x.reason) + '</span>' : '') + (x.status === 'executed' && x.executed_at ? '<br><b>Executed</b> · ' + esc(sgWhen(x.executed_at)) : '') + '</p>' : '';
-          return '<div class="card sg"><div class="sg-h"><span class="tag ' + st[1] + '">' + st[0] + '</span><span class="tag t-grey">' + esc(SGK[x.kind] || x.kind) + '</span>' + (x.page ? '<span class="sub">' + esc(x.page) + '</span>' : '') + '<span class="sp"></span><span class="sub">#' + x.id + '</span></div>' +
+          return '<div class="card sg"><div class="sg-h"><span class="tag ' + st[1] + '">' + st[0] + '</span><span class="tag t-grey">' + esc(SGK[x.kind] || x.kind) + '</span>' + '<span class="sp"></span><span class="sub">#' + x.id + '</span></div>' +
             '<h3>' + esc(x.title) + '</h3>' + (x.details ? '<p class="sg-d">' + esc(x.details) + '</p>' : '') +
             '<p class="sub sg-by">Suggested by ' + esc(sgWho(x.created_name, x.created_by)) + ' · ' + esc(sgWhen(x.created_at)) + '</p>' + dec + acts + '</div>';
         }).join('') : '<div class="card"><p class="empty">' + (G.tab === 'all' ? 'No suggestions yet. Be the first!' : 'No ' + SGS[G.tab][0].toLowerCase() + ' suggestions.') + '</p></div>');
@@ -1736,7 +1734,7 @@
         e.preventDefault(); var t = $('sg-t').value.trim().replace(/\s+/g, ' '), b = $('sg-b');
         if (t.length < 3) { $('sg-err').textContent = 'Write your suggestion in one line.'; $('sg-t').focus(); return; }
         b.disabled = true; $('sg-err').textContent = '';
-        q(sb.from('pilot_suggestions').insert({ status: 'pending', kind: $('sg-k').value, page: $('sg-p').value || null, title: t, details: $('sg-d').value.trim() || null }).select())
+        q(sb.from('pilot_suggestions').insert({ status: 'pending', kind: $('sg-k').value, title: t, details: $('sg-d').value.trim() || null }).select())
           .then(function () { S.dirty = false; G.tab = 'pending'; toast('Thank you! Your suggestion is in Pending.'); route_(); })
           .catch(function (er) { b.disabled = false; $('sg-err').textContent = friendly(er); });
       });
