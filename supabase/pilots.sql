@@ -807,16 +807,14 @@ grant select, insert, update, delete on public.station_prices to authenticated;
 grant all on public.station_prices to service_role;
 
 -- 17. Amenities & Tolls (4 Dec 2026) -------------------------------------------------------
--- Adds three new tables only; existing trips, coaches and all other data are untouched.
+-- Adds two new tables only; existing trips, coaches and all other data are untouched.
 -- toll_daily = one line per day: the amount debited from the toll (FASTag) wallet for that day,
 --   covering all tolls, all coaches and all services. Usually entered the next day from the wallet statement.
--- expense_items = the list of amenity items (Masters > Amenity Items), e.g. water bottle, snack pack, blanket wash.
---   Command Center Executives can add one. Only the Admin can edit, retire or delete one (delete is blocked once used).
---   usual_amount (optional, per piece) is filled in for you when making an entry.
--- trip_expenses = amenities bought each day, usually for one trip (or just for a coach).
---   When the entry is for a trip, its date and coach always follow that trip.
---   If a trip is ever deleted, its amenities stay (money was spent) with the trip link cleared.
--- Admins and Command Center Executives can add, correct and remove entries. Share Holders can only look.
+--   Admins and Command Center Executives can add, correct and remove it. Share Holders can only look.
+-- amenity_rates = the amenity budget in Rs per passenger, with effect from a date (like charging unit prices).
+--   Amenity cost of a trip = passengers (seats - seats left over, from the Trip Register) x the budget in effect
+--   on the trip's travel date. Nothing is typed per trip. A new budget applies only from its date, so earlier
+--   costs stay the same. Only the Admin can add, correct or remove a budget.
 -- Every add, correction and removal goes to the Activity Log.
 create table if not exists public.toll_daily (
   id          bigint generated always as identity primary key,
@@ -830,59 +828,17 @@ create table if not exists public.toll_daily (
 );
 create unique index if not exists toll_daily_date_uq on public.toll_daily (on_date);
 
-create table if not exists public.expense_items (
-  id           bigint generated always as identity primary key,
-  kind         text not null default 'amenity' check (kind in ('toll', 'amenity')),
-  name         text not null check (length(btrim(name)) between 2 and 80),
-  place        text check (place is null or length(place) <= 120),
-  unit         text check (unit is null or length(unit) <= 30),
-  usual_amount numeric(10,2) check (usual_amount is null or (usual_amount >= 0 and usual_amount < 1000000)),
-  active       boolean not null default true,
-  created_by   text default lower(auth.jwt() ->> 'email'),
-  created_at   timestamptz not null default now()
-);
-create unique index if not exists expense_items_uq on public.expense_items (kind, lower(name));
-
-create table if not exists public.trip_expenses (
+create table if not exists public.amenity_rates (
   id          bigint generated always as identity primary key,
-  on_date     date not null,
-  item_id     bigint not null references public.expense_items (id),
-  trip_id     bigint references public.trips (id) on delete set null,
-  coach_id    bigint references public.coaches (id),
-  qty         numeric(8,2) check (qty is null or (qty > 0 and qty < 100000)),
-  amount      numeric(10,2) not null check (amount >= 0 and amount < 1000000),
-  paid_by     text check (paid_by is null or paid_by in ('fastag', 'cash', 'upi', 'card', 'other')),
-  remarks     text check (remarks is null or length(remarks) <= 300),
+  rate        numeric(8,2) not null check (rate >= 0 and rate < 100000),
+  from_date   date not null,
+  note        text check (note is null or length(note) <= 200),
   created_by  text default lower(auth.jwt() ->> 'email'),
-  created_at  timestamptz not null default now(),
-  updated_by  text,
-  updated_at  timestamptz
+  created_at  timestamptz not null default now()
 );
-create index if not exists trip_expenses_date_idx on public.trip_expenses (on_date);
-create index if not exists trip_expenses_trip_idx on public.trip_expenses (trip_id);
+create unique index if not exists amenity_rates_date_uq on public.amenity_rates (from_date);
 
--- Who added or corrected an entry comes from the sign-in. Amenities for a trip follow the trip's date and coach.
-create or replace function public.trip_expenses_stamp() returns trigger
-language plpgsql security definer set search_path = public as $$
-declare t record; me text := lower(auth.jwt() ->> 'email');
-begin
-  if new.trip_id is not null and (tg_op = 'INSERT' or new.trip_id is distinct from old.trip_id) then
-    select travel_date, coach_id into t from trips where id = new.trip_id;
-    if found then new.on_date := t.travel_date; new.coach_id := t.coach_id; end if;
-  end if;
-  new.remarks := nullif(btrim(coalesce(new.remarks, '')), '');
-  if tg_op = 'INSERT' then
-    new.created_at := now(); new.created_by := coalesce(me, 'system (SQL Editor)'); new.updated_by := null; new.updated_at := null;
-  else
-    new.created_at := old.created_at; new.created_by := old.created_by;
-    -- the trip was deleted: keep the entry exactly as it was, with the trip link cleared
-    if new.trip_id is null and old.trip_id is not null and not exists (select 1 from trips where id = old.trip_id) then return new; end if;
-    new.updated_by := coalesce(me, 'system (SQL Editor)'); new.updated_at := now();
-  end if;
-  return new;
-end $$;
-drop trigger if exists a_trip_expenses_stamp on public.trip_expenses;
-create trigger a_trip_expenses_stamp before insert or update on public.trip_expenses for each row execute function public.trip_expenses_stamp();
+-- Who entered or corrected the day's tolls comes from the sign-in.
 create or replace function public.toll_daily_stamp() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare me text := lower(auth.jwt() ->> 'email');
@@ -901,33 +857,31 @@ create trigger a_toll_daily_stamp before insert or update on public.toll_daily f
 do $$
 declare t text;
 begin
-  foreach t in array array['toll_daily', 'expense_items', 'trip_expenses'] loop
+  foreach t in array array['toll_daily', 'amenity_rates'] loop
     execute format('drop trigger if exists z_activity on public.%I', t);
     execute format('create trigger z_activity after insert or update or delete on public.%I for each row execute function public.pilot_activity_track()', t);
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "staff read" on public.%I', t);
     execute format('create policy "staff read" on public.%I for select to authenticated using (public.pilot_is_staff())', t);
-    execute format('drop policy if exists "staff insert" on public.%I', t);
-    execute format('create policy "staff insert" on public.%I for insert to authenticated with check (public.pilot_can_write())', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
     execute format('grant all on public.%I to service_role', t);
   end loop;
 end $$;
--- Amenity items: only the Admin edits, retires or deletes.
-drop policy if exists "admin update" on public.expense_items;
-create policy "admin update" on public.expense_items for update to authenticated using (public.pilot_is_admin()) with check (public.pilot_is_admin());
-drop policy if exists "admin delete" on public.expense_items;
-create policy "admin delete" on public.expense_items for delete to authenticated using (public.pilot_is_admin());
--- Daily tolls and amenities: Admins and Command Center Executives can correct and remove.
+-- Daily tolls: Admins and Command Center Executives.
+drop policy if exists "staff insert" on public.toll_daily;
+create policy "staff insert" on public.toll_daily for insert to authenticated with check (public.pilot_can_write());
 drop policy if exists "staff update" on public.toll_daily;
 create policy "staff update" on public.toll_daily for update to authenticated using (public.pilot_can_write()) with check (public.pilot_can_write());
 drop policy if exists "staff delete" on public.toll_daily;
 create policy "staff delete" on public.toll_daily for delete to authenticated using (public.pilot_can_write());
-drop policy if exists "staff update" on public.trip_expenses;
-create policy "staff update" on public.trip_expenses for update to authenticated using (public.pilot_can_write()) with check (public.pilot_can_write());
-drop policy if exists "staff delete" on public.trip_expenses;
-create policy "staff delete" on public.trip_expenses for delete to authenticated using (public.pilot_can_write());
+-- Amenity budget: Admin only.
+drop policy if exists "admin insert" on public.amenity_rates;
+create policy "admin insert" on public.amenity_rates for insert to authenticated with check (public.pilot_is_admin());
+drop policy if exists "admin update" on public.amenity_rates;
+create policy "admin update" on public.amenity_rates for update to authenticated using (public.pilot_is_admin()) with check (public.pilot_is_admin());
+drop policy if exists "admin delete" on public.amenity_rates;
+create policy "admin delete" on public.amenity_rates for delete to authenticated using (public.pilot_is_admin());
 
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
