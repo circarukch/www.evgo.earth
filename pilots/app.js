@@ -835,7 +835,7 @@
           '<div class="hint" style="align-self:center">Weekly or monthly is chosen when paying, in Payments. Trips already paid keep the amount they were paid.</div>' +
           '<div><label for="p-active">Status</label><select id="p-active"><option value="1"' + (ed.active ? ' selected' : '') + '>Active</option><option value="0"' + (!ed.active ? ' selected' : '') + '>Left / inactive</option></select></div>' +
           '<div class="full"><label for="p-notes">Notes (licence no., bank details reference, etc.)</label><input id="p-notes" value="' + esc(ed.notes || '') + '"></div>' +
-          '<div class="full"><button class="btn">Save pilot</button> <a class="btn g" href="#pilots">Cancel</a><p class="err" id="p-err"></p></div></form></div>' +
+          '<div class="full"><button class="btn">Save pilot</button> <a class="btn g" href="#pilots">' + (S.ro ? 'Close' : 'Cancel') + '</a><p class="err" id="p-err"></p></div></form></div>' +
           '<div class="card" id="p-docs">' + (ed.id ? '' : '<h3>Documents</h3><p class="sub">Save the pilot first, then add the photo, driving licence, Aadhaar card and other documents here.</p>') + '</div><div id="p-hist"></div>';
       }
       h += '<div class="card scroll"><table id="pl-t"><tr><th>Pilot</th><th>Mobile</th><th class="r">Per trip · weekly</th><th class="r">Per trip · monthly</th><th class="r" title="All trips done, as Pilot 1 or Pilot 2">Total trips</th>' + (D ? '<th>Documents</th>' : '') + '<th>Status</th><th></th></tr>' +
