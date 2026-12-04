@@ -1291,12 +1291,16 @@
         '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Pick any From and To dates, and Weekly or Monthly to use each pilot\'s ' + (wk ? 'weekly' : 'monthly') + ' per-trip amount. Pay date: <b>' + esc(fmt(payDate, true, true)) + '</b>.</p>' +
         '<div class="grid k4">' + kpi(inr(tot(function (x) { return x.net; })), 'Total amount') + kpi(tot(function (x) { return x.trips.length; }), 'Pilot trips') + kpi(done, 'Trips done') + kpi(rows.length, 'Pilots who worked') + '</div>';
       if (nd <= 31) {
-        h += '<div class="card scroll"><h3>Who worked which day</h3><p class="sub" style="margin-top:-4px"><span class="seat s1">1</span>Pilot 1 <span class="seat s2" style="margin-left:10px">2</span>Pilot 2</p><table><tr><th>Pilot</th>';
-        for (var i = 0; i < nd; i++) h += '<th class="c">' + esc(fmt(addDays(from, i), true)) + '</th>';
-        h += '</tr>' + rows.map(function (x) {
+        // Days with no trips are left out when more than a week is shown, so the worked days are visible without scrolling.
+        var wdays = [], hasT = {}; rows.forEach(function (x) { x.trips.forEach(function (y) { hasT[y.t.travel_date] = 1; }); });
+        for (var i = 0; i < nd; i++) { var dd = addDays(from, i); if (nd <= 7 || hasT[dd]) wdays.push(dd); }
+        var hid = nd - wdays.length;
+        h += '<div class="card scroll"><h3>Who worked which day</h3><p class="sub" style="margin-top:-4px"><span class="seat s1">1</span>Pilot 1 <span class="seat s2" style="margin-left:10px">2</span>Pilot 2' + (hid ? ' &nbsp;·&nbsp; Showing the ' + wdays.length + ' day' + (wdays.length === 1 ? '' : 's') + ' with trips (' + hid + ' day' + (hid === 1 ? '' : 's') + ' without trips hidden)' : '') + '</p><table><tr><th>Pilot</th>';
+        wdays.forEach(function (d) { h += '<th class="c">' + esc(fmt(d, true)) + '</th>'; });
+        h += '<th class="r">Trips</th></tr>' + rows.map(function (x) {
           var s = '<tr><td>' + esc(x.pilot.full_name) + '</td>';
-          for (var i = 0; i < nd; i++) { var d = addDays(from, i); s += '<td class="c">' + x.trips.filter(function (y) { return y.t.travel_date === d; }).map(function (y) { return '<span class="seat s' + y.seat + '" title="' + esc(tripLabel(y.t)) + '">' + y.seat + '</span>'; }).join('') + '</td>'; }
-          return s + '</tr>';
+          for (var i = 0; i < wdays.length; i++) { var d = wdays[i]; s += '<td class="c">' + x.trips.filter(function (y) { return y.t.travel_date === d; }).map(function (y) { return '<span class="seat s' + y.seat + '" title="' + esc(tripLabel(y.t)) + '">' + y.seat + '</span>'; }).join('') + '</td>'; }
+          return s + '<td class="r"><b>' + x.trips.length + '</b></td></tr>';
         }).join('') + '</table>' + (rows.length ? '' : '<p class="empty">No trips in these dates.</p>') + '</div>';
       }
       h += '<div class="card scroll"><h3>Amounts · ' + (wk ? 'weekly' : 'monthly') + ' per-trip rates</h3>';
