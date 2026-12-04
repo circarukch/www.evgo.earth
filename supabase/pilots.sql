@@ -717,6 +717,45 @@ revoke all on public.pilot_suggestions from anon, authenticated;
 grant select, insert, update on public.pilot_suggestions to authenticated;
 grant all on public.pilot_suggestions to service_role;
 
+-- 14. Activity log keeps 90 days (4 Dec 2026) -------------------------------------------
+-- A daily job (2:00 AM India time) removes activity log entries older than 90 days.
+-- Only this job can remove entries, and only ones older than 90 days. Nobody can edit or delete the log,
+-- the Admin included. No other table is touched.
+create or replace function public.pilot_activity_guard() returns trigger
+language plpgsql as $$
+begin
+  if tg_op = 'DELETE' and current_setting('evgo.activity_cleanup', true) = 'on' and old.at < now() - interval '90 days' then
+    return old;
+  end if;
+  raise exception 'The activity log cannot be changed or deleted.';
+end $$;
+
+create or replace function public.pilot_activity_cleanup() returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  perform set_config('evgo.activity_cleanup', 'on', true);
+  delete from public.pilot_activity where at < now() - interval '90 days';
+  get diagnostics n = row_count;
+  perform set_config('evgo.activity_cleanup', 'off', true);
+  return n;
+end $$;
+revoke execute on function public.pilot_activity_cleanup() from public, anon, authenticated;
+
+-- Daily schedule with pg_cron (built into Supabase).
+do $$
+begin
+  begin
+    create extension if not exists pg_cron with schema pg_catalog;
+  exception when others then
+    raise notice 'Could not turn on pg_cron (%). In Supabase open Database > Extensions, turn on pg_cron, then run this file again.', sqlerrm;
+  end;
+  if exists (select 1 from pg_namespace where nspname = 'cron') then
+    perform cron.unschedule(jobid) from cron.job where jobname = 'evgo-activity-log-90-days';
+    perform cron.schedule('evgo-activity-log-90-days', '30 20 * * *', 'select public.pilot_activity_cleanup()');
+  end if;
+end $$;
+
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
   ('ukch@evgo.earth', 'Uday Circar', 'admin')
