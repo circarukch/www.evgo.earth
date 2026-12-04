@@ -425,8 +425,8 @@
   }
   setInterval(homeClock, 60e3);
   function vHome() {
-    var me = S.staff.filter(function (x) { return x.email === S.email; })[0] || {}, d = today(), w = weekStart(d);
-    var first = (me.full_name || '').trim().split(/\s+/)[0];
+    var me = S.staff.filter(function (x) { return (x.email || '').toLowerCase() === (S.email || '').toLowerCase(); })[0] || {}, d = today(), w = weekStart(d);
+    var first = (me.full_name || '').trim(); // Name exactly as entered in Settings > Who can sign in? (no name: greeting only)
     return loadTrips(w, addDays(w, 6)).then(function (tw) {
       return loadCharges(tw).then(function (ch) {
         var td = tw.filter(function (t) { return t.travel_date === d; }), un = 0;
