@@ -102,7 +102,10 @@
     return m;
   }
   function q(p) { return p.then(function (r) { if (r.error) throw r.error; return r.data; }); }
+  var CONF_LINE = 'HIGHLY CONFIDENTIAL - Do not share with others.';
   function csv(name, rows) {
+    // Every Excel download starts with the confidentiality line.
+    rows = [[CONF_LINE], []].concat(rows);
     var body = rows.map(function (r) { return r.map(function (c) { c = c == null ? '' : String(c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(','); }).join('\r\n');
     var a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['﻿' + body], { type: 'text/csv;charset=utf-8' }));
@@ -1569,9 +1572,13 @@
       '.rcv{width:120px}td.rcv{border-left:1px dashed #cbd5e1}.wd th{white-space:nowrap;line-height:1.25}.tl td{font-size:10.5px;padding:5px 7px}' +
       '.pt{width:100%;border-collapse:collapse}.pt>thead>tr>td,.pt>tfoot>tr>td,.pt>tbody>tr>td{padding:0 12mm}.ph{height:12mm}.pf{height:14mm;display:flex;align-items:flex-start}.pf footer{flex:1}' +
       'footer{display:flex;justify-content:space-between;border-top:1px solid #e3e8f0;padding-top:6px;color:#4b5875;font-size:9.5px}.bar{text-align:center;padding:12px;background:#f3f7fb;font-family:system-ui}.bar button{font:inherit;font-weight:700;padding:9px 18px;border-radius:99px;border:0;background:#0b1f4d;color:#fff;cursor:pointer}' +
+      '.conf{display:flex;align-items:center;justify-content:center;gap:10px;margin:12px 0 0;padding:7px 12px;border:1.5px solid #c2410c;border-radius:8px;background:#fdeae2;color:#c2410c;font-size:12px}.conf b{text-transform:uppercase;letter-spacing:.12em;font-weight:800}.conf span{font-weight:700}.conf b:after{content:"";display:inline-block;width:1px;height:12px;background:#c2410c;margin-left:10px;vertical-align:-1px}.conf+.band{margin-top:12px}footer b.cf{color:#c2410c;text-transform:uppercase;letter-spacing:.06em}' +
       '@media print{.bar{display:none}.pg{padding:0;max-width:none}}@media screen{.pt>thead>tr>td,.pt>tbody>tr>td,.pt>tfoot>tr>td{padding:0}.ph{height:0}}';
     // The footer repeats at the bottom of every page; page margins come from the table so the browser adds no date or URL lines.
     var foot = ''; body = body.replace(/<footer>[\s\S]*?<\/footer>/, function (m) { foot = m.replace(/<span>([^<]*)<\/span><\/footer>$/, '<span>$1 · Generated ' + esc(genStamp()) + '</span></footer>'); return ''; });
+    // Highly confidential: prominent line under the letterhead, and repeated in every page footer.
+    body = body.replace('</header>', '</header><div class="conf"><b>Highly confidential</b><span>Do not share with others.</span></div>');
+    foot = foot.replace('<footer><span>', '<footer><span><b class="cf">Highly confidential</b> · ');
     body = '<table class="pt"><thead><tr><td><div class="ph"></div></td></tr></thead><tfoot><tr><td><div class="pf">' + foot + '</div></td></tr></tfoot><tbody><tr><td>' + body + '</td></tr></tbody></table>';
     w.document.open();
     w.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(title) + '</title><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet"><style>' + css + '</style></head><body>' +
