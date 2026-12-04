@@ -806,6 +806,97 @@ revoke all on public.station_prices from anon, authenticated;
 grant select, insert, update, delete on public.station_prices to authenticated;
 grant all on public.station_prices to service_role;
 
+-- 17. Amenities & Tolls (4 Dec 2026) -------------------------------------------------------
+-- Adds two new tables only; existing trips, coaches and all other data are untouched.
+-- expense_items = the list of toll plazas and amenity items (Masters > Toll Plazas & Amenities).
+--   Command Center Executives can add one. Only the Admin can edit, retire or delete one (delete is blocked once used).
+--   usual_amount (optional) is filled in for you when making an entry (for an amenity: per piece).
+-- trip_expenses = what was spent each day: a toll paid or an amenity bought, usually for one trip.
+--   Admins and Command Center Executives can add, correct and remove entries. Share Holders can only look.
+--   Every add, correction and removal goes to the Activity Log.
+--   When the entry is for a trip, its date and coach always follow that trip.
+--   If a trip is ever deleted, its amenities and tolls stay (money was spent) with the trip link cleared.
+create table if not exists public.expense_items (
+  id           bigint generated always as identity primary key,
+  kind         text not null check (kind in ('toll', 'amenity')),
+  name         text not null check (length(btrim(name)) between 2 and 80),
+  place        text check (place is null or length(place) <= 120),
+  unit         text check (unit is null or length(unit) <= 30),
+  usual_amount numeric(10,2) check (usual_amount is null or (usual_amount >= 0 and usual_amount < 1000000)),
+  active       boolean not null default true,
+  created_by   text default lower(auth.jwt() ->> 'email'),
+  created_at   timestamptz not null default now()
+);
+create unique index if not exists expense_items_uq on public.expense_items (kind, lower(name));
+
+create table if not exists public.trip_expenses (
+  id          bigint generated always as identity primary key,
+  on_date     date not null,
+  item_id     bigint not null references public.expense_items (id),
+  trip_id     bigint references public.trips (id) on delete set null,
+  coach_id    bigint references public.coaches (id),
+  qty         numeric(8,2) check (qty is null or (qty > 0 and qty < 100000)),
+  amount      numeric(10,2) not null check (amount >= 0 and amount < 1000000),
+  paid_by     text check (paid_by is null or paid_by in ('fastag', 'cash', 'upi', 'card', 'other')),
+  remarks     text check (remarks is null or length(remarks) <= 300),
+  created_by  text default lower(auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now(),
+  updated_by  text,
+  updated_at  timestamptz
+);
+create index if not exists trip_expenses_date_idx on public.trip_expenses (on_date);
+create index if not exists trip_expenses_trip_idx on public.trip_expenses (trip_id);
+
+-- Date and coach follow the trip; who added or corrected an entry comes from the sign-in.
+create or replace function public.trip_expenses_stamp() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare t record; me text := lower(auth.jwt() ->> 'email');
+begin
+  if new.trip_id is not null and (tg_op = 'INSERT' or new.trip_id is distinct from old.trip_id) then
+    select travel_date, coach_id into t from trips where id = new.trip_id;
+    if found then new.on_date := t.travel_date; new.coach_id := t.coach_id; end if;
+  end if;
+  new.remarks := nullif(btrim(coalesce(new.remarks, '')), '');
+  if tg_op = 'INSERT' then
+    new.created_at := now(); new.created_by := coalesce(me, 'system (SQL Editor)'); new.updated_by := null; new.updated_at := null;
+  else
+    new.created_at := old.created_at; new.created_by := old.created_by;
+    -- the trip was deleted: keep the entry exactly as it was, with the trip link cleared
+    if new.trip_id is null and old.trip_id is not null and not exists (select 1 from trips where id = old.trip_id) then return new; end if;
+    new.updated_by := coalesce(me, 'system (SQL Editor)'); new.updated_at := now();
+  end if;
+  return new;
+end $$;
+drop trigger if exists a_trip_expenses_stamp on public.trip_expenses;
+create trigger a_trip_expenses_stamp before insert or update on public.trip_expenses for each row execute function public.trip_expenses_stamp();
+
+drop trigger if exists z_activity on public.expense_items;
+create trigger z_activity after insert or update or delete on public.expense_items for each row execute function public.pilot_activity_track();
+drop trigger if exists z_activity on public.trip_expenses;
+create trigger z_activity after insert or update or delete on public.trip_expenses for each row execute function public.pilot_activity_track();
+
+alter table public.expense_items enable row level security;
+alter table public.trip_expenses enable row level security;
+drop policy if exists "staff read" on public.expense_items;
+create policy "staff read" on public.expense_items for select to authenticated using (public.pilot_is_staff());
+drop policy if exists "staff insert" on public.expense_items;
+create policy "staff insert" on public.expense_items for insert to authenticated with check (public.pilot_can_write());
+drop policy if exists "admin update" on public.expense_items;
+create policy "admin update" on public.expense_items for update to authenticated using (public.pilot_is_admin()) with check (public.pilot_is_admin());
+drop policy if exists "admin delete" on public.expense_items;
+create policy "admin delete" on public.expense_items for delete to authenticated using (public.pilot_is_admin());
+drop policy if exists "staff read" on public.trip_expenses;
+create policy "staff read" on public.trip_expenses for select to authenticated using (public.pilot_is_staff());
+drop policy if exists "staff insert" on public.trip_expenses;
+create policy "staff insert" on public.trip_expenses for insert to authenticated with check (public.pilot_can_write());
+drop policy if exists "staff update" on public.trip_expenses;
+create policy "staff update" on public.trip_expenses for update to authenticated using (public.pilot_can_write()) with check (public.pilot_can_write());
+drop policy if exists "staff delete" on public.trip_expenses;
+create policy "staff delete" on public.trip_expenses for delete to authenticated using (public.pilot_can_write());
+revoke all on public.expense_items, public.trip_expenses from anon, authenticated;
+grant select, insert, update, delete on public.expense_items, public.trip_expenses to authenticated;
+grant all on public.expense_items, public.trip_expenses to service_role;
+
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
   ('ukch@evgo.earth', 'Uday Circar', 'admin')

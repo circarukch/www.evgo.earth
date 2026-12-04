@@ -189,7 +189,9 @@
     ]).then(function (r) {
       return q(sb.from('charging_stations').select('*').order('name')).then(function (st) { S.stations = st; S.noEnergy = false; }, function () { S.stations = []; S.noEnergy = true; })
         .then(function () { return S.noEnergy ? [] : q(sb.from('station_prices').select('*').order('station_id').order('from_date')).then(function (pr) { S.noPrice = false; return pr; }, function () { S.noPrice = true; return []; }); })
-        .then(function (pr) { S.prices = pr; return r; });
+        .then(function (pr) { S.prices = pr; })
+        .then(function () { return q(sb.from('expense_items').select('*').order('kind', { ascending: false }).order('name')).then(function (it) { S.items = it; S.noAmen = false; }, function () { S.items = []; S.noAmen = true; }); })
+        .then(function () { return r; });
     }).then(function (r) {
       S.pilots = r[0]; S.coaches = r[1]; S.services = r[2]; S.staff = r[3]; S.settings = r[4][0] || { weekly_rate: 350, monthly_rate: 450, weekly_pay_day: 1, monthly_pay_day: 1 };
       var me = S.staff.filter(function (s) { return s.email === S.email; })[0];
@@ -406,14 +408,15 @@
   // Downloads (Excel, PDF, WhatsApp share) are recorded for the Admin with the report, dates and filters used.
   var DLS = { 'dl': ['Trip Register', 'Excel', 'reg'], 'tr-pdf': ['Trip Register', 'PDF', 'reg'], 'en-dl': ['Energy', 'Excel', 'en'], 'en-pdf': ['Energy', 'PDF', 'en'], 'od-dl': ['Odometer Statistics', 'Excel', 'od'], 'od-pdf': ['Odometer Statistics', 'PDF', 'od'],
     'oc-dl': ['Occupancy & ASP', 'Excel', 'oc'], 'oc-pdf': ['Occupancy & ASP', 'PDF', 'oc'], 'pm-dl': ['Payments', 'Excel', 'pay'], 'pm-pdf': ['Payments', 'PDF', 'pay'],
-    'rs-pdf': ['Reschedule plan', 'PDF', ''], 'rs-wa': ['Reschedule plan', 'WhatsApp share', ''], 'al-dl': ['Activity Log', 'Excel', 'al'], 'al-pdf': ['Activity Log', 'PDF', 'al'] };
+    'rs-pdf': ['Reschedule plan', 'PDF', ''], 'rs-wa': ['Reschedule plan', 'WhatsApp share', ''], 'al-dl': ['Activity Log', 'Excel', 'al'], 'al-pdf': ['Activity Log', 'PDF', 'al'], 'am-dl': ['Amenities & Tolls', 'Excel', 'am'], 'am-pdf': ['Amenities & Tolls', 'PDF', 'am'] };
   function dlFilters(k) {
-    var r = k === 'reg' ? S.reg : k === 'en' ? S.en : k === 'od' ? S.od : k === 'oc' ? S.oc : k === 'pay' ? S.pay : k === 'al' ? S.al : null, f = [];
+    var r = k === 'reg' ? S.reg : k === 'en' ? S.en : k === 'od' ? S.od : k === 'oc' ? S.oc : k === 'pay' ? S.pay : k === 'al' ? S.al : k === 'am' ? S.amr : null, f = [];
     var cn = function (l) { return l.map(function (id) { return (C(+id) || {}).reg_no; }).join(', '); }, vn = function (l) { return l.map(function (id) { var v = V(+id); return v ? svcLabel(v) : ''; }).join(', '); };
     if (k === 'reg') { if (S.filt.coach.length) f.push('Coach: ' + cn(S.filt.coach)); if (S.filt.svc.length) f.push('Service: ' + vn(S.filt.svc)); if (S.filt.pilot.length) f.push('Pilot: ' + S.filt.pilot.map(function (id) { return pname(+id); }).join(', ')); }
     if (k === 'en' && (S.enSts || []).length) f.push('Station: ' + S.enSts.map(function (id) { return (ST(+id) || {}).name; }).join(', '));
     if (k === 'oc') { if (S.oc.coach.length) f.push('Coach: ' + cn(S.oc.coach)); if (S.oc.svc.length) f.push('Service: ' + vn(S.oc.svc)); }
     if (k === 'od') { if (S.od.coach.length) f.push('Coach: ' + cn(S.od.coach)); if (S.od.svc.length) f.push('Service: ' + vn(S.od.svc)); if (S.od.pilot.length) f.push('Pilot: ' + S.od.pilot.map(function (id) { return pname(+id); }).join(', ')); }
+    if (k === 'am') { if (S.amr.kind.length === 1) f.push(S.amr.kind[0] === 'toll' ? 'Tolls only' : 'Amenities only'); if (S.amr.coach.length) f.push('Coach: ' + cn(S.amr.coach)); if (S.amr.item.length) f.push('Item: ' + S.amr.item.map(function (id) { return (IT(+id) || {}).name; }).join(', ')); }
     if (k === 'pay') f.push((S.payMode === 'month' ? 'Monthly' : 'Weekly') + ' amount');
     if (k === 'al') { if (S.al.who.length) f.push('Person: ' + S.al.who.join(', ')); if (S.al.kind.length) f.push('Type: ' + S.al.kind.map(function (x) { return (AK[x] || [x])[0]; }).join(', ')); if (S.al.area.length) f.push('Section: ' + S.al.area.map(areaName).join(', ')); }
     return { from: r ? r.from : null, to: r ? r.to : null, filters: f };
@@ -425,7 +428,7 @@
   }, true);
 
   // ---------- routing ----------
-  var views = { home: vHome, occ: vOcc, odo: vOdo, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings, activity: vActivity, sugg: vSugg };
+  var views = { home: vHome, occ: vOcc, odo: vOdo, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings, activity: vActivity, sugg: vSugg, items: vItems, amen: vAmen, amenr: vAmenR };
   // Each page load gets a number. If the page is opened again (new dates or filters, another tap) before the data for an
   // earlier load arrives, the earlier load is dropped so it can't paint old figures over the new ones.
   var routeGen = 0;
@@ -603,13 +606,16 @@
       var f = kind === 'pilot' ? '<input data-k="full_name" placeholder="Full name"><input data-k="phone" inputmode="tel" placeholder="Mobile (optional)"><label class="fl">Per trip · paid weekly (₹)<input data-k="weekly_rate" inputmode="decimal" value="' + Number(S.settings.weekly_rate) + '"></label><label class="fl">Per trip · paid monthly (₹)<input data-k="monthly_rate" inputmode="decimal" value="' + Number(S.settings.monthly_rate) + '"></label>'
         : kind === 'coach' ? '<input data-k="reg_no" placeholder="AP39 WV 1147">'
         : kind === 'station' ? '<input data-k="name" placeholder="Station name, e.g. Kodad"><input data-k="place" placeholder="Place, e.g. Suryapet, NH 65">'
+        : kind === 'toll' ? '<input data-k="name" placeholder="Toll plaza, e.g. Keesara"><input data-k="place" placeholder="Highway or place (optional), e.g. NH 65"><input data-k="usual_amount" inputmode="decimal" placeholder="Usual toll for a bus, ₹ (optional)">'
+        : kind === 'amenity' ? '<input data-k="name" placeholder="Item, e.g. Water bottle 1 L"><input data-k="unit" placeholder="Counted in (optional), e.g. bottle"><input data-k="usual_amount" inputmode="decimal" placeholder="Usual price per piece, ₹ (optional)">'
         : '<input data-k="dep_time" type="time" aria-label="Departs"><input data-k="origin" placeholder="From"><input data-k="destination" placeholder="To"><input data-k="code" placeholder="Service no. e.g. EVGO-0415-GNT--HYB">';
       box.innerHTML = f + '<div><button type="button" class="btn sm" data-a="add">Add</button> <button type="button" class="linkbtn" data-a="x">Cancel</button></div><p class="err"></p>';
       sel.parentNode.appendChild(box); box.querySelector('input').focus();
       box.querySelector('[data-a=x]').onclick = function () { box.remove(); sel.value = sel.dataset.prev || ''; sel.dispatchEvent(new Event('change')); };
       box.querySelector('[data-a=add]').onclick = function () {
         var row = {}; box.querySelectorAll('[data-k]').forEach(function (i) { row[i.dataset.k] = i.value.trim(); });
-        var table = kind === 'pilot' ? 'pilots' : kind === 'coach' ? 'coaches' : kind === 'station' ? 'charging_stations' : 'services', bad = '';
+        var table = kind === 'pilot' ? 'pilots' : kind === 'coach' ? 'coaches' : kind === 'station' ? 'charging_stations' : kind === 'toll' || kind === 'amenity' ? 'expense_items' : 'services', bad = '';
+        if (table === 'expense_items') { row = itemRow(kind, row); if (row.err) bad = row.err; delete row.err; }
         if (kind === 'station') { row.name = row.name.replace(/\s+/g, ' '); row.place = row.place || null; if (row.name.length < 2) bad = 'Enter the station name.'; }
         if (kind === 'pilot') { ['weekly_rate', 'monthly_rate'].forEach(function (k) { var n = Number(String(row[k]).replace(/[₹,\s]/g, '')); row[k] = n > 0 ? n : Number(k === 'weekly_rate' ? S.settings.weekly_rate : S.settings.monthly_rate); }); row.full_name = row.full_name.replace(/\s+/g, ' '); row.phone = row.phone.replace(/\D/g, '').replace(/^91(\d{10})$/, '$1') || null; if (row.full_name.length < 2) bad = 'Enter the full name.'; }
         if (kind === 'coach') { row.reg_no = row.reg_no.toUpperCase().replace(/\s+/g, ' '); if (row.reg_no.length < 4) bad = 'Enter the coach number.'; }
@@ -1338,6 +1344,314 @@
     });
   }
 
+  // ---------- Amenities & Tolls ----------
+  // Every toll paid and every amenity bought (water, snacks, blankets, cleaning ...), entered day by day, usually for one trip.
+  // Toll plazas and amenity items are a list kept in Masters (anyone who can enter data can add one; only the Admin edits it).
+  // Amounts are what was actually paid.
+  var AKIND = { toll: 'Toll', amenity: 'Amenity' };
+  var PAID = { fastag: 'FASTag', cash: 'Cash', upi: 'UPI', card: 'Card', other: 'Other' };
+  function IT(id) { for (var i = 0; i < (S.items || []).length; i++) if (S.items[i].id === id) return S.items[i]; return null; }
+  function itemName(x) { return x ? x.name + (x.place ? ' · ' + x.place : '') : 'Unknown item'; }
+  function itemRow(kind, row) {
+    var o = { kind: kind, name: String(row.name || '').trim().replace(/\s+/g, ' ') }, u = String(row.usual_amount == null ? '' : row.usual_amount).replace(/[₹,\s]/g, '');
+    if (kind === 'toll') o.place = String(row.place || '').trim() || null; else o.unit = String(row.unit || '').trim() || null;
+    o.usual_amount = u === '' ? null : Number(u);
+    o.err = o.name.length < 2 ? (kind === 'toll' ? 'Enter the toll plaza name.' : 'Enter the item name.') : o.usual_amount != null && !(o.usual_amount >= 0) ? 'Enter the usual amount in ₹ (numbers only), or leave it empty.' : '';
+    return o;
+  }
+  function loadExp(from, to) {
+    if (S.noAmen) return Promise.resolve([]);
+    return qAll(function () { return sb.from('trip_expenses').select('*').gte('on_date', from).lte('on_date', to).order('on_date').order('id'); });
+  }
+  function expByTrip(list) { var o = {}; list.forEach(function (e) { if (e.trip_id) (o[e.trip_id] = o[e.trip_id] || []).push(e); }); return o; }
+  function expKind(e) { return (IT(e.item_id) || {}).kind || 'amenity'; }
+  function shortCoach(id) { var r = (C(id) || {}).reg_no || ''; var all = S.coaches.map(function (c) { return c.reg_no.replace(/\s+/g, '').slice(0, -4); }); return all.length > 1 && all.every(function (x) { return x === all[0]; }) ? r.replace(/\s+/g, '').slice(-4) : r; }
+  function amTripLabel(t) { return hhmm(depOf(t)) + ' · ' + tripRoute(t) + ' · ' + shortCoach(t.coach_id); }
+
+  // Masters > Toll Plazas & Amenities
+  function vItems(edit) {
+    if (S.noAmen) { main.innerHTML = '<div class="row"><h2>Toll Plazas &amp; Amenities</h2></div>' + setupNote('Amenities &amp; Tolls'); return; }
+    var eid = edit && S.admin ? +edit : 0;
+    var card = function (kind) {
+      var l = S.items.filter(function (x) { return x.kind === kind; }), toll = kind === 'toll';
+      return '<div class="card"><h3>' + (toll ? 'Toll plazas' : 'Amenity items') + '</h3><div class="scroll"><table><tr><th>' + (toll ? 'Toll plaza' : 'Item') + '</th><th>' + (toll ? 'Highway / place' : 'Counted in') + '</th><th class="r">' + (toll ? 'Usual toll' : 'Usual price') + '<div class="thn">' + (toll ? '₹ per crossing' : '₹ per piece') + '</div></th><th>Status</th><th></th></tr>' +
+        l.map(function (x) {
+          if (x.id === eid) return '<tr><td colspan="5"><form class="row itf" data-ite="' + x.id + '" style="margin:0" novalidate><input name="name" value="' + esc(x.name) + '" aria-label="Name"><input name="' + (toll ? 'place' : 'unit') + '" value="' + esc((toll ? x.place : x.unit) || '') + '" placeholder="' + (toll ? 'Highway / place' : 'Counted in') + '"><input name="usual_amount" inputmode="decimal" value="' + (x.usual_amount == null ? '' : Number(x.usual_amount)) + '" placeholder="Usual ₹" style="width:110px"><button class="btn sm">Save</button><a class="linkbtn" href="#items">Cancel</a></form><p class="err" id="ite-err"></p></td></tr>';
+          return '<tr><td><b>' + esc(x.name) + '</b></td><td>' + esc((toll ? x.place : x.unit) || '—') + '</td><td class="r">' + (x.usual_amount == null ? '<span class="sub">—</span>' : rup(x.usual_amount)) + '</td><td>' + (x.active ? '<span class="tag t-ok">In use</span>' : '<span class="tag t-grey">Retired</span>') + '</td><td class="r nw">' +
+            (S.admin ? '<a class="iconbtn" href="#items/' + x.id + '">Edit</a> <button class="iconbtn" data-itx="' + x.id + '" data-on="' + (x.active ? 0 : 1) + '">' + (x.active ? 'Retire' : 'Restore') + '</button> <button class="iconbtn del" data-itdel="' + x.id + '">Delete</button>' : '') + '</td></tr>';
+        }).join('') + '</table></div>' + (l.length ? '' : '<p class="empty">None yet.</p>') +
+        (S.ro ? '' : '<form class="row itf itn" data-itn="' + kind + '" style="margin:12px 0 0" novalidate><input name="name" placeholder="' + (toll ? 'Toll plaza, e.g. Keesara' : 'Item, e.g. Water bottle 1 L') + '" aria-label="Name"><input name="' + (toll ? 'place' : 'unit') + '" placeholder="' + (toll ? 'Highway / place, e.g. NH 65' : 'Counted in, e.g. bottle') + '" aria-label="' + (toll ? 'Highway or place' : 'Counted in') + '"><input name="usual_amount" inputmode="decimal" placeholder="' + (toll ? 'Usual toll ₹' : 'Usual price ₹') + '" style="width:120px" aria-label="Usual amount"><button class="btn g">Add</button></form><p class="err" id="itn-err-' + kind + '"></p>') + '</div>';
+    };
+    main.innerHTML = '<div class="row"><h2>Toll Plazas &amp; Amenities</h2></div><p class="muted small" style="margin-top:-6px">Used in Operations &gt; Amenities &amp; Tolls. The usual amount is filled in for you when making an entry and can be changed there. ' + (S.admin ? 'Only admins can edit, retire or delete.' : S.ro ? 'View only.' : 'You can add new ones. To change, retire or delete one, ask an admin.') + '</p>' +
+      card('toll') + card('amenity');
+    var dup = function (el) { return function (e) { $(el).textContent = /duplicate|unique|_uq/i.test(e.message || '') ? 'That name is already in the list.' : friendly(e); }; };
+    main.querySelectorAll('[data-itn]').forEach(function (f) { f.addEventListener('submit', function (e) {
+      e.preventDefault(); var kind = f.dataset.itn, row = itemRow(kind, { name: f.name.value, place: f.place && f.place.value, unit: f.unit && f.unit.value, usual_amount: f.usual_amount.value }), el = 'itn-err-' + kind;
+      $(el).textContent = row.err; if (row.err) return; delete row.err;
+      q(sb.from('expense_items').insert(row).select()).then(loadRef).then(function () { toast((kind === 'toll' ? 'Toll plaza' : 'Item') + ' added'); route_(); }).catch(dup(el));
+    }); });
+    main.querySelectorAll('[data-ite]').forEach(function (f) { f.name.focus(); f.addEventListener('submit', function (e) {
+      e.preventDefault(); var x = IT(+f.dataset.ite), row = itemRow(x.kind, { name: f.name.value, place: f.place && f.place.value, unit: f.unit && f.unit.value, usual_amount: f.usual_amount.value });
+      $('ite-err').textContent = row.err; if (row.err) return; delete row.err; delete row.kind;
+      q(sb.from('expense_items').update(row).eq('id', x.id).select()).then(function (r) { if (!r || !r.length) throw new Error('permission denied'); return loadRef(); }).then(function () { toast('Saved'); location.hash = '#items'; }).catch(dup('ite-err'));
+    }); });
+    main.querySelectorAll('[data-itx]').forEach(function (b) { b.onclick = function () { after(sb.from('expense_items').update({ active: b.dataset.on === '1' }).eq('id', +b.dataset.itx).select(), 'Updated'); }; });
+    main.querySelectorAll('[data-itdel]').forEach(function (b) { b.onclick = function () {
+      var x = IT(+b.dataset.itdel), msg = x.name + ' is used in entries already, so it can\'t be deleted. Use Retire instead.';
+      if (b.dataset.sure !== '1') {
+        b.disabled = true;
+        q(sb.from('trip_expenses').select('id').eq('item_id', x.id).limit(1)).then(function (r) {
+          b.disabled = false; if (r.length) { toast(msg, true); return; }
+          b.dataset.sure = '1'; b.textContent = 'Sure? Tap to delete'; b.classList.add('sure');
+          setTimeout(function () { if (b.isConnected && b.dataset.sure === '1') { b.dataset.sure = ''; b.textContent = 'Delete'; b.classList.remove('sure'); } }, 5000);
+        }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
+        return;
+      }
+      b.disabled = true;
+      q(sb.from('expense_items').delete().eq('id', x.id).select()).then(function (r) { if (!r || !r.length) throw new Error('permission denied'); return loadRef(); })
+        .then(function () { toast(x.name + ' deleted'); route_(); }).catch(function (e) { b.disabled = false; toast(/foreign key|violates/i.test(e.message || '') ? msg : friendly(e), true); });
+    }; });
+  }
+
+  // Operations > Amenities & Tolls: one day at a time. Shows every trip of the day, what was paid on it,
+  // and which trips have no tolls entered yet. The strip on top shows the last 7 days at a glance.
+  function vAmen() {
+    if (S.noAmen) { main.innerHTML = '<div class="row"><h2>Amenities &amp; Tolls</h2></div>' + setupNote('Amenities &amp; Tolls'); return; }
+    var A = S.am || (S.am = { day: today(), kind: 'toll', trip: null }), d = A.day, d0 = addDays(d, -6);
+    return fresh(Promise.all([loadTrips(d0, d), loadExp(d0, d)])).then(function (r) {
+      var trips7 = r[0].filter(function (t) { return t.status === 'completed'; }), exp7 = r[1];
+      sortTrips(trips7);
+      var trips = trips7.filter(function (t) { return t.travel_date === d; }), exp = exp7.filter(function (e) { return e.on_date === d; }), byT = expByTrip(exp);
+      var sumK = function (l, k) { return l.reduce(function (n, e) { return n + (!k || expKind(e) === k ? Number(e.amount) : 0); }, 0); };
+      var tolled = function (t, by) { return (by[t.id] || []).some(function (e) { return expKind(e) === 'toll'; }); };
+      var noToll = trips.filter(function (t) { return !tolled(t, byT); });
+      // 7-day strip
+      var by7 = expByTrip(exp7), strip = '';
+      for (var x = d0; x <= d; x = addDays(x, 1)) {
+        var tx = trips7.filter(function (t) { return t.travel_date === x; }), ex = exp7.filter(function (e) { return e.on_date === x; }), miss = tx.filter(function (t) { return !tolled(t, by7); }).length;
+        strip += '<button type="button" class="amday' + (x === d ? ' on' : '') + (tx.length && miss ? ' miss' : '') + '" data-amd="' + x + '"><small>' + esc(fmt(x, true)) + '</small><b>' + (ex.length ? rup(sumK(ex)) : '—') + '</b><i>' + (tx.length ? (miss ? miss + ' of ' + tx.length + ' trips no tolls' : '✓ ' + tx.length + ' trips') : 'no trips') + '</i></button>';
+      }
+      var edE = A.edit ? exp.filter(function (e) { return e.id === A.edit; })[0] : null; if (!edE) A.edit = 0;
+      if (A.trip == null) A.trip = String((noToll[0] || trips[0] || {}).id || '');
+      var kind = edE ? expKind(edE) : A.kind, selTrip = edE ? (edE.trip_id ? String(edE.trip_id) : '') : A.trip;
+      if (selTrip && !trips.some(function (t) { return String(t.id) === selTrip; })) selTrip = '';
+      var tripOpts = '<option value="">Not for a trip</option>' + trips.map(function (t) { return '<option value="' + t.id + '"' + (String(t.id) === selTrip ? ' selected' : '') + '>' + esc(amTripLabel(t)) + '</option>'; }).join('');
+      var form = '<div class="card" id="amf"><h3>' + (edE ? 'Correct an entry' : 'Add an entry') + ' · ' + esc(fmt(d, true, true)) + '</h3><form id="am-form" class="form" novalidate>' +
+        '<div><label>Type</label><div class="seg" role="radiogroup"><button type="button" class="chip' + (kind === 'toll' ? ' on' : '') + '" data-amk="toll" role="radio" aria-checked="' + (kind === 'toll') + '">Toll</button><button type="button" class="chip' + (kind === 'amenity' ? ' on' : '') + '" data-amk="amenity" role="radio" aria-checked="' + (kind === 'amenity') + '">Amenity</button></div></div>' +
+        '<div><label for="am-trip">Trip</label><select id="am-trip">' + tripOpts + '</select>' + (trips.length ? '' : '<div class="hint">No trips entered for this day yet.</div>') + '</div>' +
+        '<div><label for="am-coach">Coach</label><select id="am-coach">' + opts(S.coaches.filter(function (c) { return c.active || (edE && edE.coach_id === c.id); }), edE ? edE.coach_id : '', function (c) { return c.reg_no; }, 'No coach') + '</select><div class="hint" id="am-coachh"></div></div>' +
+        '<div><label for="am-item" id="am-iteml">' + (kind === 'toll' ? 'Toll plaza' : 'Amenity item') + '</label><select id="am-item"></select></div>' +
+        '<div id="am-qtyw"' + (kind === 'toll' ? ' hidden' : '') + '><label for="am-qty">Quantity</label><input id="am-qty" type="number" inputmode="decimal" min="0" step="any" value="' + (edE && edE.qty != null ? Number(edE.qty) : 1) + '"><div class="hint" id="am-qtyh"></div></div>' +
+        '<div><label for="am-amt">Amount paid (₹)</label><input id="am-amt" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 540" value="' + (edE ? Number(edE.amount) : '') + '"><div class="hint" id="am-amth"></div></div>' +
+        '<div><label for="am-paid">Paid by</label><select id="am-paid">' + Object.keys(PAID).map(function (k) { return '<option value="' + k + '"' + ((edE ? edE.paid_by : kind === 'toll' ? 'fastag' : 'cash') === k ? ' selected' : '') + '>' + PAID[k] + '</option>'; }).join('') + '</select></div>' +
+        '<div class="full2"><label for="am-rem">Remarks</label><input id="am-rem" maxlength="300" placeholder="Optional" value="' + esc(edE ? edE.remarks || '' : '') + '"></div>' +
+        '<div class="full"><button class="btn" id="am-save">' + (edE ? 'Save changes' : 'Save entry') + '</button> ' + (edE ? '<button type="button" class="btn g" id="am-cancel">Cancel</button>' : '<button type="button" class="btn g" id="am-copy" hidden>Copy tolls from the last trip on this route</button>') +
+        '<p class="err" id="am-err" role="alert"></p></div></form></div>';
+      // Entries, trip by trip
+      var line = function (e) {
+        var it = IT(e.item_id) || {}, k = expKind(e);
+        return '<tr' + (A.edit === e.id ? ' class="amcur"' : '') + '><td><span class="tag ' + (k === 'toll' ? 't-info' : 't-ok') + '">' + AKIND[k] + '</span></td><td><b>' + esc(it.name || '?') + '</b>' + (it.place ? '<div class="sub">' + esc(it.place) + '</div>' : '') + (e.remarks ? '<div class="sub">' + esc(e.remarks) + '</div>' : '') + '<div class="sub amm">' + esc([k === 'amenity' && e.qty != null ? units(e.qty) + (it.unit ? ' ' + it.unit : '') : '', PAID[e.paid_by] || '', sgWho(null, e.updated_by || e.created_by)].filter(Boolean).join(' · ')) + '</div></td>' +
+          '<td class="r" data-l="Qty">' + (k === 'amenity' && e.qty != null ? units(e.qty) + (it.unit ? ' <span class="sub">' + esc(it.unit) + '</span>' : '') : '') + '</td><td class="r" data-l="Amount"><b>' + rup(e.amount) + '</b></td><td data-l="Paid by">' + esc(PAID[e.paid_by] || '—') + '</td>' +
+          '<td class="sub" data-l="By">' + esc(sgWho(null, e.updated_by || e.created_by)) + '</td><td class="r nw">' + (S.ro ? '' : '<button type="button" class="iconbtn" data-amed="' + e.id + '">Correct</button> <button type="button" class="iconbtn del" data-amdel="' + e.id + '">Remove</button>') + '</td></tr>';
+      };
+      var block = function (title, sub, list, t) {
+        var tl = sumK(list, 'toll'), am = sumK(list, 'amenity');
+        return '<div class="amtrip' + (t && !tolled(t, byT) ? ' miss' : '') + '"><div class="amth"><div><b>' + esc(title) + '</b><div class="sub">' + sub + '</div></div><span class="sp"></span>' +
+          (list.length ? '<span class="amsum">Tolls <b>' + rup(tl) + '</b> · Amenities <b>' + rup(am) + '</b></span>' : '') + (t && !tolled(t, byT) ? ' <span class="tag t-warn">No tolls yet</span>' : '') +
+          (t && !S.ro ? ' <button type="button" class="iconbtn" data-amadd="' + t.id + '">+ Add</button>' : '') + '</div>' +
+          (list.length ? '<div class="scroll"><table class="amt">' + list.map(line).join('') + '</table></div>' : '') + '</div>';
+      };
+      var loose = exp.filter(function (e) { return !e.trip_id; });
+      var blocks = trips.map(function (t) { return block(amTripLabel(t), esc(tripCode(t)) + ' · ' + esc(pname(t.pilot1_id)) + (t.pilot2_id ? ', ' + esc(pname(t.pilot2_id)) : ''), byT[t.id] || [], t); }).join('') +
+        (loose.length ? block('Not for a trip', 'Depot, lounge or coach-only spending', loose, null) : '');
+      var tot = sumK(exp), tl = sumK(exp, 'toll');
+      main.innerHTML = '<div class="row"><h2>Amenities &amp; Tolls</h2><span class="sp"></span><div class="dpick"><button type="button" class="rstep" data-amd="' + addDays(d, -1) + '" aria-label="Previous day">‹</button><input type="date" id="am-day" value="' + d + '" aria-label="Day"><button type="button" class="rstep" data-amd="' + addDays(d, 1) + '" aria-label="Next day">›</button>' +
+        '<span class="chips"><button type="button" class="chip' + (d === today() ? ' on' : '') + '" data-amd="' + today() + '">Today</button><button type="button" class="chip' + (d === addDays(today(), -1) ? ' on' : '') + '" data-amd="' + addDays(today(), -1) + '">Yesterday</button></span></div></div>' +
+        '<p class="muted small" style="margin-top:-6px">Tolls paid and amenities bought, day by day. ' + (S.ro ? 'Pick a day to see what was paid on each trip. View only.' : 'Pick a day, then add what was paid on each trip. ')+(S.ro ? '' : 'Reports &gt; Amenities &amp; Tolls has totals for any dates, with Excel and PDF.') + '</p>' +
+        '<div class="amstrip">' + strip + '</div>' +
+        '<div class="grid k4">' + kpi(rup(tot), 'Spent on ' + fmt(d, true)) + kpi(rup(tl), 'Tolls') + kpi(rup(tot - tl), 'Amenities') + kpi(trips.length ? (trips.length - noToll.length) + ' of ' + trips.length : '—', 'Trips with tolls entered') + '</div>' +
+        (S.ro ? '' : form) +
+        '<div class="card"><h3>' + esc(fmt(d, true, true)) + ' · ' + exp.length + ' entr' + (exp.length === 1 ? 'y' : 'ies') + '</h3>' + (trips.length || loose.length ? blocks : '<p class="empty">No trips and no entries on this day.</p>') + '</div>';
+      // ----- day picker -----
+      main.querySelectorAll('[data-amd]').forEach(function (b) { b.onclick = function () { if (S.dirty && !window.confirm('You have typed something that is not saved yet. Leave anyway?')) return; A.day = b.dataset.amd; A.edit = 0; A.trip = null; route_(); }; });
+      (function () { var st = main.querySelector('.amstrip'), on = st && st.querySelector('.on'); if (on && st.scrollWidth > st.clientWidth) st.scrollLeft = on.offsetLeft - st.offsetLeft - st.clientWidth + on.offsetWidth + 8; })();
+      $('am-day').onchange = function () { if (this.value) { A.day = this.value; A.edit = 0; A.trip = null; route_(); } };
+      main.querySelectorAll('[data-amadd]').forEach(function (b) { b.onclick = function () { A.trip = b.dataset.amadd; A.edit = 0; vAmenForm(); $('amf').scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
+      main.querySelectorAll('[data-amed]').forEach(function (b) { b.onclick = function () { A.edit = +b.dataset.amed; vAmen().then(function () { $('amf').scrollIntoView({ behavior: 'smooth', block: 'start' }); }); }; });
+      main.querySelectorAll('[data-amdel]').forEach(function (b) { b.onclick = function () {
+        if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sure? Tap to remove'; b.classList.add('sure'); setTimeout(function () { if (b.isConnected && b.dataset.sure === '1') { b.dataset.sure = ''; b.textContent = 'Remove'; b.classList.remove('sure'); } }, 5000); return; }
+        b.disabled = true;
+        q(sb.from('trip_expenses').delete().eq('id', +b.dataset.amdel).select()).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); toast('Entry removed'); route_(); }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
+      }; });
+      if (S.ro) return;
+      function vAmenForm() { // re-select the trip without reloading the page
+        $('am-trip').value = A.trip; $('am-trip').dispatchEvent(new Event('change'));
+      }
+      // ----- form -----
+      var itemSel = $('am-item');
+      function fillItems() {
+        var l = S.items.filter(function (x) { return x.kind === kind && (x.active || (edE && edE.item_id === x.id)); });
+        itemSel.innerHTML = withNew(opts(l, edE ? edE.item_id : '', itemName, kind === 'toll' ? 'Choose toll plaza' : 'Choose item'), kind === 'toll' ? 'toll plaza' : 'amenity item');
+        if (edE && expKind(edE) === kind) itemSel.value = String(edE.item_id);
+        itemSel.dataset.prev = itemSel.value;
+      }
+      function usual() {
+        var it = IT(+itemSel.value), qn = Number($('am-qty').value) || 1;
+        $('am-qtyh').textContent = it && it.unit ? 'Counted in ' + it.unit : '';
+        $('am-amth').textContent = it && it.usual_amount != null ? 'Usual: ' + rup(it.usual_amount) + (kind === 'amenity' ? ' per ' + (it.unit || 'piece') : '') : '';
+        if (!edE && it && it.usual_amount != null && !$('am-amt').dataset.typed) $('am-amt').value = Math.round(Number(it.usual_amount) * (kind === 'amenity' ? qn : 1) * 100) / 100;
+      }
+      function syncTrip() {
+        var tid = $('am-trip').value, t = tid ? trips.filter(function (x) { return String(x.id) === tid; })[0] : null;
+        A.trip = tid; $('am-coach').disabled = !!t;
+        if (t) { $('am-coach').value = String(t.coach_id); $('am-coachh').textContent = 'From the trip'; } else $('am-coachh').textContent = 'Optional';
+        $('am-copy') && ($('am-copy').hidden = !(t && kind === 'toll'));
+        $('am-err').textContent = '';
+      }
+      fillItems(); syncTrip(); usual();
+      inlineAdd(itemSel, kind, function (newId) { fillItems(); itemSel.value = String(newId); itemSel.dataset.prev = itemSel.value; usual(); });
+      itemSel.addEventListener('change', function () { if (itemSel.value !== NEW) usual(); });
+      $('am-qty').oninput = usual;
+      $('am-amt').oninput = function () { this.dataset.typed = this.value ? '1' : ''; };
+      $('am-trip').onchange = syncTrip;
+      main.querySelectorAll('[data-amk]').forEach(function (b) { b.disabled = !!edE; b.onclick = function () { A.kind = b.dataset.amk; A.trip = $('am-trip').value; vAmen(); }; });
+      if ($('am-cancel')) $('am-cancel').onclick = function () { A.edit = 0; vAmen(); };
+      $('am-form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var tid = $('am-trip').value, it = IT(+itemSel.value), amt = Number(String($('am-amt').value).replace(/[₹,\s]/g, '')), qn = Number($('am-qty').value), err = '';
+        if (!it) err = kind === 'toll' ? 'Choose the toll plaza.' : 'Choose the item.';
+        else if ($('am-amt').value === '' || !(amt >= 0)) err = 'Enter the amount paid in ₹.';
+        else if (kind === 'amenity' && !(qn > 0)) err = 'Enter the quantity.';
+        else if (kind === 'toll' && tid && !edE && (byT[tid] || []).some(function (x) { return x.item_id === it.id; }) && $('am-save').dataset.sure !== '1') {
+          $('am-err').innerHTML = '<span class="info">' + esc(it.name) + ' is already entered for this trip. Tap Save again to add it a second time.</span>'; $('am-save').dataset.sure = '1'; return;
+        }
+        $('am-err').textContent = err; if (err) return;
+        var t = tid ? trips.filter(function (x) { return String(x.id) === tid; })[0] : null;
+        var row = { on_date: d, item_id: it.id, trip_id: t ? t.id : null, coach_id: t ? t.coach_id : ($('am-coach').value ? +$('am-coach').value : null), qty: kind === 'amenity' ? qn : null, amount: amt, paid_by: $('am-paid').value, remarks: $('am-rem').value.trim() || null };
+        $('am-save').disabled = true;
+        q(edE ? sb.from('trip_expenses').update(row).eq('id', edE.id).select() : sb.from('trip_expenses').insert(row).select()).then(function (x) {
+          if (!x || !x.length) throw new Error('permission denied');
+          toast(edE ? 'Entry corrected' : AKIND[kind] + ' ' + rup(amt) + ' saved'); A.edit = 0; A.trip = tid; S.dirty = false; return vAmen();
+        }).catch(function (er) { $('am-save').disabled = false; $('am-err').textContent = /trip_expenses|expense_items/i.test(er.message || '') && /exist|schema|relation/i.test(er.message || '') ? 'Run the latest pilots.sql in Supabase first.' : friendly(er); });
+      });
+      // Copy the tolls of the latest earlier trip on the same route (skips plazas already entered on this trip).
+      if ($('am-copy')) $('am-copy').onclick = function () {
+        var b = this, tid = $('am-trip').value, t = trips.filter(function (x) { return String(x.id) === tid; })[0]; if (!t) return;
+        if (b.dataset.sure === '1' && b._rows) {
+          b.disabled = true;
+          q(sb.from('trip_expenses').insert(b._rows).select()).then(function () { toast(b._rows.length + ' toll' + (b._rows.length > 1 ? 's' : '') + ' copied'); A.trip = tid; return vAmen(); }).catch(function (er) { b.disabled = false; $('am-err').textContent = friendly(er); });
+          return;
+        }
+        b.disabled = true;
+        fresh(Promise.all([loadTrips(addDays(d, -30), d), loadExp(addDays(d, -30), d)])).then(function (rr) {
+          b.disabled = false;
+          var pt = rr[0].filter(function (x) { return x.id !== t.id && tripRoute(x) === tripRoute(t) && (x.travel_date < t.travel_date || (x.travel_date === t.travel_date && depOf(x) < depOf(t))); });
+          sortTrips(pt); var pe = expByTrip(rr[1].filter(function (e) { return expKind(e) === 'toll'; })), src = null;
+          for (var i = pt.length - 1; i >= 0; i--) if (pe[pt[i].id]) { src = pt[i]; break; }
+          if (!src) { $('am-err').textContent = 'No earlier ' + tripRoute(t) + ' trip with tolls in the last 30 days.'; return; }
+          var have = (byT[t.id] || []).map(function (e) { return e.item_id; });
+          var rows = pe[src.id].filter(function (e) { return have.indexOf(e.item_id) < 0; }).map(function (e) { return { on_date: d, item_id: e.item_id, trip_id: t.id, coach_id: t.coach_id, qty: null, amount: Number(e.amount), paid_by: e.paid_by, remarks: null }; });
+          if (!rows.length) { $('am-err').textContent = 'This trip already has every toll from ' + fmt(src.travel_date, true) + ' ' + hhmm(depOf(src)) + '.'; return; }
+          b._rows = rows; b.dataset.sure = '1'; b.textContent = 'Yes, copy ' + rows.length + ' toll' + (rows.length > 1 ? 's' : '');
+          $('am-err').innerHTML = '<span class="info">From ' + esc(fmt(src.travel_date, true) + ' ' + hhmm(depOf(src)) + ' ' + tripRoute(src)) + ': ' + rows.map(function (x) { return esc((IT(x.item_id) || {}).name) + ' ' + rup(x.amount); }).join(', ') + ' (total ' + rup(rows.reduce(function (n, x) { return n + x.amount; }, 0)) + '). Correct any amount after copying.</span>';
+        }).catch(function (er) { b.disabled = false; $('am-err').textContent = friendly(er); });
+      };
+    });
+  }
+
+  // Reports > Amenities & Tolls: totals for any dates, by period, item, coach, route and payment mode.
+  function vAmenR() {
+    if (S.noAmen) { main.innerHTML = '<div class="row"><h2>Amenities &amp; Tolls</h2></div>' + setupNote('Amenities &amp; Tolls'); return; }
+    var O = S.amr || (S.amr = { from: monthStart(today()), to: monthEnd(today()), kind: [], coach: [], item: [] }), from = O.from, to = O.to, nd = Math.round((parse(to) - parse(from)) / 864e5) + 1;
+    return fresh(Promise.all([loadTrips(from, to), loadExp(from, to)])).then(function (r) {
+      var has = function (l, v) { return !l.length || l.indexOf(String(v)) >= 0; };
+      var trips = r[0].filter(function (t) { return t.status === 'completed' && has(O.coach, t.coach_id); }), TR = {}; trips.forEach(function (t) { TR[t.id] = t; });
+      r[0].forEach(function (t) { if (!TR[t.id]) TR[t.id] = t; });
+      var exp = r[1].filter(function (e) { return has(O.kind, expKind(e)) && has(O.coach, e.coach_id) && has(O.item, e.item_id); });
+      var tripOf = function (e) { return e.trip_id ? TR[e.trip_id] : null; };
+      var sum = function (l) { var o = { n: l.length, t: 0, a: 0, q: 0, trips: {} }; l.forEach(function (e) { var v = Number(e.amount); if (expKind(e) === 'toll') o.t += v; else o.a += v; o.q += Number(e.qty) || 0; if (e.trip_id) o.trips[e.trip_id] = 1; }); o.tot = o.t + o.a; o.nt = Object.keys(o.trips).length; return o; };
+      var tot = sum(exp);
+      var group = function (keyOf, labelOf, order) {
+        var m = {}; exp.forEach(function (e) { var k = keyOf(e); (m[k] || (m[k] = [])).push(e); });
+        var keys = Object.keys(m); keys.sort(order || function (a, b) { return a < b ? -1 : a > b ? 1 : 0; });
+        return keys.map(function (k) { var o = sum(m[k]); o.key = k; o.label = labelOf(k, m[k]); return o; });
+      };
+      var by = nd <= 31 ? 'day' : nd <= 124 ? 'week' : 'month', pk = by === 'week' ? function (e) { return weekStart(e.on_date); } : by === 'month' ? function (e) { return monthStart(e.on_date); } : function (e) { return e.on_date; };
+      var pl = by === 'week' ? function (k) { var a = k < from ? from : k, e = addDays(k, 6); e = e > to ? to : e; return a === e ? fmt(a, true) : fmt(a) + ' – ' + fmt(e); } : by === 'month' ? function (k) { return monthName(k); } : function (k) { return fmt(k, true); };
+      var tripsIn = function (k) { return trips.filter(function (t) { return (by === 'week' ? weekStart(t.travel_date) : by === 'month' ? monthStart(t.travel_date) : t.travel_date) === k; }).length; };
+      var periods = group(pk, pl);
+      var byItem = group(function (e) { return e.item_id; }, function (k) { return itemName(IT(+k)); }, function (a, b) { var x = IT(+a) || {}, y = IT(+b) || {}; return x.kind !== y.kind ? (x.kind === 'toll' ? -1 : 1) : (x.name || '').localeCompare(y.name || ''); });
+      var byCoach = group(function (e) { return e.coach_id || 0; }, function (k) { return +k ? (C(+k) || {}).reg_no || '?' : 'No coach'; });
+      var byRoute = group(function (e) { var t = tripOf(e); return t ? tripRoute(t) : '~'; }, function (k) { return k === '~' ? 'Not for a trip' : k; });
+      var byPaid = group(function (e) { return e.paid_by || 'other'; }, function (k) { return PAID[k] || k; });
+      var nTrips = trips.length, perTrip = function (o, n) { return n ? rup(o.tot / n) : '—'; };
+      var head = function (first, extra) { return '<table><tr><th>' + first + '</th>' + (extra || '') + '<th class="r">Tolls</th><th class="r">Amenities</th><th class="r">Total</th>'; };
+      var money = function (o) { return '<td class="r">' + (o.t ? rup(o.t) : '—') + '</td><td class="r">' + (o.a ? rup(o.a) : '—') + '</td><td class="r"><b>' + rup(o.tot) + '</b></td>'; };
+      var perHtml = head(by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month') + '<th class="r">Trips run</th><th class="r">Per trip</th></tr>' + periods.map(function (o) { var n = tripsIn(o.key); return '<tr><td>' + esc(o.label) + '</td>' + money(o) + '<td class="r">' + n + '</td><td class="r">' + perTrip(o, n) + '</td></tr>'; }).join('') +
+        '<tr class="total"><td>Total</td>' + money(tot) + '<td class="r">' + nTrips + '</td><td class="r">' + perTrip(tot, nTrips) + '</td></tr></table>';
+      var itemHtml = '<table><tr><th>Item</th><th>Type</th><th class="r">Entries</th><th class="r">Quantity</th><th class="r">Amount</th><th class="r">Average<div class="thn">per entry</div></th><th class="r">Share</th></tr>' + byItem.map(function (o) {
+        var it = IT(+o.key) || {}; return '<tr><td>' + esc(o.label) + '</td><td><span class="tag ' + (it.kind === 'toll' ? 't-info' : 't-ok') + '">' + (AKIND[it.kind] || '') + '</span></td><td class="r">' + o.n + '</td><td class="r">' + (it.kind === 'amenity' && o.q ? units(o.q) + (it.unit ? ' ' + esc(it.unit) : '') : '—') + '</td><td class="r"><b>' + rup(o.tot) + '</b></td><td class="r">' + rup(o.tot / o.n) + '</td><td class="r">' + (tot.tot ? Math.round(o.tot * 100 / tot.tot) + '%' : '—') + '</td></tr>';
+      }).join('') + '<tr class="total"><td>Total</td><td></td><td class="r">' + tot.n + '</td><td></td><td class="r">' + rup(tot.tot) + '</td><td class="r">' + (tot.n ? rup(tot.tot / tot.n) : '—') + '</td><td class="r">100%</td></tr></table>';
+      var coachHtml = head('Coach') + '<th class="r">Trips run</th><th class="r">Per trip</th></tr>' + byCoach.map(function (o) { var n = +o.key ? trips.filter(function (t) { return t.coach_id === +o.key; }).length : 0; return '<tr><td class="nw">' + esc(o.label) + '</td>' + money(o) + '<td class="r">' + (n || '—') + '</td><td class="r">' + perTrip(o, n) + '</td></tr>'; }).join('') + '</table>';
+      var routeHtml = head('Route') + '<th class="r">Trips run</th><th class="r">Per trip</th></tr>' + byRoute.map(function (o) { var n = o.key === '~' ? 0 : trips.filter(function (t) { return tripRoute(t) === o.key; }).length; return '<tr><td>' + esc(o.label) + '</td>' + money(o) + '<td class="r">' + (n || '—') + '</td><td class="r">' + perTrip(o, n) + '</td></tr>'; }).join('') + '</table>';
+      var paidHtml = '<table><tr><th>Paid by</th><th class="r">Entries</th><th class="r">Tolls</th><th class="r">Amenities</th><th class="r">Total</th><th class="r">Share</th></tr>' + byPaid.map(function (o) { return '<tr><td>' + esc(o.label) + '</td><td class="r">' + o.n + '</td>' + money(o) + '<td class="r">' + (tot.tot ? Math.round(o.tot * 100 / tot.tot) + '%' : '—') + '</td></tr>'; }).join('') + '</table>';
+      var tolledTrips = trips.filter(function (t) { return exp.some(function (e) { return e.trip_id === t.id && expKind(e) === 'toll'; }); }).length;
+      var kinds = [{ id: 'toll', name: 'Tolls' }, { id: 'amenity', name: 'Amenities' }];
+      var nf = O.kind.length + O.coach.length + O.item.length;
+      var h = '<div class="row"><h2>Amenities &amp; Tolls</h2><span class="sp"></span>' + rangeBar('amr', from, to) + '</div>' +
+        '<div class="row">' + msel('amk', kinds, O.kind, function (x) { return x.name; }, 'Tolls and amenities', 'types') + msel('amc', S.coaches, O.coach, function (c) { return c.reg_no; }, 'All coaches', 'coaches') + msel('ami', S.items, O.item, function (x) { return (x.kind === 'toll' ? 'Toll · ' : '') + x.name; }, 'All items', 'items') +
+        (nf ? '<button type="button" class="linkbtn" id="amr-clear">Clear filters</button>' : '') + '<span class="sp"></span>' +
+        '<button class="btn g" id="am-dl"' + (exp.length ? '' : ' disabled title="No entries in these dates"') + '>Download Excel</button><button class="btn" id="am-pdf"' + (exp.length ? '' : ' disabled title="No entries in these dates"') + '>Download PDF</button></div>' +
+        '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Amounts as paid. Per trip = amount ÷ trips run in the Trip Register.</p>' +
+        '<div class="grid k4">' + kpi(rup(tot.tot), 'Total spent') + kpi(rup(tot.t), 'Tolls') + kpi(rup(tot.a), 'Amenities') + kpi(perTrip(tot, nTrips), 'Per trip run') + '</div>' +
+        '<div class="grid k4">' + kpi(nTrips ? rup(tot.t / nTrips) : '—', 'Tolls per trip') + kpi(nTrips ? rup(tot.a / nTrips) : '—', 'Amenities per trip') + kpi(nTrips ? tolledTrips + ' of ' + nTrips : '—', 'Trips with tolls entered') + kpi(tot.n, 'Entries') + '</div>' +
+        (nTrips && tolledTrips < nTrips && !O.kind.length && !O.item.length ? '<div class="warn" style="margin-bottom:14px">⚠ ' + (nTrips - tolledTrips) + ' of ' + nTrips + ' trips in these dates have no tolls entered yet. Add them in <a href="#amen">Operations &gt; Amenities &amp; Tolls</a>.</div>' : '');
+      if (!exp.length) h += '<div class="card"><p class="empty">' + (nf ? 'No entries match these filters in these dates. <a href="#amenr" id="amr-clear2">Clear filters</a>' : 'No amenities or tolls entered in these dates.') + '</p></div>';
+      else h += '<div class="card scroll"><h3>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h3>' + perHtml + '</div>' +
+        '<div class="card scroll"><h3>By item</h3>' + itemHtml + '</div>' +
+        '<div class="grid two"><div class="card scroll"><h3>By coach</h3>' + coachHtml + '</div><div class="card scroll"><h3>By route</h3>' + routeHtml + '</div></div>' +
+        '<div class="card scroll"><h3>By payment</h3>' + paidHtml + '</div>';
+      main.innerHTML = h;
+      bindRange('amr', function (f, t) { O.from = f; O.to = t; });
+      bindMsel('amk', function (v) { O.kind = v; route_(); });
+      bindMsel('amc', function (v) { O.coach = v; route_(); });
+      bindMsel('ami', function (v) { O.item = v; route_(); });
+      ['amr-clear', 'amr-clear2'].forEach(function (id) { if ($(id)) $(id).onclick = function (e) { e.preventDefault(); O.kind = []; O.coach = []; O.item = []; route_(); }; });
+      var flt = dlFilters('am').filters, r2 = function (x) { return Math.round(x * 100) / 100; };
+      var sorted = exp.slice().sort(function (a, b) { var ta = tripOf(a), tb = tripOf(b); return a.on_date < b.on_date ? -1 : a.on_date > b.on_date ? 1 : (ta ? depOf(ta) : '99') < (tb ? depOf(tb) : '99') ? -1 : 1; });
+      if ($('am-dl')) $('am-dl').onclick = function () {
+        var out = [['Amenities & Tolls · ' + rangeLabel(from, to) + (flt.length ? ' · ' + flt.join(' · ') : '')], ['Generated on ' + genStamp() + ' by ' + S.email], [],
+          [by === 'day' ? 'Date' : by === 'week' ? 'Week starting' : 'Month', 'Tolls (Rs)', 'Amenities (Rs)', 'Total (Rs)', 'Trips run', 'Per trip (Rs)']];
+        periods.forEach(function (o) { var n = tripsIn(o.key); out.push([o.key, r2(o.t), r2(o.a), r2(o.tot), n, n ? r2(o.tot / n) : '']); });
+        out.push(['Total', r2(tot.t), r2(tot.a), r2(tot.tot), nTrips, nTrips ? r2(tot.tot / nTrips) : '']);
+        out.push([], ['Item', 'Type', 'Entries', 'Quantity', 'Amount (Rs)']); byItem.forEach(function (o) { var it = IT(+o.key) || {}; out.push([o.label, AKIND[it.kind] || '', o.n, it.kind === 'amenity' ? r2(o.q) : '', r2(o.tot)]); });
+        out.push([], ['Coach', 'Tolls (Rs)', 'Amenities (Rs)', 'Total (Rs)']); byCoach.forEach(function (o) { out.push([o.label, r2(o.t), r2(o.a), r2(o.tot)]); });
+        out.push([], ['Route', 'Tolls (Rs)', 'Amenities (Rs)', 'Total (Rs)']); byRoute.forEach(function (o) { out.push([o.label, r2(o.t), r2(o.a), r2(o.tot)]); });
+        out.push([], ['Paid by', 'Entries', 'Total (Rs)']); byPaid.forEach(function (o) { out.push([o.label, o.n, r2(o.tot)]); });
+        out.push([], ['Entries'], ['Date', 'Day', 'Departure', 'Service no.', 'Route', 'Coach', 'Type', 'Item', 'Highway / place', 'Quantity', 'Amount (Rs)', 'Paid by', 'Remarks', 'Entered by']);
+        sorted.forEach(function (e) { var t = tripOf(e), it = IT(e.item_id) || {}; out.push([e.on_date, DOW[parse(e.on_date).getUTCDay()], t ? hhmm(depOf(t)) : '', t ? tripCode(t) : '', t ? tripRoute(t) : 'Not for a trip', e.coach_id ? (C(e.coach_id) || {}).reg_no : '', AKIND[it.kind] || '', it.name || '', it.place || '', e.qty == null ? '' : Number(e.qty), Number(e.amount), PAID[e.paid_by] || '', e.remarks || '', e.updated_by || e.created_by || '']); });
+        csv('EVGO-amenities-tolls-' + from + '-to-' + to + (flt.length ? '-filtered' : '') + '.csv', out);
+      };
+      if ($('am-pdf')) $('am-pdf').onclick = function () {
+        openPdf(function (w, logo) {
+          var t = function (x) { return x.replace('<table>', '<table class="t">').replace(/<div class="sub">/g, '<div class="m">').replace(/<tr class="total">/g, '<tr class="tot">').replace(/<span class="tag[^"]*">([^<]*)<\/span>/g, '$1').replace(/<div class="thn">/g, '<div style="font-size:7.5px;font-weight:500;text-transform:none;letter-spacing:0">'); };
+          var ann = sorted.length <= 400 ? '<h2>Annexure: entries</h2><table class="t tl"><thead><tr><th>Date</th><th>Dep</th><th>Route</th><th>Coach</th><th>Item</th><th class="r">Qty</th><th class="r">Amount</th><th>Paid by</th><th>Remarks</th></tr></thead><tbody>' + sorted.map(function (e) {
+            var tr = tripOf(e), it = IT(e.item_id) || {}; return '<tr><td class="nw">' + esc(fmt(e.on_date, true)) + '</td><td>' + (tr ? esc(hhmm(depOf(tr))) : '') + '</td><td>' + esc(tr ? tripRoute(tr) : 'Not for a trip') + '</td><td class="nw">' + esc(e.coach_id ? (C(e.coach_id) || {}).reg_no || '' : '—') + '</td><td>' + esc((it.kind === 'toll' ? 'Toll · ' : '') + (it.name || '')) + '</td><td class="r">' + (e.qty == null ? '' : units(e.qty)) + '</td><td class="r">' + rup(e.amount) + '</td><td>' + esc(PAID[e.paid_by] || '') + '</td><td>' + esc(e.remarks || '') + '</td></tr>';
+          }).join('') + '</tbody></table>' : '';
+          var body = pdfTop(logo, 'Amenities & Tolls Statement', (flt.length ? 'Filtered · ' : '') + rangeLabel(from, to) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')', [['Generated on', genStamp()], ['Prepared by', S.email]]) +
+            (flt.length ? '<p class="m" style="margin:10px 0 0">' + esc(flt.join(' · ')) + '</p>' : '') +
+            '<div class="kp"><div><span>Total spent</span><b>' + rup(tot.tot) + '</b><i>' + tot.n + ' entries</i></div><div><span>Tolls</span><b>' + rup(tot.t) + '</b><i>' + (nTrips ? rup(tot.t / nTrips) + ' per trip' : '') + '</i></div><div><span>Amenities</span><b>' + rup(tot.a) + '</b><i>' + (nTrips ? rup(tot.a / nTrips) + ' per trip' : '') + '</i></div><div><span>Trips run</span><b>' + nTrips + '</b><i>' + tolledTrips + ' with tolls entered</i></div></div>' +
+            '<div class="words"><span>Total in words</span>' + esc(inrWords(tot.tot)) + '</div>' +
+            '<h2>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h2>' + t(perHtml) + '<h2>By item</h2>' + t(itemHtml) + '<h2>By coach</h2>' + t(coachHtml) + '<h2>By route</h2>' + t(routeHtml) + '<h2>By payment</h2>' + t(paidHtml) +
+            '<div class="keep"><p class="note">Amounts as paid, entered by the Command Center in Operations &gt; Amenities &amp; Tolls. Per trip = amount ÷ trips run in the Trip Register for the same dates' + (O.coach.length ? ' and coaches' : '') + '.</p>' +
+            pdfSign([['Prepared by', 'Command Center'], ['Checked by', 'Operations'], ['Approved by', 'Authorised signatory']]) + '</div>' + ann +
+            '<footer><span>EVGO Private Limited · Amenities &amp; Tolls · ' + esc(rangeLabel(from, to)) + '</span><span>Computer-generated statement</span></footer>';
+          pdfOut(w, 'EVGO Amenities Tolls ' + from + ' to ' + to, body);
+        });
+      };
+    });
+  }
+
   // ---------- Occupancy & ASP ----------
   // Reads the Trip Register only. Occupancy = seats sold / seats offered; ASP = collection / seats sold.
   // Only trips with "Seats left over" entered (and a seat count) count towards occupancy; ASP also needs the collection.
@@ -1452,8 +1766,11 @@
       });
       var has = function (l, v) { return !l.length || l.indexOf(String(v)) >= 0; };
       var trips = raw.filter(function (t) { return t.travel_date >= from && has(O.coach, t.coach_id) && has(O.svc, t.service_id) && (!O.pilot.length || O.pilot.indexOf(String(t.pilot1_id)) >= 0 || O.pilot.indexOf(String(t.pilot2_id)) >= 0); });
-      return fresh(loadCharges(trips)).then(function (CH) {
+      return fresh(Promise.all([loadCharges(trips), loadExp(from, to).catch(function () { return []; })])).then(function (rr) {
+        var CH = rr[0], EX = expByTrip(rr[1]), AM = !S.noAmen;
         var tu = function (t) { return (CH[t.id] || []).reduce(function (n, c) { return n + Number(c.units); }, 0); };
+        // Tolls and amenities entered for a trip (Operations > Amenities & Tolls), as paid.
+        var tx = function (t, k) { return (EX[t.id] || []).reduce(function (n, e) { return n + (!k || expKind(e) === k ? Number(e.amount) : 0); }, 0); };
         // Cost of a trip's charging = units x unit price in effect on its travel date; null when any of its charging has no price.
         var PR = !S.noPrice, tc = function (t) { var l = CH[t.id] || [], c = 0; for (var i = 0; i < l.length; i++) { var x = chCost(l[i], t); if (x == null) return null; c += x; } return l.length ? c : null; };
         // Usual km for each route (middle value), to spot unusual distances.
@@ -1472,12 +1789,14 @@
         });
         // Totals for a group of trips.
         var sum = function (list) {
-          var o = { trips: list.length, nk: 0, km: 0, u: 0, mk: 0, mu: 0, nm: 0, c: 0, nc: 0, np: 0, ck: 0, cc: 0, cu: 0 };
+          var o = { trips: list.length, nk: 0, km: 0, u: 0, mk: 0, mu: 0, nm: 0, c: 0, nc: 0, np: 0, ck: 0, cc: 0, cu: 0, xt: 0, xa: 0, xk: 0, xx: 0, rk: 0, rc: 0 };
           list.forEach(function (t) {
-            var k = odoKm(t), u = tu(t), c = tc(t); o.u += u; if (k != null) { o.nk++; o.km += k; if (u > 0 && k > 0) { o.nm++; o.mk += k; o.mu += u; } }
+            var k = odoKm(t), u = tu(t), c = tc(t), x = tx(t); o.u += u; o.xt += tx(t, 'toll'); o.xa += tx(t, 'amenity'); if (k != null) { o.nk++; o.km += k; if (u > 0 && k > 0) { o.nm++; o.mk += k; o.mu += u; } }
+            if (k > 0) { o.xk += k; o.xx += x; if (c != null) { o.rk += k; o.rc += c + x; } }
             if (c != null) { o.nc++; o.c += c; o.cu += u; if (k > 0) { o.ck += k; o.cc += c; } } else if (u > 0) o.np++;
           });
           o.rpk = o.ck ? o.cc / o.ck : null;
+          o.xpk = o.xk ? o.xx / o.xk : null; o.allpk = o.rk ? o.rc / o.rk : null; // tolls & amenities per km; running cost per km = (charging + tolls + amenities) / km
           o.avg = o.nk ? o.km / o.nk : null; o.kpk = o.mk ? o.mu / o.mk : null; o.kmpk = o.mu ? o.mk / o.mu : null;
           return o;
         };
@@ -1522,11 +1841,12 @@
           '<div class="row">' + msel('odc', S.coaches, O.coach, function (c) { return c.reg_no; }, 'All coaches', 'coaches') + msel('ods', S.services, O.svc, svcLabel, 'All services', 'services') + msel('odp', S.pilots, O.pilot, function (p) { return p.full_name; }, 'All pilots', 'pilots') +
           (O.coach.length + O.svc.length + O.pilot.length ? '<button type="button" class="linkbtn" id="od-clear">Clear filters</button>' : '') + '<span class="sp"></span>' +
           '<button class="btn g" id="od-dl"' + (trips.length ? '' : ' disabled title="No trips in these dates"') + '>Download Excel</button><button class="btn" id="od-pdf"' + (trips.length ? '' : ' disabled title="No trips in these dates"') + '>Download PDF</button></div>' +
-          '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Km = Odometer Reading (Trip Ending) − Odometer Reading (Trip Starting). kWh per km uses trips that have both km and charging recorded.' + (PR ? ' Cost uses each station\'s unit price in effect on the trip\'s date; ₹ per km = cost ÷ km for trips with both. Costs exclude GST.' : '') + '</p>' +
+          '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Km = Odometer Reading (Trip Ending) − Odometer Reading (Trip Starting). kWh per km uses trips that have both km and charging recorded.' + (PR ? ' Cost uses each station\'s unit price in effect on the trip\'s date; ₹ per km = cost ÷ km for trips with both. Charging costs exclude GST.' : '') + (AM ? ' Tolls and amenities are as paid (Operations &gt; Amenities &amp; Tolls).' : '') + '</p>' +
           '<div class="grid k4">' + kpi(withKm ? kmS(tot.km) : '—', 'Km run (on trips)') + kpi(tot.u ? units(tot.u) : '—', 'Units charged (kWh)') + kpi(tot.kpk == null ? '—' : tot.kpk.toFixed(2), 'kWh per km') + kpi(tot.kmpk == null ? '—' : tot.kmpk.toFixed(2), 'Km per kWh') + '</div>' +
           '<div class="grid k4">' + kpi(tot.avg == null ? '—' : kmS(Math.round(tot.avg)), 'Average km per trip') + kpi(withKm + ' of ' + trips.length, 'Trips with both readings') +
           kpi(best.length > 1 ? esc(best[0].kpk.toFixed(2)) + ' <small>' + esc(best[0].label) + '</small>' : '—', 'Most efficient coach (kWh per km)') + kpi(gapKm ? kmS(gapKm) : '0', 'Km between trips (not on any trip)') + '</div>' +
           (PR && tot.u ? '<div class="grid k4">' + kpi(tot.nc ? rup(tot.c) : '—', 'Cost of charging (excl. GST)') + kpi(tot.rpk == null ? '—' : rate2(tot.rpk), 'Cost per km (₹, excl. GST)') + kpi(tot.cu ? rate2(tot.c / tot.cu) : '—', 'Average price per kWh') + kpi(tot.np ? '<span style="color:var(--amber)">' + tot.np + '</span>' : '0', 'Trips with charging not priced') + '</div>' : '') +
+          (AM && (tot.xt || tot.xa) ? '<div class="grid k4">' + kpi(rup(tot.xt), 'Tolls (on these trips)') + kpi(rup(tot.xa), 'Amenities (on these trips)') + kpi(tot.xpk == null ? '—' : rate2(tot.xpk), 'Tolls & amenities per km (₹)') + kpi(tot.allpk == null ? '—' : rate2(tot.allpk), 'Running cost per km (₹): charging + tolls + amenities') + '</div>' : '') +
           (nBad ? '<div class="warn" style="margin-bottom:14px">⚠ ' + nBad + ' trip' + (nBad > 1 ? 's have' : ' has') + ' readings to check. See <a href="#odo" id="od-go">Readings to check</a> below.</div>' : '') +
           (noRead && trips.length ? '<p class="muted small">' + noRead + ' of ' + trips.length + ' trip' + (trips.length > 1 ? 's have' : ' has') + ' no odometer readings yet' + (noRead === trips.length ? '. Readings start from the day this was switched on.' : ', so ' + (noRead > 1 ? 'they are' : 'it is') + ' not counted in km.') + '</p>' : '');
         if (!trips.length) h += '<div class="card"><p class="empty">' + (O.coach.length || O.svc.length || O.pilot.length ? 'No trips match these filters in these dates. <a href="#odo" id="od-clear2">Clear filters</a>' : 'No trips in these dates.') + '</p></div>';
@@ -1543,8 +1863,8 @@
         ['od-clear', 'od-clear2'].forEach(function (id) { if ($(id)) $(id).onclick = function (e) { e.preventDefault(); O.coach = []; O.svc = []; O.pilot = []; route_(); }; });
         if ($('od-go')) $('od-go').onclick = function (e) { e.preventDefault(); $('od-checks').scrollIntoView({ behavior: 'smooth' }); };
         var r2 = function (x) { return x == null ? '' : Math.round(x * 100) / 100; };
-        var sumRow = function (o, label) { return [label, o.trips, o.nk, o.nk ? r2(o.km) : '', o.avg == null ? '' : r2(o.avg), o.u ? r2(o.u) : '', r2(o.kpk), r2(o.kmpk)].concat(PR ? [o.nc ? r2(o.c) : '', r2(o.rpk)] : []); };
-        var sumHead = ['Trips', 'Trips with km', 'Km', 'Avg km per trip', 'Units charged (kWh)', 'kWh per km', 'Km per kWh'].concat(PR ? ['Cost of charging (Rs, excl. GST)', 'Rs per km (excl. GST)'] : []);
+        var sumRow = function (o, label) { return [label, o.trips, o.nk, o.nk ? r2(o.km) : '', o.avg == null ? '' : r2(o.avg), o.u ? r2(o.u) : '', r2(o.kpk), r2(o.kmpk)].concat(PR ? [o.nc ? r2(o.c) : '', r2(o.rpk)] : [], AM ? [r2(o.xt), r2(o.xa), r2(o.xpk), r2(o.allpk)] : []); };
+        var sumHead = ['Trips', 'Trips with km', 'Km', 'Avg km per trip', 'Units charged (kWh)', 'kWh per km', 'Km per kWh'].concat(PR ? ['Cost of charging (Rs, excl. GST)', 'Rs per km (excl. GST)'] : [], AM ? ['Tolls (Rs)', 'Amenities (Rs)', 'Tolls & amenities per km (Rs)', 'Running cost per km (Rs, charging + tolls + amenities)'] : []);
         if ($('od-dl')) $('od-dl').onclick = function () {
           var flt = dlFilters('od').filters;
           var out = [['Odometer Statistics · ' + rangeLabel(from, to) + (flt.length ? ' · ' + flt.join(' · ') : '')], ['Generated on ' + genStamp() + ' by ' + S.email], [],
@@ -1556,8 +1876,8 @@
           out.push([], ['Service'].concat(sumHead)); bySvc.forEach(function (o) { out.push(sumRow(o, o.label)); });
           out.push([], ['Pilot'].concat(sumHead)); byPilot.forEach(function (o) { out.push(sumRow(o, o.label)); });
           var iss = {}; checks.forEach(function (x) { iss[x.t.id] = x.iss.map(function (i) { return i[0]; }).join('; '); });
-          out.push([], ['Trip details'], ['Travel date', 'Day', 'Departure', 'Service no.', 'Route', 'Coach', 'Pilot 1', 'Pilot 2', 'Odometer start (km)', 'Odometer end (km)', 'Km', 'Units charged (kWh)', 'kWh per km', 'Km per kWh'].concat(PR ? ['Cost of charging (Rs, excl. GST)', 'Rs per km (excl. GST)'] : [], ['To check']));
-          trips.forEach(function (t) { var k = odoKm(t), u = tu(t), c = PR ? tc(t) : null; out.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], hhmm(depOf(t)), tripCode(t), tripRoute(t), (C(t.coach_id) || {}).reg_no, pname(t.pilot1_id), t.pilot2_id ? pname(t.pilot2_id) : '', t.odo_start == null ? '' : Number(t.odo_start), t.odo_end == null ? '' : Number(t.odo_end), k == null ? '' : k, u || '', k > 0 && u > 0 ? r2(u / k) : '', k > 0 && u > 0 ? r2(k / u) : ''].concat(PR ? [c == null ? (u > 0 ? 'Not priced' : '') : r2(c), c != null && k > 0 ? r2(c / k) : ''] : [], [iss[t.id] || ''])); });
+          out.push([], ['Trip details'], ['Travel date', 'Day', 'Departure', 'Service no.', 'Route', 'Coach', 'Pilot 1', 'Pilot 2', 'Odometer start (km)', 'Odometer end (km)', 'Km', 'Units charged (kWh)', 'kWh per km', 'Km per kWh'].concat(PR ? ['Cost of charging (Rs, excl. GST)', 'Rs per km (excl. GST)'] : [], AM ? ['Tolls (Rs)', 'Amenities (Rs)'] : [], ['To check']));
+          trips.forEach(function (t) { var k = odoKm(t), u = tu(t), c = PR ? tc(t) : null; out.push([t.travel_date, DOW[parse(t.travel_date).getUTCDay()], hhmm(depOf(t)), tripCode(t), tripRoute(t), (C(t.coach_id) || {}).reg_no, pname(t.pilot1_id), t.pilot2_id ? pname(t.pilot2_id) : '', t.odo_start == null ? '' : Number(t.odo_start), t.odo_end == null ? '' : Number(t.odo_end), k == null ? '' : k, u || '', k > 0 && u > 0 ? r2(u / k) : '', k > 0 && u > 0 ? r2(k / u) : ''].concat(PR ? [c == null ? (u > 0 ? 'Not priced' : '') : r2(c), c != null && k > 0 ? r2(c / k) : ''] : [], AM ? [r2(tx(t, 'toll')), r2(tx(t, 'amenity'))] : [], [iss[t.id] || ''])); });
           csv('EVGO-odometer-statistics-' + from + '-to-' + to + '.csv', out);
         };
         if ($('od-pdf')) $('od-pdf').onclick = function () {
@@ -1575,10 +1895,11 @@
               '<div class="kp"><div><span>Km run</span><b>' + (withKm ? kmS(tot.km) : '—') + '</b><i>' + withKm + ' of ' + trips.length + ' trips with both readings</i></div><div><span>Units charged</span><b>' + (tot.u ? units(tot.u) : '—') + '</b><i>kWh</i></div><div><span>kWh per km</span><b>' + eff(tot) + '</b><i>trips with km and charging</i></div><div><span>Km per kWh</span><b>' + effR(tot) + '</b><i>' + tot.nm + ' trips</i></div></div>' +
               '<div class="kp kp2"><div><span>Average km per trip</span><b>' + (tot.avg == null ? '—' : kmS(Math.round(tot.avg))) + '</b><i>one-way runs</i></div><div><span>Km not on trips</span><b>' + kmS(gapKm || 0) + '</b><i>between trips</i></div><div><span>Readings to check</span><b>' + nBad + '</b><i>trips</i></div><div><span>No readings</span><b>' + noRead + '</b><i>trips</i></div></div>' +
               (PR && tot.u ? '<div class="kp kp2"><div><span>Cost of charging</span><b>' + (tot.nc ? rup(tot.c) : '—') + '</b><i>' + (tot.np ? tot.np + ' trips not priced' : 'all charging priced') + '</i></div><div><span>Cost per km</span><b>' + (tot.rpk == null ? '—' : rate2(tot.rpk)) + '</b><i>trips with km and cost</i></div><div><span>Average price</span><b>' + (tot.cu ? rate2(tot.c / tot.cu) : '—') + '</b><i>per kWh</i></div><div><span>Km costed</span><b>' + kmS(tot.ck) + '</b><i>km</i></div></div>' : '') +
+              (AM && (tot.xt || tot.xa) ? '<div class="kp kp2"><div><span>Tolls</span><b>' + rup(tot.xt) + '</b><i>on these trips</i></div><div><span>Amenities</span><b>' + rup(tot.xa) + '</b><i>on these trips</i></div><div><span>Tolls &amp; amenities</span><b>' + (tot.xpk == null ? '—' : rate2(tot.xpk)) + '</b><i>per km</i></div><div><span>Running cost</span><b>' + (tot.allpk == null ? '—' : rate2(tot.allpk)) + '</b><i>per km: charging + tolls + amenities</i></div></div>' : '') +
               '<h2>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h2>' + t(rowsHtml(periods, by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month', true)) +
               '<h2>By coach</h2>' + t(coachHtml) + '<h2>By route</h2>' + t(rowsHtml(byRoute, 'Route')) + '<h2>By service</h2>' + t(rowsHtml(bySvc, 'Service')) + '<h2>By pilot</h2>' + t(pilotHtml) +
               '<h2>Readings to check</h2>' + chk +
-              '<div class="keep"><p class="note">Km = Odometer Reading (Trip Ending) − Odometer Reading (Trip Starting). kWh per km and km per kWh use only trips with both km and charging recorded. Km not on trips = km between a trip\'s ending reading and the same coach\'s next starting reading. For pilots, each trip counts for both Pilot 1 and Pilot 2.' + (PR ? ' Cost = units × the station\'s unit price in effect on the trip\'s travel date; ₹ per km uses trips with km and fully priced charging. All costs exclude GST.' : '') + '</p>' +
+              '<div class="keep"><p class="note">Km = Odometer Reading (Trip Ending) − Odometer Reading (Trip Starting). kWh per km and km per kWh use only trips with both km and charging recorded. Km not on trips = km between a trip\'s ending reading and the same coach\'s next starting reading. For pilots, each trip counts for both Pilot 1 and Pilot 2.' + (PR ? ' Cost = units × the station\'s unit price in effect on the trip\'s travel date; ₹ per km uses trips with km and fully priced charging. Charging costs exclude GST.' : '') + (AM && (tot.xt || tot.xa) ? ' Tolls and amenities are as paid; running cost per km = (charging cost + tolls + amenities) ÷ km, for trips with km and fully priced charging.' : '') + '</p>' +
               pdfSign([['Prepared by', 'Command Center'], ['Checked by', 'Operations'], ['Approved by', 'Authorised signatory']]) + '</div>' + ann +
               '<footer><span>EVGO Private Limited · Odometer Statistics · ' + esc(rangeLabel(from, to)) + '</span><span>Computer-generated report</span></footer>';
             pdfOut(w, 'EVGO Odometer Statistics ' + from + ' to ' + to, body);
@@ -2168,9 +2489,9 @@
   var AK = { signin: ['Signed in', 't-ok'], signout: ['Signed out', 't-grey'], auto_signout: ['Auto signed out', 't-grey'], denied: ['Sign-in refused', 't-bad'],
     download: ['Download', 't-info'], view: ['Viewed document', 't-info'], add: ['Added', 't-ok'], edit: ['Edited', 't-warn'], delete: ['Deleted', 't-bad'] };
   var AREA = { auth: 'Sign in / out', signin: 'Sign in / out', trips: 'Trips', trip_charges: 'Charging', pilots: 'Pilots', pilot_documents: 'Pilot documents', pilot_doc_types: 'Document types',
-    coaches: 'Coaches', services: 'Services', charging_stations: 'Charging stations', station_prices: 'Unit prices', pilot_staff: 'People & roles', pay_settings: 'Pay day', pilot_adjustments: 'Bonuses & deductions', pilot_suggestions: 'Suggestions' };
+    coaches: 'Coaches', services: 'Services', charging_stations: 'Charging stations', station_prices: 'Unit prices', pilot_staff: 'People & roles', pay_settings: 'Pay day', pilot_adjustments: 'Bonuses & deductions', pilot_suggestions: 'Suggestions', trip_expenses: 'Amenities & Tolls', expense_items: 'Toll plazas & amenity items' };
   var AFIELD = { role: 'Role', email: 'Email', weekly_pay_day: 'Weekly pay day', monthly_pay_day: 'Monthly pay day', units: 'Units (kWh)', station_id: 'Station', name: 'Name', place: 'Place',
-    amount: 'Amount', reason: 'Reason', on_date: 'Date', doc_no: 'Number', expires_on: 'Expires on', trip_id: 'Trip', pilot_id: 'Pilot', has_number: 'Has a number', has_expiry: 'Has an expiry date', price: 'Unit price (₹ per kWh, excl. GST)', from_date: 'With effect from', note: 'Note', pay_cycle: 'Paid', status: 'Status' };
+    amount: 'Amount', reason: 'Reason', on_date: 'Date', doc_no: 'Number', expires_on: 'Expires on', trip_id: 'Trip', pilot_id: 'Pilot', has_number: 'Has a number', has_expiry: 'Has an expiry date', price: 'Unit price (₹ per kWh, excl. GST)', from_date: 'With effect from', note: 'Note', pay_cycle: 'Paid', status: 'Status', item_id: 'Item', qty: 'Quantity', paid_by: 'Paid by', usual_amount: 'Usual amount', unit: 'Counted in', kind: 'Type' };
   function areaName(a) { return AREA[a] || a || '—'; }
   function istParts(ts) {
     var d = new Date(ts), o = { timeZone: 'Asia/Kolkata' };
@@ -2188,6 +2509,10 @@
     if (k === 'weekly_pay_day') return DOWL[+v % 7];
     if (k === 'amount') return inr(v);
     if (k === 'price') return rate2(v);
+    if (k === 'item_id') return (IT(+v) || {}).name || '#' + v;
+    if (k === 'paid_by') return PAID[v] || v;
+    if (k === 'usual_amount') return rup(v);
+    if (k === 'kind') return AKIND[v] || v;
     if (k === 'on_date' || k === 'expires_on' || k === 'from_date') return fmt(v, false, true);
     if (k === 'has_number' || k === 'has_expiry') return v ? 'Yes' : 'No';
     return fval(k, v);
@@ -2213,6 +2538,8 @@
     else if (a.area === 'services') what = 'Service ' + (r.code || '') + (k === 'add' ? ' · ' + hhmm(r.dep_time) + ' ' + r.origin + ' → ' + r.destination : '');
     else if (a.area === 'charging_stations') what = 'Charging station ' + (r.name || '');
     else if (a.area === 'station_prices') what = 'Unit price ' + rate2(r.price) + ' per kWh at ' + ((ST(r.station_id) || {}).name || 'station') + ' with effect from ' + (r.from_date ? fmt(r.from_date, false, true) : '');
+    else if (a.area === 'trip_expenses') what = (AKIND[(IT(r.item_id) || {}).kind] || 'Entry') + ' ' + ((IT(r.item_id) || {}).name || '') + ' ' + inr(r.amount) + (r.qty != null && (IT(r.item_id) || {}).kind === 'amenity' ? ' (qty ' + Number(r.qty) + ')' : '') + (r.on_date ? ' · ' + fmt(r.on_date, false, true) : '') + (r.coach_id ? ' · ' + ((C(r.coach_id) || {}).reg_no || '') : '') + (r.paid_by ? ' · ' + (PAID[r.paid_by] || r.paid_by) : '');
+    else if (a.area === 'expense_items') what = (r.kind === 'toll' ? 'Toll plaza ' : 'Amenity item ') + (r.name || '');
     else if (a.area === 'pilot_staff') what = 'Sign-in access for ' + (r.email || '') + (k === 'add' ? ' as ' + roleName(r.role) : '');
     else if (a.area === 'pay_settings') what = 'Pay day';
     else if (a.area === 'pilot_adjustments') what = (Number(r.amount) < 0 ? 'Deduction ' : 'Bonus ') + inr(r.amount) + ' for ' + pname(r.pilot_id) + ' · ' + (r.reason || '') + (r.on_date ? ' · ' + fmt(r.on_date, false, true) : '');
