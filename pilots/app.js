@@ -1056,15 +1056,16 @@
         var dayTable = '<table><tr><th>Date</th>' + sIds.map(function (id) { return '<th class="r">' + esc(sname(id)) + '</th>'; }).join('') + '<th class="r">Total</th></tr>' + days.map(function (d) {
           var tt = 0; return '<tr><td>' + esc(fmt(d, true)) + '</td>' + sIds.map(function (id) { var v = byD[d][id] || 0; tt += v; return '<td class="r">' + (v ? units(v) : '—') + '</td>'; }).join('') + '<td class="r"><b>' + units(tt) + '</b></td></tr>';
         }).join('') + '</table>';
-        var h = '<div class="row"><h2>Energy</h2><span class="sp"></span>' + msel('enst', S.stations, stSel, function (x) { return x.name; }, 'All stations', 'stations') + rangeBar('en', from, to) + '</div>' +
+        var h = '<div class="row"><h2>Energy</h2><span class="sp"></span>' + rangeBar('en', from, to) + '</div>' +
+          '<div class="row">' + msel('enst', S.stations, stSel, function (x) { return x.name; }, 'All stations', 'stations') + '<span class="sp"></span>' +
+          (lines.length ? '<button class="btn g" id="en-dl">Download Excel</button><button class="btn" id="en-pdf">Download PDF</button>' : '') + '</div>' +
           '<p class="muted small" style="margin-top:-6px">' + (stO ? '<b>' + esc(stO.name) + '</b>' + (stO.place ? ' · ' + esc(stO.place) : '') + ' · ' : stMany ? '<b>' + stSel.length + ' stations</b> · ' : '') + '<b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Units (kWh) charged, as recorded on each trip.' + (stSel.length ? ' <a href="#energy" id="en-all">Show all stations</a>' : ' Click a station to see its details.') + '</p>' +
           '<div class="grid k4">' + kpi(units(total), 'Units charged (kWh)') + kpi(lines.length, 'Charging stops') + (stO ? kpi(units(lines.length ? total / lines.length : 0), 'Average units per stop') + kpi(Object.keys(byC).length, 'Coaches charged') : kpi(sIds.length, 'Stations used') + kpi(withCh + ' of ' + trips.length, 'Trips with charging')) + '</div>';
         if (!lines.length) h += '<div class="card"><p class="empty">No charging recorded in these dates. Add it with the ⚡ button in the Trip Register.</p></div>';
         else if (stO) h += '<div class="card scroll"><h3>Charging at ' + esc(stO.name) + '</h3>' + entTable + '</div>' +
-          '<div class="grid two"><div class="card scroll"><h3>Units by coach</h3>' + coTable + '</div><div class="card scroll"><h3>Day by day</h3>' + dayTable + '</div></div>' +
-          '<div class="card"><div class="row" style="margin:0"><span class="sp"></span><button class="btn g" id="en-dl">Download Excel</button><button class="btn" id="en-pdf">Download PDF</button></div></div>';
+          '<div class="grid two"><div class="card scroll"><h3>Units by coach</h3>' + coTable + '</div><div class="card scroll"><h3>Day by day</h3>' + dayTable + '</div></div>';
         else h += '<div class="grid two"><div class="card scroll"><h3>Units by station</h3>' + stTable + '</div><div class="card scroll"><h3>Units by coach</h3>' + coTable + '</div></div>' +
-          '<div class="card scroll"><h3>Day by day</h3>' + dayTable + '<div class="row" style="margin:12px 0 0"><span class="sp"></span><button class="btn g" id="en-dl">Download Excel</button><button class="btn" id="en-pdf">Download PDF</button></div></div>';
+          '<div class="card scroll"><h3>Day by day</h3>' + dayTable + '</div>';
         main.innerHTML = h;
         bindRange('en', function (f, t) { S.en = { from: f, to: t }; });
         bindMsel('enst', function (v) { S.enSts = v; route_(); });
@@ -1284,9 +1285,9 @@
       var payDate = payDateFor(mode, to);
       var done = trips.filter(function (t) { return t.status === 'completed'; }).length;
       var tot = function (f) { return rows.reduce(function (s, x) { return s + Number(f(x)); }, 0); };
-      var h = '<div class="row"><h2>Payments</h2><span class="sp"></span>' +
-        '<select id="pm-mode" aria-label="Weekly or monthly"><option value="week"' + (wk ? ' selected' : '') + '>Weekly pay</option><option value="month"' + (!wk ? ' selected' : '') + '>Monthly pay</option></select>' +
-        rangeBar('pm', from, to) + '</div>' +
+      var h = '<div class="row"><h2>Payments</h2><span class="sp"></span>' + rangeBar('pm', from, to) + '</div>' +
+        '<div class="row"><select id="pm-mode" aria-label="Weekly or monthly"><option value="week"' + (wk ? ' selected' : '') + '>Weekly pay</option><option value="month"' + (!wk ? ' selected' : '') + '>Monthly pay</option></select><span class="sp"></span>' +
+        (rows.length ? '<button class="btn g" id="pm-dl">Download Excel</button><button class="btn" id="pm-pdf">Download PDF</button>' : '') + '</div>' +
         '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Pick any From and To dates, and Weekly or Monthly to use each pilot\'s ' + (wk ? 'weekly' : 'monthly') + ' per-trip amount. Pay date: <b>' + esc(fmt(payDate, true, true)) + '</b>.</p>' +
         '<div class="grid k4">' + kpi(inr(tot(function (x) { return x.net; })), 'Total amount') + kpi(tot(function (x) { return x.trips.length; }), 'Pilot trips') + kpi(done, 'Trips done') + kpi(rows.length, 'Pilots who worked') + '</div>';
       if (nd <= 31) {
@@ -1306,7 +1307,7 @@
             '</td><td class="r' + (x.adjTotal < 0 ? ' minus' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td></tr>';
         }).join('') +
         '<tr class="total"><td>Total</td><td></td><td class="r">' + tot(function (x) { return x.trips.length; }) + '</td><td></td><td class="r">' + inr(tot(function (x) { return x.amount; })) + '</td><td class="r">' + inr(tot(function (x) { return x.adjTotal; })) + '</td><td class="r">' + inr(tot(function (x) { return x.net; })) + '</td></tr></table>' +
-        '<div class="row" style="margin:12px 0 0"><span class="sp"></span><button class="btn g" id="pm-dl">Download Excel</button><button class="btn" id="pm-pdf">Download PDF</button></div>';
+        '';
       h += '</div>';
       h += '<div class="card noprint"><h3>Bonuses and deductions</h3><p class="sub" style="margin-top:-4px">For advances, fines or bonuses. A minus amount is deducted. It counts in any dates that include it.</p>' +
         (adj.length ? '<div class="scroll"><table><tr><th>Date</th><th>Pilot</th><th>Reason</th><th class="r">Amount</th><th></th></tr>' + adj.map(function (a) {
