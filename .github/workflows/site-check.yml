@@ -1,0 +1,26 @@
+# Safety check before changes go live: stylesheets are complete, scripts have no syntax
+# errors, and version tags (?v=) are bumped when a stylesheet or script changes.
+name: Site check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check CSS, JavaScript and version tags
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            node scripts/check-site.js "origin/${{ github.base_ref }}"
+          else
+            node scripts/check-site.js
+          fi

@@ -15,3 +15,11 @@ repository root as the site root.
 The domain's DNS is at GoDaddy and GoDaddy email is in use. When pointing the domain at the
 host, change only the website records (the `@` A record and the `www` CNAME). Do not change
 the MX, SPF/TXT or other email records.
+
+## Safety check before changes go live
+
+`node scripts/check-site.js origin/main` (also runs automatically on every pull request) checks that
+every stylesheet's `{ }` blocks are closed, that every script has no syntax errors, and that when a
+stylesheet or script changes, every page linking it gets a new `?v=` version tag. After merging, wait
+2 to 3 minutes for GitHub Pages to finish deploying before opening the site, or the browser may keep
+the old copy.
