@@ -279,7 +279,12 @@
       start(r.data.session, true);
     }, function () { b.disabled = false; b.textContent = 'Sign in'; $('err-code').textContent = 'Network problem. Please try again.'; });
   });
-  $('btn-out').onclick = function () { idleStop(); logAct('signout', 'auth', 'Signed out').then(function () { return sb.auth.signOut(); }).then(function () { location.hash = ''; showLogin(); }); };
+  $('btn-out').onclick = function () { idleStop(); logAct('signout', 'auth', 'Signed out').then(function () { return signOutHere(); }).then(function () { location.hash = ''; showLogin(); }); };
+
+  // Signing out (by button, auto sign-out or refusal) ends the sign-in on THIS device only.
+  // Supabase's default ("global") would also cancel the sign-in on every other phone/computer,
+  // which then dropped out later without warning and without a log entry.
+  function signOutHere() { return sb.auth.signOut({ scope: 'local' }); }
 
   // ---------- Auto sign-out ----------
   // Signs out after 30 minutes with no activity (in any open tab), with a 1-minute warning.
@@ -300,7 +305,11 @@
   }
   function idleOut() {
     idleStop();
-    logAct('auto_signout', 'auth', 'Signed out automatically after 30 minutes without activity').then(function () { return sb.auth.signOut(); }).then(null, function () {}).then(function () {
+    // Another tab on this device may already have signed out: then there is nothing to sign out or log.
+    Promise.resolve(sb.auth.getSession()).then(function (r) { return r && r.data && r.data.session; }, function () { return true; }).then(function (s) {
+      if (!s) return;
+      return logAct('auto_signout', 'auth', 'Signed out automatically on this device after 30 minutes without activity').then(function () { return signOutHere(); });
+    }).then(null, function () {}).then(function () {
       location.hash = ''; showLogin();
       $('err-email').textContent = 'You were signed out after 30 minutes without activity. Enter your email to sign in again.';
     });
@@ -324,7 +333,7 @@
     S.email = (session.user.email || '').toLowerCase();
     q(sb.rpc('pilot_is_staff')).then(function (ok) {
       if (!ok) {
-        (fresh ? logAct('denied') : Promise.resolve()).then(function () { sb.auth.signOut(); });
+        (fresh ? logAct('denied') : Promise.resolve()).then(function () { signOutHere(); });
         showLogin(); $('err-email').textContent = S.email + ' is not on the list of people who can sign in. Ask the admin to add you.';
         return;
       }
@@ -2943,7 +2952,7 @@
   sb.auth.getSession().then(function (r) {
     var s = r && r.data && r.data.session, last = idleGet();
     // A sign-in left idle (for example the browser was closed) for over 30 minutes is not reused.
-    if (s && last && Date.now() - last >= IDLE_MS) { idleStop(); logAct('auto_signout', 'auth', 'Signed out automatically: portal was left without activity for over 30 minutes').then(function () { return sb.auth.signOut(); }).then(null, function () {}).then(function () { showLogin(); $('err-email').textContent = 'You were signed out after 30 minutes without activity. Enter your email to sign in again.'; }); return; }
+    if (s && last && Date.now() - last >= IDLE_MS) { idleStop(); logAct('auto_signout', 'auth', 'Signed out automatically on this device: portal was left without activity for over 30 minutes').then(function () { return signOutHere(); }).then(null, function () {}).then(function () { showLogin(); $('err-email').textContent = 'You were signed out after 30 minutes without activity. Enter your email to sign in again.'; }); return; }
     if (s) start(s); else showLogin();
   }, showLogin);
 })();
