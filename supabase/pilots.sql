@@ -885,10 +885,11 @@ create policy "admin delete" on public.amenity_rates for delete to authenticated
 
 -- 18. Profit & Loss: expenses, coach loans (EMI) and GST / commission (5 Dec 2026) ----------------------------
 -- Adds new tables only; existing trips, coaches and all other data are untouched.
--- Who: only the Admin adds, corrects or removes these. Share Holders can see them (view only).
---   Command Center Executives do not see money pages (salaries and loans), and the database blocks them too.
--- revenue_rates  = GST % and booking commission %, with effect from a date. The trip collection includes both, so
---                  Net revenue = collection / (1 + GST %) - commission % of that fare excluding GST.
+-- Who: only the Admin adds, corrects or removes these. Everyone else who can sign in (Command Center Executives,
+--   Share Holders) can see them (view only).
+-- revenue_rates  = GST % and booking commission %, each with its own "with effect from" dates (kind 'gst' or
+--                  'commission'). The trip collection includes both. GST = collection - collection / (1 + GST %);
+--                  booking commission = commission % of the fare excluding GST, shown as a cost of its own.
 -- expense_heads  = the list of expense types, each either 'operating' (maintenance, tyres, insurance, permits and
 --                  road tax, cleaning...) or 'management' (salaries, office rent...). The Admin can add more.
 -- fleet_expenses = each bill or payment: date, head, coach (empty = whole fleet / office), amount as paid.
@@ -897,23 +898,17 @@ create policy "admin delete" on public.amenity_rates for delete to authenticated
 -- coach_loans    = one line per loan (usually one per coach): lender, loan amount, interest rate, EMI, first EMI date.
 -- loan_emis      = each month's EMI split into interest and principal (from the lender's schedule). Interest is an
 --                  expense in the Profit & Loss; principal is loan repayment, shown separately under cash flow.
-create or replace function public.pilot_sees_money() returns boolean
-language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.pilot_staff s
-                 where s.active and s.role in ('admin', 'shareholder') and s.email = lower(coalesce(auth.jwt() ->> 'email', '')));
-$$;
-grant execute on function public.pilot_sees_money() to authenticated;
 
 create table if not exists public.revenue_rates (
-  id              bigint generated always as identity primary key,
-  from_date       date not null,
-  gst_pct         numeric(5,2) not null check (gst_pct >= 0 and gst_pct <= 50),
-  commission_pct  numeric(5,2) not null check (commission_pct >= 0 and commission_pct <= 50),
-  note            text check (note is null or length(note) <= 200),
-  created_by      text default lower(auth.jwt() ->> 'email'),
-  created_at      timestamptz not null default now()
+  id          bigint generated always as identity primary key,
+  kind        text not null check (kind in ('gst', 'commission')),
+  from_date   date not null,
+  pct         numeric(5,2) not null check (pct >= 0 and pct <= 50),
+  note        text check (note is null or length(note) <= 200),
+  created_by  text default lower(auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now()
 );
-create unique index if not exists revenue_rates_date_uq on public.revenue_rates (from_date);
+create unique index if not exists revenue_rates_uq on public.revenue_rates (kind, from_date);
 
 create table if not exists public.expense_heads (
   id          bigint generated always as identity primary key,
@@ -996,8 +991,8 @@ begin
     execute format('drop trigger if exists z_activity on public.%I', t);
     execute format('create trigger z_activity after insert or update or delete on public.%I for each row execute function public.pilot_activity_track()', t);
     execute format('alter table public.%I enable row level security', t);
-    execute format('drop policy if exists "money read" on public.%I', t);
-    execute format('create policy "money read" on public.%I for select to authenticated using (public.pilot_sees_money())', t);
+    execute format('drop policy if exists "staff read" on public.%I', t);
+    execute format('create policy "staff read" on public.%I for select to authenticated using (public.pilot_is_staff())', t);
     execute format('drop policy if exists "admin insert" on public.%I', t);
     execute format('create policy "admin insert" on public.%I for insert to authenticated with check (public.pilot_is_admin())', t);
     execute format('drop policy if exists "admin update" on public.%I', t);

@@ -200,9 +200,8 @@
       S.ro = !!(me && me.role === 'shareholder');
       document.body.classList.toggle('ro', S.ro);
       document.body.classList.toggle('noadm', !S.admin); // Settings tab is for admins only
-      // Money pages (GST & Commission, Expenses, Loans & EMI, Profit & Loss): Admin and Share Holder only.
-      S.money = !!(me && (me.role === 'admin' || me.role === 'shareholder'));
-      document.body.classList.toggle('nomoney', !S.money);
+      // Money pages (GST & Commission, Expenses, Loans & EMI, Profit & Loss): only the Admin enters; everyone else views.
+      S.money = true;
       $('who-role').textContent = roleName(me ? me.role : '') + (S.ro ? ' (view only)' : '') + ' · ';
       return S.money ? loadFin() : null;
     });
@@ -443,7 +442,7 @@
     var h = (location.hash || '#home').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
     var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'home';
     if (!S.admin && (v === 'settings' || v === 'activity')) v = 'home';
-    if (!S.money && (v === 'rev' || v === 'exp' || v === 'loans' || v === 'pl')) v = 'home'; // money pages: Admin and Share Holder only // Settings and Activity Log are for admins only
+    // Settings and Activity Log are for admins only
     if (S.ro && v === 'add') { v = 'trips'; m = []; } // Share Holders: view only, no adding or editing trips
     document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
     navSync(); S.dirty = false;
@@ -1563,16 +1562,16 @@
   }
 
   // ---------- Profit & Loss: GST & commission, expenses, coach loans (EMI) ----------
-  // Only Admins and Share Holders see these pages (Admin enters, Share Holder views). Command Center Executives don't.
+  // Only the Admin enters these; everyone else who can sign in views them.
   // Net revenue of a trip = collection / (1 + GST %) - commission % of that fare excluding GST (rates with effect from dates).
   // Expenses: counted on their date, or spread evenly over N months from their date (spread_months).
   // EMIs: interest is an expense; principal is loan repayment (cash flow). Each EMI is spread over the days of its month.
-  function revOn(d) { var b = null; (S.rrates || []).forEach(function (r) { if (r.from_date <= d && (!b || r.from_date > b.from_date)) b = r; }); return b; }
+  function revOn(kind, d) { var b = null; (S.rrates || []).forEach(function (r) { if (r.kind === kind && r.from_date <= d && (!b || r.from_date > b.from_date)) b = r; }); return b; }
   function netRev(t) {
     if (t.collection == null) return null;
-    var g = Number(t.collection), r = revOn(t.travel_date), gst = r ? Number(r.gst_pct) : 0, cm = r ? Number(r.commission_pct) : 0;
-    var fare = g / (1 + gst / 100), c = fare * cm / 100;
-    return { gross: g, gst: g - fare, comm: c, net: fare - c, rate: r };
+    var g = Number(t.collection), rg = revOn('gst', t.travel_date), rc = revOn('commission', t.travel_date), gst = rg ? Number(rg.pct) : 0, cm = rc ? Number(rc.pct) : 0;
+    var fare = g / (1 + gst / 100);
+    return { gross: g, gst: g - fare, fare: fare, comm: fare * cm / 100, noG: !rg, noC: !rc };
   }
   function HD(id) { for (var i = 0; i < (S.heads || []).length; i++) if (S.heads[i].id === id) return S.heads[i]; return null; }
   function headsOf(kind) { return (S.heads || []).filter(function (h) { return h.kind === kind; }).sort(function (a, b) { return a.sort - b.sort || a.name.localeCompare(b.name); }); }
@@ -1608,34 +1607,37 @@
   }
   function numIn(v) { return Number(String(v == null ? '' : v).replace(/[₹,\s%]/g, '')); }
 
-  // Masters > GST & Commission: with effect from dates, like the amenity budget. Admin only.
+  // Masters > GST & Commission: two separate lists, each with its own "with effect from" dates. Admin only.
   function vRev() {
     if (finGate('GST &amp; Commission')) return;
-    var l = (S.rrates || []).slice(), td = today(), ed = S.rrEdit || 0;
-    var ex = revOn(td), g = ex ? Number(ex.gst_pct) : 5, c = ex ? Number(ex.commission_pct) : 10, fare = 1000 / (1 + g / 100), cm = fare * c / 100;
-    main.innerHTML = '<div class="row"><h2>GST &amp; Commission</h2></div><p class="muted small" style="margin-top:-6px">The collection entered for each trip includes GST and the booking commission. The Profit &amp; Loss takes them out to get net revenue. Commission = the average % across all bookings (direct bookings have none), worked out on the fare excluding GST. A new rate applies only from its date. ' + (S.admin ? 'Only admins can add, correct or remove a rate.' : 'View only.') + '</p>' +
-      '<div class="card"><div class="scroll"><table class="prt"><tr><th>With effect from</th><th>Till</th><th class="r">GST</th><th class="r">Booking commission<div class="thn">% of fare excl. GST</div></th><th>Note</th><th>Added by</th>' + (S.admin ? '<th></th>' : '') + '</tr>' +
-      l.map(function (r, i) {
-        var nx = l[i + 1], till = nx ? fmt(addDays(nx.from_date, -1), false, true) : 'Ongoing', cur = r.from_date <= td && (!nx || nx.from_date > td);
-        if (S.admin && ed === r.id) return '<tr><td colspan="7"><form class="row prf" id="rr-ef" style="margin:0" novalidate><label class="fl">With effect from<input type="date" name="d" value="' + r.from_date + '"></label><label class="fl">GST %<input type="number" name="g" inputmode="decimal" min="0" max="50" step="0.01" value="' + Number(r.gst_pct) + '"></label><label class="fl">Commission %<input type="number" name="c" inputmode="decimal" min="0" max="50" step="0.01" value="' + Number(r.commission_pct) + '"></label><label class="fl">Note<input name="n" maxlength="200" value="' + esc(r.note || '') + '" placeholder="Optional"></label><button class="btn sm">Save</button><button type="button" class="linkbtn" id="rr-ex">Cancel</button></form><p class="err" id="rr-eerr"></p></td></tr>';
-        return '<tr' + (cur ? ' class="cur"' : '') + '><td class="nw"><b>' + esc(fmt(r.from_date, true, true)) + '</b>' + (cur ? ' <span class="tag t-ok">Now</span>' : r.from_date > td ? ' <span class="tag t-info">Upcoming</span>' : '') + '</td><td class="nw" data-l="Till">' + esc(till) + '</td><td class="r" data-l="GST"><b>' + pct2(r.gst_pct) + '</b></td><td class="r" data-l="Commission"><b>' + pct2(r.commission_pct) + '</b></td><td data-l="Note">' + esc(r.note || '—') + '</td><td class="sub" data-l="Added by">' + esc((r.created_by || '').split('@')[0] || '—') + '</td>' +
-          (S.admin ? '<td class="r nw"><button type="button" class="iconbtn" data-rre="' + r.id + '">Correct</button> <button type="button" class="iconbtn del" data-rrd="' + r.id + '">Remove</button></td>' : '') + '</tr>';
-      }).join('') + '</table></div>' + (l.length ? '' : '<p class="empty">No rate yet, so the Profit &amp; Loss counts the full collection as revenue. ' + (S.admin ? 'Add the first one below.' : 'Only an admin can add one.') + '</p>') +
-      (S.admin ? '<form class="row prf prn" id="rr-nf" style="margin:12px 0 0" novalidate><b class="prl">New rate</b><label class="fl">GST %<input type="number" name="g" inputmode="decimal" min="0" max="50" step="0.01" placeholder="e.g. 5"></label><label class="fl">Commission %<input type="number" name="c" inputmode="decimal" min="0" max="50" step="0.01" placeholder="e.g. 10"></label><label class="fl">With effect from<input type="date" name="d" value="' + (l.length ? td : '2026-12-01') + '"></label><label class="fl">Note<input name="n" maxlength="200" placeholder="Optional"></label><button class="btn g sm">Add rate</button></form><p class="err" id="rr-nerr"></p>' : '') + '</div>' +
-      '<div class="card"><h3>Example' + (ex ? ' at today\'s rate' : '') + '</h3><table class="pl"><tr><td>Collection entered for a trip</td><td class="r">' + rate2(1000) + '</td></tr><tr><td>Less GST (' + pct2(g) + ' included)</td><td class="r neg">− ' + rate2(1000 - fare) + '</td></tr><tr><td>Fare excluding GST</td><td class="r">' + rate2(fare) + '</td></tr><tr><td>Less booking commission (' + pct2(c) + ' of fare)</td><td class="r neg">− ' + rate2(cm) + '</td></tr><tr class="sum"><td>Net revenue</td><td class="r">' + rate2(fare - cm) + '</td></tr></table></div>';
+    var td = today(), ed = S.rrEdit || 0;
+    var g0 = revOn('gst', td), c0 = revOn('commission', td), g = g0 ? Number(g0.pct) : 5, c = c0 ? Number(c0.pct) : 10, fare = 1000 / (1 + g / 100), cm = fare * c / 100;
+    var card = function (kind, title, what, eg) {
+      var l = (S.rrates || []).filter(function (r) { return r.kind === kind; }).sort(function (a, b) { return a.from_date < b.from_date ? -1 : 1; });
+      return '<div class="card"><h3>' + title + '</h3><p class="muted small" style="margin-top:-4px">' + what + '</p><div class="scroll"><table class="prt"><tr><th>With effect from</th><th>Till</th><th class="r">' + title + ' %</th><th>Note</th><th>Added by</th>' + (S.admin ? '<th></th>' : '') + '</tr>' +
+        l.map(function (r, i) {
+          var nx = l[i + 1], till = nx ? fmt(addDays(nx.from_date, -1), false, true) : 'Ongoing', cur = r.from_date <= td && (!nx || nx.from_date > td);
+          if (S.admin && ed === r.id) return '<tr><td colspan="6"><form class="row prf" data-rrf="' + r.id + '" data-k="' + kind + '" style="margin:0" novalidate><label class="fl">With effect from<input type="date" name="d" value="' + r.from_date + '"></label><label class="fl">' + title + ' %<input type="number" name="p" inputmode="decimal" min="0" max="50" step="0.01" value="' + Number(r.pct) + '"></label><label class="fl">Note<input name="n" maxlength="200" value="' + esc(r.note || '') + '" placeholder="Optional"></label><button class="btn sm">Save</button><button type="button" class="linkbtn" data-rrx="1">Cancel</button></form><p class="err" id="rr-err-' + r.id + '"></p></td></tr>';
+          return '<tr' + (cur ? ' class="cur"' : '') + '><td class="nw"><b>' + esc(fmt(r.from_date, true, true)) + '</b>' + (cur ? ' <span class="tag t-ok">Now</span>' : r.from_date > td ? ' <span class="tag t-info">Upcoming</span>' : '') + '</td><td class="nw" data-l="Till">' + esc(till) + '</td><td class="r"><b>' + pct2(r.pct) + '</b></td><td data-l="Note">' + esc(r.note || '—') + '</td><td class="sub" data-l="Added by">' + esc((r.created_by || '').split('@')[0] || '—') + '</td>' +
+            (S.admin ? '<td class="r nw"><button type="button" class="iconbtn" data-rre="' + r.id + '">Correct</button> <button type="button" class="iconbtn del" data-rrd="' + r.id + '">Remove</button></td>' : '') + '</tr>';
+        }).join('') + '</table></div>' + (l.length ? '' : '<p class="empty">No ' + title + ' % yet, so the Profit &amp; Loss counts it as zero.' + (S.admin ? ' Add the first one below.' : '') + '</p>') +
+        (S.admin ? '<form class="row prf prn" data-rrf="0" data-k="' + kind + '" style="margin:12px 0 0" novalidate><b class="prl">New ' + title + ' %</b><label class="fl">' + title + ' %<input type="number" name="p" inputmode="decimal" min="0" max="50" step="0.01" placeholder="e.g. ' + eg + '"></label><label class="fl">With effect from<input type="date" name="d" value="' + (l.length ? td : '2026-12-01') + '"></label><label class="fl">Note<input name="n" maxlength="200" placeholder="Optional"></label><button class="btn g sm">Add</button></form><p class="err" id="rr-err-0' + kind + '"></p>' : '') + '</div>';
+    };
+    main.innerHTML = '<div class="row"><h2>GST &amp; Commission</h2></div><p class="muted small" style="margin-top:-6px">The collection entered for each trip includes GST and the booking commission. The Profit &amp; Loss takes each out separately, as two different lines. Each has its own rates with "with effect from" dates; a new rate applies only from its date. ' + (S.admin ? 'Only admins can add, correct or remove a rate.' : 'View only. Only admins enter these.') + '</p>' +
+      card('gst', 'GST', 'GST included in the collection (taken out of revenue).', 5) +
+      card('commission', 'Booking commission', 'Average commission across all bookings (direct bookings have none), as a % of the fare excluding GST. Shown as a cost in the Profit &amp; Loss.', 10) +
+      '<div class="card"><h3>Example' + (g0 || c0 ? ' at today\'s rates' : '') + '</h3><table class="pl"><tr><td>Collection entered for a trip</td><td class="r">' + rate2(1000) + '</td></tr><tr><td>Less GST (' + pct2(g) + ' included)</td><td class="r neg">− ' + rate2(1000 - fare) + '</td></tr><tr class="sum"><td>Revenue (fare excluding GST)</td><td class="r">' + rate2(fare) + '</td></tr><tr><td>Booking commission (' + pct2(c) + ' of fare), a cost</td><td class="r neg">− ' + rate2(cm) + '</td></tr><tr class="sum"><td>Left after commission</td><td class="r">' + rate2(fare - cm) + '</td></tr></table></div>';
     if (!S.admin) return;
-    var read = function (f) { var g = numIn(f.g.value), c = numIn(f.c.value), d = f.d.value; return { g: g, c: c, d: d, n: f.n.value.trim() || null, err: f.g.value === '' || !(g >= 0 && g <= 50) ? 'Enter GST % (for example 5).' : f.c.value === '' || !(c >= 0 && c <= 50) ? 'Enter the booking commission % (0 if none).' : !/^\d{4}-\d{2}-\d{2}$/.test(d) ? 'Choose the "with effect from" date.' : '' }; };
-    var dupE = function (el) { return function (e) { $(el).textContent = /duplicate|unique|_uq/i.test(e.message || '') ? 'There is already a rate from that date. Use Correct on that line instead.' : friendly(e); }; };
-    $('rr-nf').addEventListener('submit', function (e) {
-      e.preventDefault(); var r = read(this); $('rr-nerr').textContent = r.err; if (r.err) return;
-      q(sb.from('revenue_rates').insert({ gst_pct: r.g, commission_pct: r.c, from_date: r.d, note: r.n }).select()).then(loadFin).then(function () { toast('GST ' + pct2(r.g) + ', commission ' + pct2(r.c) + ' from ' + fmt(r.d, false, true)); route_(); }).catch(dupE('rr-nerr'));
-    });
+    main.querySelectorAll('[data-rrf]').forEach(function (f) { f.addEventListener('submit', function (e) {
+      e.preventDefault(); var id = +f.dataset.rrf, k = f.dataset.k, el = $('rr-err-' + (id || '0' + k)), p = numIn(f.p.value), d = f.d.value;
+      el.textContent = f.p.value === '' || !(p >= 0 && p <= 50) ? 'Enter the % (0 to 50).' : !/^\d{4}-\d{2}-\d{2}$/.test(d) ? 'Choose the "with effect from" date.' : ''; if (el.textContent) return;
+      var row = { kind: k, pct: p, from_date: d, note: f.n.value.trim() || null };
+      q(id ? sb.from('revenue_rates').update(row).eq('id', id).select() : sb.from('revenue_rates').insert(row).select()).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); S.rrEdit = 0; return loadFin(); })
+        .then(function () { toast((k === 'gst' ? 'GST ' : 'Commission ') + pct2(p) + ' from ' + fmt(d, false, true)); route_(); })
+        .catch(function (er) { el.textContent = /duplicate|unique|_uq/i.test(er.message || '') ? 'There is already a rate from that date. Use Correct on that line instead.' : friendly(er); });
+    }); });
     main.querySelectorAll('[data-rre]').forEach(function (b) { b.onclick = function () { S.rrEdit = +b.dataset.rre; vRev(); }; });
-    if ($('rr-ex')) $('rr-ex').onclick = function () { S.rrEdit = 0; vRev(); };
-    if ($('rr-ef')) $('rr-ef').addEventListener('submit', function (e) {
-      e.preventDefault(); var r = read(this); $('rr-eerr').textContent = r.err; if (r.err) return;
-      q(sb.from('revenue_rates').update({ gst_pct: r.g, commission_pct: r.c, from_date: r.d, note: r.n }).eq('id', ed).select()).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); S.rrEdit = 0; return loadFin(); }).then(function () { toast('Rate corrected'); route_(); }).catch(dupE('rr-eerr'));
-    });
+    main.querySelectorAll('[data-rrx]').forEach(function (b) { b.onclick = function () { S.rrEdit = 0; vRev(); }; });
     main.querySelectorAll('[data-rrd]').forEach(function (b) { b.onclick = function () { sureBtn(b, 'Remove', function () {
       q(sb.from('revenue_rates').delete().eq('id', +b.dataset.rrd).select()).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); return loadFin(); }).then(function () { toast('Rate removed'); route_(); }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
     }); }; });
@@ -1821,9 +1823,9 @@
       // ----- one P&L for a set of trips + a share of fleet-wide costs over [f, t] -----
       // share(f, t) = this group's share of whole-fleet costs in those dates (1 = all; trips in group ÷ all trips otherwise).
       function build(tl, f, t, coachIds, share) {
-        var o = { trips: tl.length, gross: 0, gst: 0, comm: 0, net: 0, nCol: 0, energy: 0, noPrice: 0, kwh: 0, pilot: 0, toll: 0, amen: 0, noPax: 0, head: {}, km: 0, nKm: 0, interest: 0, principal: 0 };
+        var o = { trips: tl.length, gross: 0, gst: 0, comm: 0, net: 0, nCol: 0, noG: 0, noC: 0, energy: 0, noPrice: 0, kwh: 0, pilot: 0, toll: 0, amen: 0, noPax: 0, head: {}, km: 0, nKm: 0, interest: 0, principal: 0 };
         tl.forEach(function (x) {
-          var n = netRev(x); if (n) { o.gross += n.gross; o.gst += n.gst; o.comm += n.comm; o.net += n.net; o.nCol++; }
+          var n = netRev(x); if (n) { o.gross += n.gross; o.gst += n.gst; o.comm += n.comm; o.net += n.fare; o.nCol++; if (n.noG) o.noG++; if (n.noC) o.noC++; }
           (ch[x.id] || []).forEach(function (c) { var cc = chCost(c, x); o.kwh += Number(c.units) || 0; if (cc == null) o.noPrice++; else o.energy += cc; });
           [x.pilot1_id, x.pilot2_id].forEach(function (id) { var p = id && P(id); if (p) o.pilot += rateFor(p, cyc); });
           o.toll += TS[x.id] || 0; var a = amenCost(x); if (a == null) o.noPax++; else o.amen += a;
@@ -1834,7 +1836,7 @@
         exps.forEach(function (e) { var w = inG(e.coach_id); if (w) o.head[e.head_id] = (o.head[e.head_id] || 0) + expIn(e, f, t) * w; });
         emis.forEach(function (m) { var l = loanOf[m.loan_id]; if (!l) return; var w = inG(l.coach_id); if (w) { o.interest += emiIn(m, f, t, 'interest') * w; o.principal += emiIn(m, f, t, 'principal') * w; } });
         var sumH = function (l) { return l.reduce(function (n, h) { return n + (o.head[h.id] || 0); }, 0); };
-        o.opx = o.energy + o.pilot + o.toll + o.amen + sumH(oh); o.contrib = o.net - o.opx; o.mgmt = sumH(mh);
+        o.opx = o.comm + o.energy + o.pilot + o.toll + o.amen + sumH(oh); o.contrib = o.net - o.opx; o.mgmt = sumH(mh);
         o.ebitda = o.contrib - o.mgmt; o.pbdt = o.ebitda - o.interest; o.cash = o.pbdt - o.principal;
         return o;
       }
@@ -1857,8 +1859,8 @@
       var Hd = function (t) { return '<tr class="hd"><td colspan="5">' + t + '</td></tr>'; };
       var hRows = function (l) { return l.filter(function (h) { return h.active || tot.head[h.id]; }).map(function (h) { return L(esc(h.name), tot.head[h.id] || 0, 'ind'); }).join(''); };
       var stm = '<table class="pl"><tr><th></th><th class="r">Amount</th><th class="r">% of net revenue</th><th class="r">Per trip</th><th class="r">Per km' + (estKm && tot.nKm < tot.trips ? '<div class="thn">est. ' + kmS(Math.round(estKm)) + ' km</div>' : '') + '</th></tr>' +
-        Hd('Revenue') + L('Collection', tot.gross, 'ind', 'Including commission and GST · ' + tot.nCol + ' of ' + tot.trips + ' trips entered') + L('Less GST', tot.gst, 'ind', '', true) + L('Less booking commission', tot.comm, 'ind', '', true) + L('Net revenue', tot.net, 'sum') +
-        Hd('Operating costs') + L('Energy (charging)', tot.energy, 'ind', units(tot.kwh) + ' kWh × unit price (excl. GST)') + L('Pilot pay', tot.pilot, 'ind', (O.mode === 'month' ? 'Monthly' : 'Weekly') + ' per-trip amounts, with bonuses and deductions') + L('Tolls', tot.toll, 'ind', 'Daily FASTag wallet debits') + L('Amenities', tot.amen, 'ind', 'Passengers × amenity budget') + hRows(oh) + L('Total operating costs', tot.opx, 'sum') +
+        Hd('Revenue') + L('Collection', tot.gross, 'ind', 'Including commission and GST · ' + tot.nCol + ' of ' + tot.trips + ' trips entered') + L('Less GST', tot.gst, 'ind', 'GST % from Masters &gt; GST &amp; Commission', true) + L('Net revenue (excluding GST)', tot.net, 'sum') +
+        Hd('Operating costs') + L('Booking commission', tot.comm, 'ind', 'Commission % of fare excluding GST') + L('Energy (charging)', tot.energy, 'ind', units(tot.kwh) + ' kWh × unit price (excl. GST)') + L('Pilot pay', tot.pilot, 'ind', (O.mode === 'month' ? 'Monthly' : 'Weekly') + ' per-trip amounts, with bonuses and deductions') + L('Tolls', tot.toll, 'ind', 'Daily FASTag wallet debits') + L('Amenities', tot.amen, 'ind', 'Passengers × amenity budget') + hRows(oh) + L('Total operating costs', tot.opx, 'sum') +
         L('Contribution (after operating costs)', tot.contrib, 'sum2') +
         Hd('Management expenses') + hRows(mh) + L('Total management expenses', tot.mgmt, 'sum') +
         L('EBITDA', tot.ebitda, 'big', 'Before interest, depreciation and tax') + L('Less interest on loans', tot.interest, 'ind', 'Interest part of EMIs', true) +
@@ -1870,15 +1872,15 @@
       var coachHtml = '<table><tr><th>Coach</th>' + mcols + coachRows.map(function (o) { return '<tr><td class="nw">' + esc(o.label) + '</td>' + mcell(o) + '</tr>'; }).join('') + '</table>';
       // ----- warnings -----
       var noCol = tot.trips - tot.nCol, missT = 0; for (var x = from; x <= to && x < today(); x = addDays(x, 1)) if (!tolls.some(function (y) { return y.on_date === x; }) && all.some(function (y) { return y.travel_date === x; })) missT++;
-      var noRev = trips.some(function (x) { return x.collection != null && !revOn(x.travel_date); });
-      var W = [];
-      if (noRev) W.push('No GST &amp; commission rate for some of these dates, so their full collection is counted as revenue. ' + (S.admin ? 'Add it in <a href="#rev">Masters &gt; GST &amp; Commission</a>.' : ''));
+      var W = [], gl = S.admin ? ' Add it in <a href="#rev">Masters &gt; GST &amp; Commission</a>.' : '';
+      if (tot.noG) W.push('No GST % in effect for ' + tot.noG + ' trip' + (tot.noG > 1 ? 's' : '') + ', so no GST is taken out of their collection.' + gl);
+      if (tot.noC) W.push('No booking commission % in effect for ' + tot.noC + ' trip' + (tot.noC > 1 ? 's' : '') + ', so their commission is counted as zero.' + gl);
       if (noCol) W.push(noCol + ' trip' + (noCol > 1 ? 's have' : ' has') + ' no collection entered.');
       if (tot.noPrice) W.push(tot.noPrice + ' charging entr' + (tot.noPrice > 1 ? 'ies have' : 'y has') + ' no unit price in effect, so not costed.');
       if (missT) W.push('Tolls not entered for ' + missT + ' day' + (missT > 1 ? 's' : '') + ' with trips.');
       if (tot.noPax) W.push(tot.noPax + ' trip' + (tot.noPax > 1 ? 's have' : ' has') + ' no seats left over entered, so amenities are not counted.');
       if (!(S.loans || []).length) W.push('No loans entered yet, so interest and principal are zero. ' + (S.admin ? 'Add them in <a href="#loans">Operations &gt; Loans &amp; EMI</a>.' : ''));
-      var note = 'Net revenue = collection less GST and booking commission (Masters > GST & Commission). Pilot pay uses each pilot\'s ' + (O.mode === 'month' ? 'monthly' : 'weekly') + ' per-trip amount. Expenses spread over months count only their share in these dates; each EMI is spread over the days of its month. ' + (cf || coachRows.length > 1 ? 'For coaches, whole-fleet expenses, whole-fleet loans and bonuses are shared by trips run. ' : '') + 'Depreciation and tax are not included.';
+      var note = 'Net revenue = collection less GST. Booking commission = commission % of the fare excluding GST, counted as a cost. Both rates come from Masters > GST & Commission. Pilot pay uses each pilot\'s ' + (O.mode === 'month' ? 'monthly' : 'weekly') + ' per-trip amount. Expenses spread over months count only their share in these dates; each EMI is spread over the days of its month. ' + (cf || coachRows.length > 1 ? 'For coaches, whole-fleet expenses, whole-fleet loans and bonuses are shared by trips run. ' : '') + 'Depreciation and tax are not included.';
       var any = tot.trips || tot.opx || tot.mgmt || tot.interest;
       var h = '<div class="row"><h2>Profit &amp; Loss</h2><span class="sp"></span>' + rangeBar('pl', from, to) + '</div>' +
         '<div class="row">' + msel('plc', S.coaches, O.coach, function (c) { return c.reg_no; }, 'All coaches', 'coaches') + '<select id="pl-mode" aria-label="Pilot pay amounts"><option value="week"' + (O.mode !== 'month' ? ' selected' : '') + '>Pilot pay: weekly amounts</option><option value="month"' + (O.mode === 'month' ? ' selected' : '') + '>Pilot pay: monthly amounts</option></select>' + (cf ? '<button type="button" class="linkbtn" id="pl-clear">Clear filters</button>' : '') + '<span class="sp"></span>' +
@@ -1896,7 +1898,7 @@
       $('pl-mode').onchange = function () { O.mode = this.value; route_(); };
       if ($('pl-clear')) $('pl-clear').onclick = function (e) { e.preventDefault(); O.coach = []; route_(); };
       var flt = (cf ? ['Coach: ' + O.coach.map(function (id) { return (C(+id) || {}).reg_no; }).join(', ')] : []).concat(['Pilot pay: ' + (O.mode === 'month' ? 'monthly' : 'weekly') + ' amounts']), r2 = function (v) { return Math.round(v * 100) / 100; };
-      var lines = function (o) { var l = [['Revenue'], ['Collection (incl. commission and GST)', r2(o.gross)], ['Less GST', r2(-o.gst)], ['Less booking commission', r2(-o.comm)], ['Net revenue', r2(o.net)], [], ['Operating costs'], ['Energy (charging)', r2(o.energy)], ['Pilot pay', r2(o.pilot)], ['Tolls', r2(o.toll)], ['Amenities', r2(o.amen)]];
+      var lines = function (o) { var l = [['Revenue'], ['Collection (incl. commission and GST)', r2(o.gross)], ['Less GST', r2(-o.gst)], ['Net revenue (excluding GST)', r2(o.net)], [], ['Operating costs'], ['Booking commission', r2(o.comm)], ['Energy (charging)', r2(o.energy)], ['Pilot pay', r2(o.pilot)], ['Tolls', r2(o.toll)], ['Amenities', r2(o.amen)]];
         oh.forEach(function (hh) { if (hh.active || o.head[hh.id]) l.push([hh.name, r2(o.head[hh.id] || 0)]); }); l.push(['Total operating costs', r2(o.opx)], ['Contribution (after operating costs)', r2(o.contrib)], [], ['Management expenses']);
         mh.forEach(function (hh) { if (hh.active || o.head[hh.id]) l.push([hh.name, r2(o.head[hh.id] || 0)]); }); l.push(['Total management expenses', r2(o.mgmt)], [], ['EBITDA', r2(o.ebitda)], ['Less interest on loans', r2(-o.interest)], ['Profit before depreciation and tax', r2(o.pbdt)], [], ['Cash flow'], ['Loan principal repaid', r2(-o.principal)], ['Cash left after full EMI', r2(o.cash)]); return l; };
       $('pl-dl').onclick = function () {
@@ -2811,7 +2813,7 @@
     else if (a.area === 'charging_stations') what = 'Charging station ' + (r.name || '');
     else if (a.area === 'station_prices') what = 'Unit price ' + rate2(r.price) + ' per kWh at ' + ((ST(r.station_id) || {}).name || 'station') + ' with effect from ' + (r.from_date ? fmt(r.from_date, false, true) : '');
     else if (a.area === 'toll_daily') what = 'Tolls (wallet debit) ' + rate2(r.amount) + ' for ' + (r.on_date ? fmt(r.on_date, true, true) : '');
-    else if (a.area === 'revenue_rates') what = 'GST ' + r.gst_pct + '%, commission ' + r.commission_pct + '% with effect from ' + (r.from_date ? fmt(r.from_date, false, true) : '');
+    else if (a.area === 'revenue_rates') what = (r.kind === 'gst' ? 'GST ' : 'Booking commission ') + r.pct + '% with effect from ' + (r.from_date ? fmt(r.from_date, false, true) : '');
     else if (a.area === 'fleet_expenses') what = 'Expense ' + rate2(r.amount) + ' · ' + ((HD(r.head_id) || {}).name || 'head') + (r.on_date ? ' · ' + fmt(r.on_date, false, true) : '');
     else if (a.area === 'expense_heads') what = 'Expense head ' + (r.name || '');
     else if (a.area === 'coach_loans') what = 'Loan ' + (r.lender || '') + ' ' + rup(r.amount) + (r.coach_id ? ' · ' + ((C(r.coach_id) || {}).reg_no || '') : '');

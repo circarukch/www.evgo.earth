@@ -326,7 +326,6 @@ body.ro #tl-form, body.ro #tl-ed, body.ro #tl-del { display: none !important; }
 .hmon{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:18px 2px 8px}.hmon h3{margin:0;font-size:1.05rem;color:var(--navy)}
 .kpi .ksub{display:block;color:var(--muted);font-size:.75rem;margin-top:4px;line-height:1.3}
 /* Profit & Loss, Expenses, Loans & EMI, GST & Commission (Admin and Share Holder only) */
-body.nomoney #tabs a[data-v="rev"], body.nomoney #tabs a[data-v="exp"], body.nomoney #tabs a[data-v="loans"], body.nomoney #tabs a[data-v="pl"] { display: none !important; }
 .neg{color:#c2410c}
 table.pl{max-width:900px}
 table.pl td{white-space:normal}
