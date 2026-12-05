@@ -1589,7 +1589,7 @@
   function expIn(e, f, t) { var e2 = expEnd(e); return Number(e.amount) * overlap(e.on_date, e2, f, t) / nDays(e.on_date, e2); }
   function emiIn(m, f, t, k) { var a = monthStart(m.due_date), b = monthEnd(m.due_date); return Number(m[k]) * overlap(a, b, f, t) / nDays(a, b); }
   function spreadLabel(n) { n = Number(n); return !n ? 'Only this date' : n === 1 ? '1 month' : n + ' months'; }
-  function loanLabel(l) { return ((C(l.coach_id) || {}).reg_no || 'Whole fleet') + ' · ' + l.lender + (l.loan_no ? ' · ' + l.loan_no : ''); }
+  function loanLabel(l) { return loanName(l); }
   function loadFin() {
     S.noFin = false;
     return Promise.all([
@@ -1728,91 +1728,96 @@
     });
   }
 
-  // Operations > Loans & EMI: one line per loan (usually per coach); each EMI split into interest and principal.
-  // Standard reducing-balance split for a month: interest = balance x rate / 12; principal = EMI - interest.
-  function emiSplit(bal, ratePct, emi) { var i = Math.round(bal * ratePct / 1200 * 100) / 100, p = Math.min(bal, Math.round((emi - i) * 100) / 100); return { i: i, p: Math.max(0, p) }; }
+  // Operations > Loans & EMI: each loan = amount, interest % a year, tenure in months and loan start date.
+  // EMI and the month-by-month split into interest and principal are worked out from these (reducing balance):
+  //   EMI = P x r x (1+r)^n / ((1+r)^n - 1), r = rate / 12 / 100; each month interest = balance x r, principal = EMI - interest.
+  // The first EMI is one month after the start date; the last EMI (end date) is "tenure" months after the start date.
+  // (coach_loans.first_emi stores the first EMI date; loans are for the company, not per coach.)
+  function emiOf(P, rate, n) { var r = rate / 1200; return !n ? 0 : !r ? P / n : P * r * Math.pow(1 + r, n) / (Math.pow(1 + r, n) - 1); }
+  function loanSchedule(l) {
+    var P = Number(l.amount), n = Number(l.months), rate = Number(l.rate_pct || 0), r = rate / 1200, emi = Math.round(emiOf(P, rate, n) * 100) / 100, bal = P, out = [];
+    for (var k = 0; k < n; k++) {
+      var i = Math.round(bal * r * 100) / 100, p = k === n - 1 ? Math.round(bal * 100) / 100 : Math.round((emi - i) * 100) / 100;
+      bal = Math.round((bal - p) * 100) / 100; var d = plusMonths(l.first_emi, k);
+      out.push({ loan_id: l.id, due_date: d, interest: i, principal: p, paid_on: d <= today() ? d : null, note: null });
+    }
+    return out;
+  }
+  function loanStart(l) { return plusMonths(l.first_emi, -1); }
+  function loanEnd(l) { return l.months ? plusMonths(l.first_emi, Number(l.months) - 1) : null; }
+  function loanName(l) { return l.lender && l.lender !== '—' ? l.lender + (l.loan_no ? ' · ' + l.loan_no : '') : 'Loan ' + l.id + (l.loan_no ? ' · ' + l.loan_no : ''); }
   function vLoans(sel) {
     if (finGate('Loans &amp; EMI')) return;
     var lid = sel && sel !== 'new' ? +sel : 0, loan = lid ? (S.loans || []).filter(function (l) { return l.id === lid; })[0] : null;
     return fresh(qAll(function () { return sb.from('loan_emis').select('*').order('due_date').order('id'); })).then(function (emis) {
       var of = function (l) { return emis.filter(function (m) { return m.loan_id === l.id; }); };
-      var stat = function (l) { var m = of(l), p = m.reduce(function (n, x) { return n + Number(x.principal); }, 0), i = m.reduce(function (n, x) { return n + Number(x.interest); }, 0); return { n: m.length, p: p, i: i, bal: Number(l.amount) - p, last: m[m.length - 1] }; };
+      // Repaid / paid so far = EMIs due up to today.
+      var stat = function (l) { var td = today(), m = of(l), due = m.filter(function (x) { return x.due_date <= td; }), p = due.reduce(function (n, x) { return n + Number(x.principal); }, 0), i = due.reduce(function (n, x) { return n + Number(x.interest); }, 0), ti = m.reduce(function (n, x) { return n + Number(x.interest); }, 0); return { n: m.length, nd: due.length, p: p, i: i, ti: ti, bal: Number(l.amount) - p }; };
       var loanForm = function (l) {
         l = l || {};
         return '<form class="exf" id="ln-f" novalidate><div class="exg">' +
-          '<label class="fl">Coach<select name="c"><option value="">Whole fleet / company</option>' + S.coaches.map(function (c) { return '<option value="' + c.id + '"' + (c.id === l.coach_id ? ' selected' : '') + '>' + esc(c.reg_no) + '</option>'; }).join('') + '</select></label>' +
-          '<label class="fl">Lender<input name="ld" maxlength="80" value="' + esc(l.lender || '') + '" placeholder="e.g. SBI, Tata Capital"></label>' +
-          '<label class="fl">Loan account no.<input name="no" maxlength="60" value="' + esc(l.loan_no || '') + '" placeholder="Optional"></label>' +
-          '<label class="fl">Loan amount (₹)<input type="number" name="a" inputmode="decimal" min="0" step="0.01" value="' + (l.amount != null ? Number(l.amount) : '') + '"></label>' +
-          '<label class="fl">Interest rate (% a year)<input type="number" name="r" inputmode="decimal" min="0" max="60" step="0.001" value="' + (l.rate_pct != null ? Number(l.rate_pct) : '') + '" placeholder="e.g. 9.5"></label>' +
+          '<label class="fl">Loan amount (₹)<input type="number" name="a" inputmode="decimal" min="0" step="0.01" value="' + (l.amount != null ? Number(l.amount) : '') + '" placeholder="e.g. 12000000"></label>' +
+          '<label class="fl">Interest (% a year)<input type="number" name="r" inputmode="decimal" min="0" max="60" step="0.001" value="' + (l.rate_pct != null ? Number(l.rate_pct) : '') + '" placeholder="e.g. 9.5"></label>' +
           '<label class="fl">Tenure (months)<input type="number" name="m" inputmode="numeric" min="1" max="360" value="' + (l.months || '') + '" placeholder="e.g. 60"></label>' +
-          '<label class="fl">EMI (₹ a month)<input type="number" name="e" inputmode="decimal" min="0" step="0.01" value="' + (l.emi != null ? Number(l.emi) : '') + '" placeholder="From the loan papers"></label>' +
-          '<label class="fl">First EMI date<input type="date" name="d" value="' + (l.first_emi || '') + '"></label>' +
-          '<label class="fl exw">Note<input name="n" maxlength="200" value="' + esc(l.note || '') + '" placeholder="Optional"></label>' +
-          '</div><div class="row" style="margin:10px 0 0"><button class="btn ' + (l.id ? '' : 'g ') + 'sm">' + (l.id ? 'Save loan' : 'Add loan') + '</button><a class="linkbtn" href="#loans' + (l.id ? '/' + l.id : '') + '">Cancel</a></div><p class="err" id="ln-err"></p></form>';
+          '<label class="fl">Loan start date<input type="date" name="d" value="' + (l.first_emi ? loanStart(l) : '') + '"></label>' +
+          '<label class="fl">Lender<input name="ld" maxlength="80" value="' + esc(l.lender && l.lender !== '—' ? l.lender : '') + '" placeholder="Optional, e.g. SBI"></label>' +
+          '<label class="fl">Loan account no.<input name="no" maxlength="60" value="' + esc(l.loan_no || '') + '" placeholder="Optional"></label>' +
+          '</div><div class="lncalc" id="ln-calc"></div><div class="row" style="margin:10px 0 0"><button class="btn ' + (l.id ? '' : 'g ') + 'sm">' + (l.id ? 'Save loan' : 'Add loan') + '</button><a class="linkbtn" href="#loans' + (l.id ? '/' + l.id : '') + '">Cancel</a></div><p class="err" id="ln-err"></p></form>';
       };
       if (!loan) {
         var act = (S.loans || []).filter(function (l) { return l.active; }), tot = act.reduce(function (o, l) { var s = stat(l); o.bal += s.bal; o.emi += Number(l.emi || 0); o.p += s.p; o.i += s.i; return o; }, { bal: 0, emi: 0, p: 0, i: 0 });
         var nowM = monthStart(today()), thisM = emis.filter(function (m) { return monthStart(m.due_date) === nowM; });
-        main.innerHTML = '<div class="row"><h2>Loans &amp; EMI</h2>' + (S.admin && sel !== 'new' ? '<span class="sp"></span><a class="btn g" href="#loans/new">+ Add loan</a>' : '') + '</div>' +
-          '<p class="muted small" style="margin-top:-6px">One line per loan (usually one per coach). Open a loan to enter each month\'s EMI split into <b>interest</b> and <b>principal</b>, as in the lender\'s statement. Interest is an expense in the Profit &amp; Loss; principal is repayment of the loan, shown separately under cash flow. ' + (S.admin ? '' : 'View only.') + '</p>' +
+        main.innerHTML = '<div class="row"><h2>Loans &amp; EMI</h2>' + (S.admin && sel !== 'new' ? '<span class="sp"></span><a class="btn g" href="#loans/new">+ Add new loan</a>' : '') + '</div>' +
+          '<p class="muted small" style="margin-top:-6px">Enter each loan\'s amount, interest % a year, tenure in months and start date. The EMI, end date and each month\'s split into <b>interest</b> and <b>principal</b> are worked out for you. Interest is an expense in the Profit &amp; Loss; principal is repayment of the loan, shown separately under cash flow. ' + (S.admin ? '' : 'View only.') + '</p>' +
           '<div class="grid k4">' + kpi(rup(tot.bal), 'Loan outstanding') + kpi(rup(tot.emi), 'EMIs a month') + kpi(rup(thisM.reduce(function (n, m) { return n + Number(m.interest); }, 0)), 'Interest · ' + MONL[parse(nowM).getUTCMonth()]) + kpi(rup(thisM.reduce(function (n, m) { return n + Number(m.principal); }, 0)), 'Principal · ' + MONL[parse(nowM).getUTCMonth()]) + '</div>' +
           (S.admin && sel === 'new' ? '<div class="card"><h3>New loan</h3>' + loanForm() + '</div>' : '') +
-          '<div class="card scroll"><h3>Loans</h3>' + ((S.loans || []).length ? '<table><tr><th>Coach</th><th>Lender</th><th class="r">Loan amount</th><th class="r">Rate</th><th class="r">EMI</th><th class="r">EMIs entered</th><th class="r">Principal repaid</th><th class="r">Interest paid</th><th class="r">Outstanding</th><th></th></tr>' +
-            S.loans.map(function (l) { var s = stat(l); return '<tr' + (l.active ? '' : ' class="off"') + '><td class="nw"><b>' + esc(l.coach_id ? (C(l.coach_id) || {}).reg_no || '?' : 'Whole fleet') + '</b>' + (l.active ? '' : ' <span class="tag">Closed</span>') + '</td><td>' + esc(l.lender) + (l.loan_no ? '<div class="sub">' + esc(l.loan_no) + '</div>' : '') + '</td><td class="r">' + rup(l.amount) + '</td><td class="r">' + (l.rate_pct != null ? pct2(l.rate_pct) : '—') + '</td><td class="r">' + rup(l.emi) + '</td><td class="r">' + s.n + (l.months ? ' of ' + l.months : '') + '</td><td class="r">' + rup(s.p) + '</td><td class="r">' + rup(s.i) + '</td><td class="r"><b>' + rup(s.bal) + '</b></td><td class="r"><a class="btn sm ghost" href="#loans/' + l.id + '">Open EMIs</a></td></tr>'; }).join('') +
-            '<tr class="total"><td>Total</td><td></td><td class="r">' + rup(S.loans.reduce(function (n, l) { return n + Number(l.amount); }, 0)) + '</td><td></td><td class="r">' + rup(tot.emi) + '</td><td></td><td class="r">' + rup(tot.p) + '</td><td class="r">' + rup(tot.i) + '</td><td class="r">' + rup(tot.bal) + '</td><td></td></tr></table>'
-            : '<p class="empty">No loans yet.' + (S.admin ? ' Tap + Add loan.' : '') + '</p>') + '</div>';
+          '<div class="card scroll"><h3>Loans</h3>' + ((S.loans || []).length ? '<table><tr><th>Loan</th><th class="r">Loan amount</th><th class="r">Interest</th><th class="r">Tenure</th><th>Start date</th><th>End date</th><th class="r">EMI</th><th class="r">EMIs paid</th><th class="r">Outstanding</th><th></th></tr>' +
+            S.loans.map(function (l) { var s = stat(l); return '<tr' + (l.active ? '' : ' class="off"') + '><td><b>' + esc(loanName(l)) + '</b>' + (l.active ? '' : ' <span class="tag">Closed</span>') + '</td><td class="r">' + rup(l.amount) + '</td><td class="r">' + (l.rate_pct != null ? pct2(l.rate_pct) : '—') + '</td><td class="r">' + (l.months ? l.months + ' months' : '—') + '</td><td class="nw">' + esc(fmt(loanStart(l), false, true)) + '</td><td class="nw">' + (loanEnd(l) ? esc(fmt(loanEnd(l), false, true)) : '—') + '</td><td class="r">' + rate2(l.emi) + '</td><td class="r">' + s.nd + (l.months ? ' of ' + l.months : '') + '</td><td class="r"><b>' + rup(s.bal) + '</b></td><td class="r"><a class="btn sm ghost" href="#loans/' + l.id + '">Open EMIs</a></td></tr>'; }).join('') +
+            '<tr class="total"><td>Total</td><td class="r">' + rup(S.loans.reduce(function (n, l) { return n + Number(l.amount); }, 0)) + '</td><td></td><td></td><td></td><td></td><td class="r">' + rup(tot.emi) + '</td><td></td><td class="r">' + rup(tot.bal) + '</td><td></td></tr></table>'
+            : '<p class="empty">No loans yet.' + (S.admin ? ' Tap + Add new loan.' : '') + '</p>') + '</div>';
         if ($('ln-f')) bindLoanForm(null);
         return;
       }
       // ----- one loan: EMI schedule -----
-      var m = of(loan), s = stat(loan), ed = S.emEdit || 0, bal = Number(loan.amount);
-      var next = s.last ? plusMonths(s.last.due_date, 1) : loan.first_emi;
-      var sug = loan.rate_pct != null && loan.emi ? emiSplit(s.bal, Number(loan.rate_pct), Number(loan.emi)) : null;
-      var miss = 0; for (var d = next, k = 0; d <= today() && k < 360; d = plusMonths(d, 1), k++) miss++;
+      var m = of(loan), s = stat(loan), ed = S.emEdit || 0, bal = Number(loan.amount), td = today();
       var rows = m.map(function (x) {
         bal -= Number(x.principal); var b = bal;
         if (S.admin && ed === x.id) return '<tr><td colspan="8"><form class="row prf" id="em-ef" style="margin:0" novalidate><label class="fl">Due date<input type="date" name="d" value="' + x.due_date + '"></label><label class="fl">Interest ₹<input type="number" name="i" inputmode="decimal" min="0" step="0.01" value="' + Number(x.interest) + '"></label><label class="fl">Principal ₹<input type="number" name="p" inputmode="decimal" min="0" step="0.01" value="' + Number(x.principal) + '"></label><label class="fl">Paid on<input type="date" name="pd" value="' + (x.paid_on || '') + '"></label><label class="fl">Note<input name="n" maxlength="200" value="' + esc(x.note || '') + '"></label><button class="btn sm">Save</button><button type="button" class="linkbtn" id="em-x">Cancel</button></form><p class="err" id="em-ef-err"></p></td></tr>';
-        return '<tr><td class="nw"><b>' + esc(fmt(x.due_date, true, true)) + '</b></td><td class="r">' + rate2(Number(x.interest) + Number(x.principal)) + '</td><td class="r">' + rate2(x.interest) + '</td><td class="r">' + rate2(x.principal) + '</td><td class="r"><b>' + rup(b) + '</b></td><td class="nw">' + (x.paid_on ? esc(fmt(x.paid_on, false, true)) : x.due_date < today() ? '<span class="tag t-warn">Not marked paid</span>' : '<span class="sub">Upcoming</span>') + '</td><td class="sub">' + esc(x.note || '') + '</td>' +
-          '<td class="r nw">' + (S.admin ? '<button type="button" class="iconbtn" data-eme="' + x.id + '">Correct</button> <button type="button" class="iconbtn del" data-emd="' + x.id + '">Remove</button>' : '') + '</td></tr>';
+        return '<tr' + (x.due_date > td ? ' class="fut"' : '') + '><td class="r sub">' + (m.indexOf(x) + 1) + '</td><td class="nw"><b>' + esc(fmt(x.due_date, true, true)) + '</b></td><td class="r">' + rate2(Number(x.interest) + Number(x.principal)) + '</td><td class="r">' + rate2(x.interest) + '</td><td class="r">' + rate2(x.principal) + '</td><td class="r"><b>' + rup(b) + '</b></td><td class="nw">' + (x.paid_on ? esc(fmt(x.paid_on, false, true)) : x.due_date < td ? '<span class="tag t-warn">Not marked paid</span>' : '<span class="sub">Upcoming</span>') + (x.note ? '<div class="sub">' + esc(x.note) + '</div>' : '') + '</td>' +
+          '<td class="r nw">' + (S.admin ? '<button type="button" class="iconbtn" data-eme="' + x.id + '">Correct</button>' : '') + '</td></tr>';
       }).join('');
-      main.innerHTML = '<div class="row"><a class="linkbtn" href="#loans">‹ All loans</a></div><div class="row"><h2>' + esc(loanLabel(loan)) + '</h2>' + (S.admin && sel !== 'edit' ? '<span class="sp"></span><button type="button" class="btn ghost sm" id="ln-ed">Edit loan details</button>' : '') + '</div>' +
-        '<p class="muted small" style="margin-top:-6px">Loan ' + rup(loan.amount) + (loan.rate_pct != null ? ' at ' + pct2(loan.rate_pct) + ' a year' : '') + (loan.months ? ' for ' + loan.months + ' months' : '') + (loan.emi ? ', EMI ' + rate2(loan.emi) : '') + ', first EMI ' + esc(fmt(loan.first_emi, false, true)) + '. ' + esc(loan.note || '') + '</p>' +
+      main.innerHTML = '<div class="row"><a class="linkbtn" href="#loans">‹ All loans</a></div><div class="row"><h2>' + esc(loanName(loan)) + '</h2>' + (S.admin ? '<span class="sp"></span><button type="button" class="btn ghost sm" id="ln-ed">Edit loan</button>' : '') + '</div>' +
+        '<p class="muted small" style="margin-top:-6px">' + rup(loan.amount) + (loan.rate_pct != null ? ' at ' + pct2(loan.rate_pct) + ' a year' : '') + (loan.months ? ' for ' + loan.months + ' months' : '') + ' · started ' + esc(fmt(loanStart(loan), false, true)) + (loanEnd(loan) ? ' · last EMI ' + esc(fmt(loanEnd(loan), false, true)) : '') + (loan.emi ? ' · EMI ' + rate2(loan.emi) : '') + '</p>' +
         '<div id="ln-edbox"></div>' +
-        '<div class="grid k4">' + kpi(rup(s.bal), 'Outstanding') + kpi(rup(s.p), 'Principal repaid') + kpi(rup(s.i), 'Interest paid') + kpi(s.n + (loan.months ? ' of ' + loan.months : ''), 'EMIs entered') + '</div>' +
-        (S.admin ? '<div class="card"><h3>Add an EMI</h3><form class="row prf prn" id="em-nf" style="margin:0" novalidate><label class="fl">Due date<input type="date" name="d" value="' + next + '"></label><label class="fl">Interest ₹<input type="number" name="i" inputmode="decimal" min="0" step="0.01" value="' + (sug ? sug.i : '') + '"></label><label class="fl">Principal ₹<input type="number" name="p" inputmode="decimal" min="0" step="0.01" value="' + (sug ? sug.p : '') + '"></label><label class="fl">Paid on<input type="date" name="pd" value="' + (next <= today() ? next : '') + '"></label><label class="fl">Note<input name="n" maxlength="200" placeholder="Optional"></label><button class="btn g sm">Add EMI</button></form><p class="err" id="em-nf-err"></p>' +
-          '<p class="sub" style="margin:8px 0 0">' + (sug ? 'Interest and principal are pre-filled from the loan terms (interest = outstanding × rate ÷ 12). Change them to match the lender\'s statement.' : 'Add the interest rate and EMI in the loan details to pre-fill the split.') + '</p>' +
-          (sug && miss > 1 ? '<p style="margin:10px 0 0"><button type="button" class="btn ghost sm" id="em-fill">Fill ' + miss + ' missing EMIs up to today from the loan terms</button></p>' : '') + '</div>' : '') +
-        '<div class="card scroll"><h3>EMI schedule</h3>' + (m.length ? '<table><tr><th>Due date</th><th class="r">EMI</th><th class="r">Interest<div class="thn">expense</div></th><th class="r">Principal<div class="thn">loan repayment</div></th><th class="r">Outstanding after</th><th>Paid on</th><th>Note</th><th></th></tr>' + rows +
-          '<tr class="total"><td>Total</td><td class="r">' + rup(s.p + s.i) + '</td><td class="r">' + rup(s.i) + '</td><td class="r">' + rup(s.p) + '</td><td class="r">' + rup(s.bal) + '</td><td></td><td></td><td></td></tr></table>' : '<p class="empty">No EMIs entered yet.</p>') + '</div>';
+        '<div class="grid k4">' + kpi(rup(s.bal), 'Outstanding today') + kpi(rup(s.p), 'Principal repaid so far') + kpi(rup(s.i), 'Interest paid so far') + kpi(s.nd + (loan.months ? ' of ' + loan.months : ''), 'EMIs paid', loan.months ? (loan.months - s.nd) + ' to go' : '') + '</div>' +
+        '<div class="card scroll"><h3>EMI schedule</h3><p class="muted small" style="margin-top:-4px">Worked out from the loan terms. ' + (S.admin ? 'If the lender\'s statement differs, use Correct on that month.' : '') + ' Total interest over the loan: <b>' + rup(s.ti) + '</b>.</p>' + (m.length ? '<table><tr><th class="r">#</th><th>Due date</th><th class="r">EMI</th><th class="r">Interest<div class="thn">expense</div></th><th class="r">Principal<div class="thn">loan repayment</div></th><th class="r">Outstanding after</th><th>Paid on</th><th></th></tr>' + rows + '</table>' : '<p class="empty">No EMI schedule yet.' + (S.admin ? ' Open Edit loan and save to build it.' : '') + '</p>') + '</div>';
       if (!S.admin) return;
-      $('ln-ed').onclick = function () { $('ln-edbox').innerHTML = '<div class="card"><h3>Edit loan details</h3>' + loanForm(loan) + '<p style="margin:10px 0 0"><button type="button" class="linkbtn" id="ln-close">' + (loan.active ? 'Mark loan closed' : 'Reopen loan') + '</button></p></div>'; this.hidden = true; bindLoanForm(loan);
+      $('ln-ed').onclick = function () { $('ln-edbox').innerHTML = '<div class="card"><h3>Edit loan</h3>' + loanForm(loan) + '<p class="sub" style="margin:8px 0 0">Saving rebuilds the EMI schedule from the new terms (corrections made to single months are replaced).</p><p style="margin:10px 0 0"><button type="button" class="linkbtn" id="ln-close">' + (loan.active ? 'Mark loan closed' : 'Reopen loan') + '</button></p></div>'; this.hidden = true; bindLoanForm(loan);
         $('ln-close').onclick = function () { q(sb.from('coach_loans').update({ active: !loan.active }).eq('id', loan.id).select()).then(loadFin).then(function () { toast(loan.active ? 'Loan marked closed' : 'Loan reopened'); route_(); }).catch(function (e) { toast(friendly(e), true); }); }; };
-      var readE = function (f) { var i = numIn(f.i.value), p = numIn(f.p.value), d = f.d.value; return { r: { loan_id: loan.id, due_date: d, interest: i, principal: p, paid_on: f.pd.value || null, note: f.n.value.trim() || null }, err: !/^\d{4}-\d{2}-\d{2}$/.test(d) ? 'Choose the due date.' : f.i.value === '' || !(i >= 0) ? 'Enter the interest in ₹ (0 if none).' : f.p.value === '' || !(p >= 0) ? 'Enter the principal in ₹.' : '' }; };
-      var dup = function (el, btn) { return function (e) { if (btn) btn.disabled = false; $(el).textContent = /duplicate|_uq|unique/i.test(e.message || '') ? 'There is already an EMI on that date for this loan.' : friendly(e); }; };
-      $('em-nf').addEventListener('submit', function (e) { e.preventDefault(); var x = readE(this), btn = this.querySelector('button'); $('em-nf-err').textContent = x.err; if (x.err) return; btn.disabled = true;
-        q(sb.from('loan_emis').insert(x.r).select()).then(function () { toast('EMI added for ' + fmt(x.r.due_date, false, true)); S.dirty = false; route_(); }).catch(dup('em-nf-err', btn)); });
-      if ($('em-ef')) $('em-ef').addEventListener('submit', function (e) { e.preventDefault(); var x = readE(this); $('em-ef-err').textContent = x.err; if (x.err) return;
-        q(sb.from('loan_emis').update(x.r).eq('id', ed).select()).then(function (r) { if (!r || !r.length) throw new Error('permission denied'); S.emEdit = 0; toast('EMI corrected'); route_(); }).catch(dup('em-ef-err')); });
+      if ($('em-ef')) $('em-ef').addEventListener('submit', function (e) { e.preventDefault(); var f = this, i = numIn(f.i.value), p = numIn(f.p.value), d = f.d.value; $('em-ef-err').textContent = !/^\d{4}-\d{2}-\d{2}$/.test(d) ? 'Choose the due date.' : f.i.value === '' || !(i >= 0) ? 'Enter the interest in ₹.' : f.p.value === '' || !(p >= 0) ? 'Enter the principal in ₹.' : ''; if ($('em-ef-err').textContent) return;
+        q(sb.from('loan_emis').update({ due_date: d, interest: i, principal: p, paid_on: f.pd.value || null, note: f.n.value.trim() || 'Corrected to lender statement' }).eq('id', ed).select()).then(function (r) { if (!r || !r.length) throw new Error('permission denied'); S.emEdit = 0; toast('EMI corrected'); route_(); }).catch(function (er) { $('em-ef-err').textContent = /duplicate|_uq|unique/i.test(er.message || '') ? 'There is already an EMI on that date.' : friendly(er); }); });
       if ($('em-x')) $('em-x').onclick = function () { S.emEdit = 0; route_(); };
       main.querySelectorAll('[data-eme]').forEach(function (b) { b.onclick = function () { S.emEdit = +b.dataset.eme; route_(); }; });
-      main.querySelectorAll('[data-emd]').forEach(function (b) { b.onclick = function () { sureBtn(b, 'Remove', function () {
-        q(sb.from('loan_emis').delete().eq('id', +b.dataset.emd).select()).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); toast('EMI removed'); route_(); }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
-      }); }; });
-      if ($('em-fill')) $('em-fill').onclick = function () {
-        var b = this, out = [], bl = s.bal; b.disabled = true;
-        for (var d = next, k = 0; d <= today() && k < 360 && bl > 0; d = plusMonths(d, 1), k++) { var sp = emiSplit(bl, Number(loan.rate_pct), Number(loan.emi)); bl -= sp.p; out.push({ loan_id: loan.id, due_date: d, interest: sp.i, principal: sp.p, paid_on: d, note: 'Filled from loan terms' }); }
-        q(sb.from('loan_emis').insert(out).select()).then(function () { toast(out.length + ' EMIs added. Check them against the lender\'s statement.'); route_(); }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
-      };
     });
     function bindLoanForm(l) {
-      $('ln-f').addEventListener('submit', function (e) {
-        e.preventDefault(); var f = this, a = numIn(f.a.value), err = $('ln-err');
-        err.textContent = !f.ld.value.trim() ? 'Type the lender\'s name.' : f.a.value === '' || !(a > 0) ? 'Enter the loan amount in ₹.' : !f.d.value ? 'Choose the first EMI date.' : '';
+      var f = $('ln-f');
+      var calc = function () {
+        var a = numIn(f.a.value), r = numIn(f.r.value), n = +f.m.value, d = f.d.value;
+        $('ln-calc').innerHTML = a > 0 && f.r.value !== '' && r >= 0 && n > 0 ? '<span>EMI <b>' + rate2(Math.round(emiOf(a, r, n) * 100) / 100) + '</b> a month</span>' + (d ? '<span>First EMI <b>' + esc(fmt(plusMonths(d, 1), false, true)) + '</b></span><span>End date (last EMI) <b>' + esc(fmt(plusMonths(d, n), false, true)) + '</b></span>' : '') + '<span>Total interest <b>' + rup(emiOf(a, r, n) * n - a) + '</b></span>' : '<span class="sub">Enter amount, interest and tenure to see the EMI and end date.</span>';
+      };
+      ['a', 'r', 'm', 'd'].forEach(function (k) { f[k].addEventListener('input', calc); }); calc();
+      f.addEventListener('submit', function (e) {
+        e.preventDefault(); var a = numIn(f.a.value), r = numIn(f.r.value), n = +f.m.value, d = f.d.value, err = $('ln-err'), btn = f.querySelector('button');
+        err.textContent = f.a.value === '' || !(a > 0) ? 'Enter the loan amount in ₹.' : f.r.value === '' || !(r >= 0 && r < 60) ? 'Enter the interest % a year.' : !(n >= 1 && n <= 360) ? 'Enter the tenure in months.' : !/^\d{4}-\d{2}-\d{2}$/.test(d) ? 'Choose the loan start date.' : '';
         if (err.textContent) return;
-        var r = { coach_id: f.c.value ? +f.c.value : null, lender: f.ld.value.trim(), loan_no: f.no.value.trim() || null, amount: a, rate_pct: f.r.value === '' ? null : numIn(f.r.value), months: f.m.value === '' ? null : +f.m.value, emi: f.e.value === '' ? null : numIn(f.e.value), first_emi: f.d.value, note: f.n.value.trim() || null };
-        q(l ? sb.from('coach_loans').update(r).eq('id', l.id).select() : sb.from('coach_loans').insert(r).select()).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); return loadFin().then(function () { return x[0]; }); })
-          .then(function (x) { toast(l ? 'Loan saved' : 'Loan added'); S.dirty = false; if (l) route_(); else location.hash = '#loans/' + x.id; }).catch(function (e2) { err.textContent = friendly(e2); });
+        var row = { coach_id: null, lender: f.ld.value.trim() || '—', loan_no: f.no.value.trim() || null, amount: a, rate_pct: r, months: n, emi: Math.round(emiOf(a, r, n) * 100) / 100, first_emi: plusMonths(d, 1) };
+        btn.disabled = true;
+        q(l ? sb.from('coach_loans').update(row).eq('id', l.id).select() : sb.from('coach_loans').insert(row).select()).then(function (x) {
+          if (!x || !x.length) throw new Error('permission denied'); var nl = x[0];
+          // Build (or rebuild) the EMI schedule from the loan terms.
+          return (l ? q(sb.from('loan_emis').delete().eq('loan_id', nl.id).select()) : Promise.resolve()).then(function () { return q(sb.from('loan_emis').insert(loanSchedule(nl)).select()); }).then(function () { return loadFin(); }).then(function () { return nl; });
+        }).then(function (nl) { toast(l ? 'Loan saved, EMI schedule rebuilt' : 'Loan added with ' + n + ' EMIs'); S.dirty = false; if (l) route_(); else location.hash = '#loans/' + nl.id; })
+          .catch(function (e2) { btn.disabled = false; err.textContent = friendly(e2); });
       });
     }
   }
@@ -2828,7 +2833,7 @@
     else if (a.area === 'pl_rates') what = (r.kind === 'maint' ? 'Vehicle Maintenance ' + rate2(r.value) + ' per km' : (r.kind === 'gst' ? 'GST ' : 'Booking commission ') + r.value + '%') + ' with effect from ' + (r.from_date ? fmt(r.from_date, false, true) : '');
     else if (a.area === 'fleet_expenses') what = 'Expense ' + rate2(r.amount) + ' · ' + ((HD(r.head_id) || {}).name || 'head') + (r.on_date ? ' · ' + fmt(r.on_date, false, true) : '');
     else if (a.area === 'expense_heads') what = 'Expense head ' + (r.name || '');
-    else if (a.area === 'coach_loans') what = 'Loan ' + (r.lender || '') + ' ' + rup(r.amount) + (r.coach_id ? ' · ' + ((C(r.coach_id) || {}).reg_no || '') : '');
+    else if (a.area === 'coach_loans') what = 'Loan ' + (r.lender && r.lender !== '—' ? r.lender + ' ' : '') + rup(r.amount) + (r.rate_pct != null ? ' at ' + r.rate_pct + '%' : '') + (r.months ? ' for ' + r.months + ' months' : '');
     else if (a.area === 'loan_emis') what = 'EMI ' + (r.due_date ? fmt(r.due_date, false, true) : '') + ' · interest ' + rate2(r.interest) + ', principal ' + rate2(r.principal);
     else if (a.area === 'amenity_rates') what = 'Amenity budget ' + rate2(r.rate) + ' per passenger with effect from ' + (r.from_date ? fmt(r.from_date, false, true) : '');
     else if (a.area === 'pilot_staff') what = 'Sign-in access for ' + (r.email || '') + (k === 'add' ? ' as ' + roleName(r.role) : '');
