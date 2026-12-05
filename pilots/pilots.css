@@ -322,3 +322,6 @@ body.ro #tl-form, body.ro #tl-ed, body.ro #tl-del { display: none !important; }
 .tlt td{vertical-align:middle}.tlt .tlc{min-width:260px}.tlt .tlc .err{margin:2px 0 0;min-height:0}.tlt tr.tlmiss td{background:#fffcf3}
 .tlrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.tlrow input[name=a]{width:130px}.tlrow input[name=r]{width:170px}
 @media(max-width:640px){.tlt .tlc{min-width:200px}.tlrow input[name=a],.tlrow input[name=r]{width:100%}}
+/* Home: this month so far, entire fleet */
+.hmon{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:18px 2px 8px}.hmon h3{margin:0;font-size:1.05rem;color:var(--navy)}
+.kpi .ksub{display:block;color:var(--muted);font-size:.75rem;margin-top:4px;line-height:1.3}
