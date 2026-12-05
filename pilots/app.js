@@ -2671,12 +2671,12 @@
       '<div><span>Trips in period</span><b>' + o.trips + '</b><i>one-way runs</i></div>' +
       '<div><span>Pilot trips</span><b>' + sumF(rows, function (x) { return x.trips.length; }) + '</b><i>at ' + (wk ? 'weekly' : 'monthly') + ' rate</i></div>' +
       '<div><span>Bonus / deduction</span><b>' + inr(sumF(rows, function (x) { return x.adjTotal; })) + '</b><i>net adjustments</i></div></div>';
-    if (rows.length) body += '<h2>Pilot-wise amounts</h2><table class="t"><tr><th class="n">#</th><th>Pilot</th><th class="r">Trips</th><th class="r">Per trip</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net amount</th><th class="rcv">Pilot&rsquo;s signature</th></tr>' +
+    if (rows.length) body += '<h2>Pilot-wise amounts</h2><table class="t"><tr><th class="n">#</th><th>Pilot</th><th class="r">Trips</th><th class="r">Per trip</th><th class="r">Trip pay</th><th class="r">Bonus / deduction</th><th class="r">Net amount</th></tr>' +
       rows.map(function (x, i) {
         return '<tr><td class="n">' + (i + 1) + '</td><td><b>' + esc(x.pilot.full_name) + '</b>' + (x.pilot.phone ? '<div class="m">+91 ' + esc(x.pilot.phone) + '</div>' : '') + '</td><td class="r">' + x.trips.length + '</td><td class="r">' + inr(x.rate) + '</td><td class="r">' + inr(x.amount) +
-          '</td><td class="r' + (x.adjTotal < 0 ? ' neg' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td><td class="rcv"></td></tr>';
+          '</td><td class="r' + (x.adjTotal < 0 ? ' neg' : '') + '">' + (x.adjTotal ? inr(x.adjTotal) : '—') + '</td><td class="r"><b>' + inr(x.net) + '</b></td></tr>';
       }).join('') +
-      '<tr class="tot"><td></td><td>Total</td><td class="r">' + sumF(rows, function (x) { return x.trips.length; }) + '</td><td></td><td class="r">' + inr(sumF(rows, function (x) { return x.amount; })) + '</td><td class="r">' + inr(sumF(rows, function (x) { return x.adjTotal; })) + '</td><td class="r">' + inr(sumF(rows, function (x) { return x.net; })) + '</td><td></td></tr></table>' +
+      '<tr class="tot"><td></td><td>Total</td><td class="r">' + sumF(rows, function (x) { return x.trips.length; }) + '</td><td></td><td class="r">' + inr(sumF(rows, function (x) { return x.amount; })) + '</td><td class="r">' + inr(sumF(rows, function (x) { return x.adjTotal; })) + '</td><td class="r">' + inr(sumF(rows, function (x) { return x.net; })) + '</td></tr></table>' +
       '<p class="words"><span>Total payable</span> ' + esc(inrWords(sumF(rows, function (x) { return x.net; }))) + '</p>';
     var adjAll = []; rows.forEach(function (x) { x.adj.forEach(function (a) { adjAll.push({ a: a, p: x.pilot }); }); });
     if (adjAll.length) body += '<h2>Bonus and deduction details</h2><table class="t"><tr><th>Date</th><th>Pilot</th><th>Reason</th><th class="r">Amount</th></tr>' +
