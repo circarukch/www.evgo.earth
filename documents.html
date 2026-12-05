@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261204c">
+  <link rel="stylesheet" href="styles.css?v=20261205a">
 </head>
 <body class="docs-page">
   <a class="skip" href="#main">Skip to content</a>
@@ -48,16 +48,23 @@
             <span>Email</span>
             <input id="f-email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="120">
           </label>
-          <label class="field">
-            <span>Mobile number</span>
-            <div class="phone-row">
-              <span class="phone-cc">
-                <span class="cc-show" id="cc-show" aria-hidden="true">🇮🇳 +91</span>
-                <select id="f-cc" aria-label="Country code" autocomplete="tel-country-code"></select>
-              </span>
-              <input id="f-phone" name="phone" type="tel" aria-label="Mobile number" autocomplete="tel-national" inputmode="numeric" required maxlength="16" placeholder="Mobile number">
+          <div class="field">
+            <span id="phone-label">Mobile number</span>
+            <div class="phone-row" id="phone-row">
+              <button type="button" class="phone-cc" id="cc-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="cc-panel" aria-label="Country code: India +91">
+                <span class="cc-flag" id="cc-flag" aria-hidden="true">🇮🇳</span><span id="cc-dial">+91</span>
+              </button>
+              <input id="f-phone" name="phone" type="tel" aria-labelledby="phone-label" autocomplete="tel" inputmode="tel" required maxlength="20" placeholder="98765 43210">
+              <div class="cc-panel" id="cc-panel" hidden>
+                <div class="cc-panel-head">
+                  <input id="cc-search" type="search" placeholder="Search country or code" aria-label="Search country or code" aria-controls="cc-list" autocomplete="off" enterkeyhint="done">
+                  <button type="button" class="cc-close" id="cc-close" aria-label="Close">✕</button>
+                </div>
+                <ul class="cc-list" id="cc-list" role="listbox" aria-label="Country codes"></ul>
+              </div>
             </div>
-          </label>
+            <small class="field-hint" id="cc-hint">Tip: you can paste a number with its code, like +971 50 123 4567.</small>
+          </div>
           <label class="field">
             <span>Company <em>(optional)</em></span>
             <input id="f-company" name="company" type="text" autocomplete="organization" maxlength="100">
@@ -124,6 +131,6 @@
   <script src="assets/supabase-2.118.0.min.js"></script>
   <script src="assets/countries.js?v=20261129c"></script>
   <script src="assets/documents-config.js?v=20261129a"></script>
-  <script src="assets/documents.js?v=20261129e"></script>
+  <script src="assets/documents.js?v=20261205a"></script>
 </body>
 </html>
