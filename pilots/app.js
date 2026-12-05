@@ -1768,7 +1768,7 @@
   }
   function loanStart(l) { return plusMonths(l.first_emi, -1); }
   function loanEnd(l) { return l.months ? plusMonths(l.first_emi, Number(l.months) - 1) : null; }
-  function loanName(l) { return l.lender && l.lender !== '—' ? l.lender + (l.loan_no ? ' · ' + l.loan_no : '') : 'Loan ' + l.id + (l.loan_no ? ' · ' + l.loan_no : ''); }
+  function loanName(l) { var ld = l.lender && l.lender !== '—' ? l.lender : ''; return ld && l.loan_no ? ld + ' · ' + l.loan_no : ld || l.loan_no || 'Loan ' + l.id; }
   function vLoans(sel) {
     if (finGate('Loans &amp; EMI')) return;
     var lid = sel && sel !== 'new' ? +sel : 0, loan = lid ? (S.loans || []).filter(function (l) { return l.id === lid; })[0] : null;
@@ -1783,7 +1783,7 @@
           '<label class="fl">Interest (% a year)<input type="number" name="r" inputmode="decimal" min="0" max="60" step="0.001" value="' + (l.rate_pct != null ? Number(l.rate_pct) : '') + '" placeholder="e.g. 9.5"></label>' +
           '<label class="fl">Tenure (months)<input type="number" name="m" inputmode="numeric" min="1" max="360" value="' + (l.months || '') + '" placeholder="e.g. 60"></label>' +
           '<label class="fl">Loan start date<input type="date" name="d" value="' + (l.first_emi ? loanStart(l) : '') + '"></label>' +
-          '<label class="fl">Lender<input name="ld" maxlength="80" value="' + esc(l.lender && l.lender !== '—' ? l.lender : '') + '" placeholder="Optional, e.g. SBI"></label>' +
+          '<label class="fl">Loan name / lender<input name="ld" maxlength="80" value="' + esc(l.lender && l.lender !== '—' ? l.lender : '') + '" placeholder="Optional, e.g. SBI"></label>' +
           '<label class="fl">Loan account no.<input name="no" maxlength="60" value="' + esc(l.loan_no || '') + '" placeholder="Optional"></label>' +
           '</div><div class="lncalc" id="ln-calc"></div><div class="row" style="margin:10px 0 0"><button class="btn ' + (l.id ? '' : 'g ') + 'sm">' + (l.id ? 'Save loan' : 'Add loan') + '</button><a class="linkbtn" href="#loans' + (l.id ? '/' + l.id : '') + '">Cancel</a></div><p class="err" id="ln-err"></p></form>';
       };
