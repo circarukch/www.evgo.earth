@@ -1859,7 +1859,7 @@
       return fresh(loadCharges(all)).then(function (ch) { return [all, r[1], r[2], r[3], r[4], ch]; });
     }).then(function (r) {
       var all = r[0], tolls = r[1], adj = r[2], exps = r[3].filter(function (e) { return expIn(e, from, to) > 0.004; }), emis = r[4], ch = r[5];
-      var TS = tollShare(all, tolls), cycOf = function (p) { return p.pay_cycle === 'monthly' ? 'monthly' : 'weekly'; };
+      var TS = tollShare(all, tolls), cycOf = function () { return 'monthly'; }; // P&L costs every pilot at their monthly per-trip amount (user, 2026-12-05)
       var cf = false, trips = sortTrips(all.slice()); // entire fleet only
       var loanOf = {}; (S.loans || []).forEach(function (l) { loanOf[l.id] = l; });
       var oh = headsOf('operating'), mh = headsOf('management');
@@ -1875,7 +1875,7 @@
           var k = odoKm(x); if (k != null) { o.km += k; o.nKm++; var mr = revOn('maint', x.travel_date); if (mr) o.maint += k * Number(mr.value); } else o.noKm++;
         });
         var inG = function (cid) { return cid ? (!coachIds || coachIds.indexOf(String(cid)) >= 0) ? 1 : 0 : share; };
-        // Bonuses and deductions go with the pilot's weekly-paid or monthly-paid line.
+        // Bonuses and deductions go with pilot pay.
         adj.forEach(function (a) { if (a.on_date < f || a.on_date > t) return; var p = P(a.pilot_id), v = Number(a.amount) * share; if (p && cycOf(p) === 'monthly') o.pm += v; else o.pw += v; });
         o.pilot = o.pw + o.pm;
         exps.forEach(function (e) { var w = inG(e.coach_id); if (w) o.head[e.head_id] = (o.head[e.head_id] || 0) + expIn(e, f, t) * w; });
@@ -1907,7 +1907,7 @@
       var hRows = function (l, all) { return l.filter(function (h) { return all ? h.active || tot.head[h.id] : tot.head[h.id]; }).map(function (h) { return L(esc(h.name), tot.head[h.id] || 0, 'ind'); }).join(''); };
       var stm = '<table class="pl"><tr><th></th><th class="r">Amount</th><th class="r">% of net revenue</th><th class="r">Per trip</th><th class="r">Per km' + (tot.km ? '<div class="thn">' + kmS(Math.round(tot.km)) + ' km run</div>' : '') + '</th></tr>' +
         Hd('Revenue') + L('Collection', tot.gross, 'ind', 'Including commission and GST · ' + tot.nCol + ' of ' + tot.trips + ' trips entered') + L('Less GST', tot.gst, 'ind', 'GST % from Masters &gt; GST &amp; Commission', true) + L('Net revenue (excluding GST)', tot.net, 'sum') +
-        Hd('Operating expenses') + L('Booking commission', tot.comm, 'ind', 'Commission % of fare excluding GST') + L('Energy (charging)', tot.energy, 'ind', units(tot.kwh) + ' kWh × unit price (excl. GST)') + L('Pilot pay · weekly-paid pilots', tot.pw, 'ind', Object.keys(tot.nw).length + ' pilots at their weekly per-trip amount, with bonuses and deductions') + L('Pilot pay · monthly-paid pilots', tot.pm, 'ind', S.pilots.some(function (p) { return p.pay_cycle === 'monthly'; }) ? Object.keys(tot.nm).length + ' pilots at their monthly per-trip amount, with bonuses and deductions' : 'No pilot is set to Usually paid: Monthly yet. Set it in Masters > Pilots (Edit)') + L('Tolls', tot.toll, 'ind', 'Daily FASTag wallet debits') + L('Amenities', tot.amen, 'ind', 'Passengers × amenity budget') + L('Vehicle Maintenance', tot.maint, 'ind', kmS(Math.round(tot.km)) + ' km run (odometer) × rate per km' + (tot.noKm ? ' · ' + tot.noKm + ' trips without readings' : '')) + hRows(oh) + L('Total operating expenses', tot.opx, 'sum') +
+        Hd('Operating expenses') + L('Booking commission', tot.comm, 'ind', 'Commission % of fare excluding GST') + L('Energy (charging)', tot.energy, 'ind', units(tot.kwh) + ' kWh × unit price (excl. GST)') + L('Pilot pay', tot.pm, 'ind', Object.keys(tot.nm).length + ' pilots at their monthly per-trip amount, with bonuses and deductions') + L('Tolls', tot.toll, 'ind', 'Daily FASTag wallet debits') + L('Amenities', tot.amen, 'ind', 'Passengers × amenity budget') + L('Vehicle Maintenance', tot.maint, 'ind', kmS(Math.round(tot.km)) + ' km run (odometer) × rate per km' + (tot.noKm ? ' · ' + tot.noKm + ' trips without readings' : '')) + hRows(oh) + L('Total operating expenses', tot.opx, 'sum') +
         L('Contribution (after operating expenses)', tot.contrib, 'sum2') +
         Hd('Management expenses') + hRows(mh, true) + L('Total management expenses', tot.mgmt, 'sum') +
         L('EBITDA', tot.ebitda, 'big', 'Before interest, depreciation and tax') + loanLines('intBy', 'Interest') + L('Less interest on loans', tot.interest, loanList.length > 1 ? 'sum' : 'ind', 'Interest builds up day by day from each loan\'s start date', true) +
@@ -1928,7 +1928,7 @@
       if (!(S.rrates || []).some(function (r) { return r.kind === 'maint'; })) W.push('No Vehicle Maintenance rate yet.' + (S.admin ? ' Add it in <a href="#maint">Masters &gt; Vehicle Maintenance Rate</a>.' : ''));
       if (tot.noPax) W.push(tot.noPax + ' trip' + (tot.noPax > 1 ? 's have' : ' has') + ' no seats left over entered, so amenities are not counted.');
       if (!(S.loans || []).length) W.push('No loans entered yet, so interest and principal are zero. ' + (S.admin ? 'Add them in <a href="#loans">Operations &gt; Loans &amp; EMI</a>.' : ''));
-      var note = 'Net revenue = collection less GST. Booking commission = commission % of the fare excluding GST, counted as a cost. Both rates come from Masters > GST & Commission. Per km = amount ÷ odometer km run (the same km as Vehicle Maintenance). Pilot pay uses each pilot\'s weekly or monthly per-trip amount, as set in Masters > Pilots (Usually paid). Expenses spread over months count only their share in these dates; interest on loans builds up day by day from each loan\'s start date (each EMI\'s interest covers the days since the previous EMI); principal is spread the same way. ' + 'Vehicle Maintenance = odometer km run × the rate per km (Masters > Vehicle Maintenance Rate). ' + 'Depreciation and tax are not included.';
+      var note = 'Net revenue = collection less GST. Booking commission = commission % of the fare excluding GST, counted as a cost. Both rates come from Masters > GST & Commission. Per km = amount ÷ odometer km run (the same km as Vehicle Maintenance). Pilot pay uses each pilot\'s monthly per-trip amount (Masters > Pilots), with bonuses and deductions. Expenses spread over months count only their share in these dates; interest on loans builds up day by day from each loan\'s start date (each EMI\'s interest covers the days since the previous EMI); principal is spread the same way. ' + 'Vehicle Maintenance = odometer km run × the rate per km (Masters > Vehicle Maintenance Rate). ' + 'Depreciation and tax are not included.';
       var any = tot.trips || tot.opx || tot.mgmt || tot.interest;
       var h = '<div class="row"><h2>Profit &amp; Loss</h2><span class="sp"></span>' + rangeBar('pl', from, O.to, presetsPL()) + '</div>' +
         '<div class="row"><span class="sp"></span>' +
@@ -1943,7 +1943,7 @@
       main.innerHTML = h;
       bindRange('pl', function (f, t) { O.from = f; O.to = t; }, presetsPL());
       var flt = [], r2 = function (v) { return Math.round(v * 100) / 100; };
-      var lines = function (o) { var l = [['Revenue'], ['Collection (incl. commission and GST)', r2(o.gross)], ['Less GST', r2(-o.gst)], ['Net revenue (excluding GST)', r2(o.net)], [], ['Operating expenses'], ['Booking commission', r2(o.comm)], ['Energy (charging)', r2(o.energy)], ['Pilot pay - weekly-paid pilots', r2(o.pw)], ['Pilot pay - monthly-paid pilots', r2(o.pm)], ['Tolls', r2(o.toll)], ['Amenities', r2(o.amen)], ['Vehicle Maintenance (km x rate per km)', r2(o.maint)]];
+      var lines = function (o) { var l = [['Revenue'], ['Collection (incl. commission and GST)', r2(o.gross)], ['Less GST', r2(-o.gst)], ['Net revenue (excluding GST)', r2(o.net)], [], ['Operating expenses'], ['Booking commission', r2(o.comm)], ['Energy (charging)', r2(o.energy)], ['Pilot pay (monthly per-trip amounts)', r2(o.pm)], ['Tolls', r2(o.toll)], ['Amenities', r2(o.amen)], ['Vehicle Maintenance (km x rate per km)', r2(o.maint)]];
         oh.forEach(function (hh) { if (o.head[hh.id]) l.push([hh.name, r2(o.head[hh.id])]); }); l.push(['Total operating expenses', r2(o.opx)], ['Contribution (after operating expenses)', r2(o.contrib)], [], ['Management expenses']);
         mh.forEach(function (hh) { if (hh.active || o.head[hh.id]) l.push([hh.name, r2(o.head[hh.id] || 0)]); }); l.push(['Total management expenses', r2(o.mgmt)], [], ['EBITDA', r2(o.ebitda)], ['Less interest on loans', r2(-o.interest)]);
         (S.loans || []).forEach(function (ln) { if (o.intBy[ln.id]) l.push(['  Interest - ' + loanName(ln), r2(-o.intBy[ln.id])]); });
