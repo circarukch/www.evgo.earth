@@ -2350,6 +2350,7 @@
       var payDate = payDateFor(mode, to);
       var done = trips.filter(function (t) { return t.status === 'completed'; }).length;
       var tot = function (f) { return rows.reduce(function (s, x) { return s + Number(f(x)); }, 0); };
+      var dw = payDayModel(trips, rows);
       var h = '<div class="row"><h2>Payments</h2><span class="sp"></span>' + rangeBar('pm', from, to) + '</div>' +
         '<div class="row"><select id="pm-mode" aria-label="Weekly or monthly"><option value="week"' + (wk ? ' selected' : '') + '>Weekly pay</option><option value="month"' + (!wk ? ' selected' : '') + '>Monthly pay</option></select><span class="sp"></span>' +
         '<button class="btn g" id="pm-dl"' + (rows.length ? '' : ' disabled title="No trips in these dates"') + '>Download Excel</button><button class="btn" id="pm-pdf"' + (rows.length ? '' : ' disabled title="No trips in these dates"') + '>Download PDF</button>' + '</div>' +
@@ -2387,15 +2388,24 @@
         '<div><label for="a-amt">Amount (₹, minus to deduct)</label><input id="a-amt" inputmode="decimal" placeholder="-500"></div>' +
         '<div class="full"><label for="a-r">Reason</label><input id="a-r" maxlength="120" placeholder="Advance recovered"></div>' +
         '<div class="full"><button class="btn g">Add</button><p class="err" id="a-err"></p></div></form></div>';
+      if (dw.trips.length) h += '<div class="card scroll"><h3>Day-wise, service-wise, coach-wise</h3><p class="sub" style="margin-top:-4px">One line for each trip in these dates: service, coach, Pilot 1 and Pilot 2, with each pilot\'s ' + (wk ? 'weekly' : 'monthly') + ' per-trip amount and a total for each day.</p>' + payDayHtml(dw, true) + '</div>';
       main.innerHTML = h;
       $('pm-mode').onchange = function (e) { S.payMode = e.target.value; route_(); };
       bindRange('pm', function (f, t) { S.pay = { from: f, to: t }; });
       if ($('pm-dl')) $('pm-dl').onclick = function () {
         var out = [['Pilot', 'Mobile', 'Trips', 'Per trip', 'Trip pay', 'Bonus / deduction', 'Net', 'From', 'To', 'Weekly or monthly', 'Pay date']];
         rows.forEach(function (x) { out.push([x.pilot.full_name, x.pilot.phone || '', x.trips.length, x.rate, x.amount, x.adjTotal, x.net, from, to, wk ? 'Weekly' : 'Monthly', payDate]); });
+        if (dw.trips.length) {
+          out.push([], ['Day-wise, service-wise, coach-wise · ' + (wk ? 'weekly' : 'monthly') + ' per-trip amounts'], ['Date', 'Departs', 'Service no.', 'Route', 'Coach', 'Pilot 1', 'Pilot 1 amount', 'Pilot 2', 'Pilot 2 amount', 'Trip total']);
+          dw.days.forEach(function (g) {
+            g.l.forEach(function (y) { var t = y.t; out.push([t.travel_date, hhmm(depOf(t)), tripCode(t), tripRoute(t), (C(t.coach_id) || {}).reg_no || '', y.p1 ? y.p1.full_name : '', y.p1 ? y.a1 : '', y.p2 ? y.p2.full_name : '', y.p2 ? y.a2 : '', y.a1 + y.a2]); });
+            out.push(['Day total', '', g.l.length + ' trip' + (g.l.length > 1 ? 's' : ''), '', '', '', g.a1, '', g.a2, g.a1 + g.a2]);
+          });
+          out.push(['Total', '', dw.trips.length + ' trips', dw.days.length + ' day' + (dw.days.length > 1 ? 's' : ''), '', '', dw.a1, '', dw.a2, dw.a1 + dw.a2]);
+        }
         csv('EVGO-pilot-pay-' + mode + '-' + from + '-to-' + to + '.csv', out);
       };
-      if ($('pm-pdf')) $('pm-pdf').onclick = function () { payPdf({ mode: mode, from: from, to: to, payDate: payDate, rows: rows, trips: done, list: trips.filter(function (t) { return t.status === 'completed'; }) }); };
+      if ($('pm-pdf')) $('pm-pdf').onclick = function () { payPdf({ mode: mode, from: from, to: to, payDate: payDate, rows: rows, trips: done, dw: dw }); };
       main.querySelectorAll('[data-deladj]').forEach(function (b) {
         b.onclick = function () { q(sb.from('pilot_adjustments').delete().eq('id', +b.dataset.deladj).select()).then(function () { toast('Removed'); route_(); }).catch(function (e) { toast(friendly(e), true); }); };
       });
@@ -2590,6 +2600,30 @@
 
   // ---------- Payment statement PDF ----------
   // Opens a print-ready statement in a new tab and the browser's "Save as PDF".
+  // Day-wise, service-wise, coach-wise trips for Payments: one line per trip with both pilots and their per-trip amounts
+  // (the same amounts used in the pilot-wise table above), a total for each day and a grand total.
+  function payDayModel(trips, rows) {
+    var rate = {}; rows.forEach(function (x) { rate[x.pilot.id] = x.rate; });
+    var out = { days: [], trips: [], a1: 0, a2: 0 }, cur = null;
+    trips.forEach(function (t) {
+      if (t.status !== 'completed') return;
+      var p1 = t.pilot1_id && rate[t.pilot1_id] != null ? P(t.pilot1_id) : null, p2 = t.pilot2_id && rate[t.pilot2_id] != null ? P(t.pilot2_id) : null;
+      var y = { t: t, p1: p1, p2: p2, a1: p1 ? rate[p1.id] : 0, a2: p2 ? rate[p2.id] : 0 };
+      if (!cur || cur.d !== t.travel_date) out.days.push(cur = { d: t.travel_date, l: [], a1: 0, a2: 0 });
+      cur.l.push(y); cur.a1 += y.a1; cur.a2 += y.a2; out.a1 += y.a1; out.a2 += y.a2; out.trips.push(y);
+    });
+    return out;
+  }
+  function payDayHtml(dw, screen) {
+    var dd = screen ? ' class="dsd"' : ' style="vertical-align:top;white-space:nowrap;border-right:1px solid #e3e8f0"', nw = ' style="white-space:nowrap"';
+    var pc = function (p, a) { return p ? '<td' + nw + '>' + esc(p.full_name) + '</td><td class="r">' + inr(a) + '</td>' : '<td>—</td><td class="r">—</td>'; };
+    return '<table class="' + (screen ? 'ds' : 't tl') + '"><thead><tr><th>Date</th><th>Service no.</th><th>Coach</th><th>Pilot 1</th><th class="r">Amount</th><th>Pilot 2</th><th class="r">Amount</th><th class="r">Trip total</th></tr></thead><tbody>' + dw.days.map(function (g) {
+      return g.l.map(function (y, i) {
+        var t = y.t;
+        return '<tr' + (i || !screen ? '' : ' class="dsf"') + '>' + (i ? '' : '<td rowspan="' + g.l.length + '"' + dd + '><b>' + esc(fmt(g.d, true)) + '</b></td>') + '<td' + nw + ' title="' + esc(tripLabel(t)) + '">' + esc(tripCode(t) || tripLabel(t)) + '</td><td' + nw + '>' + esc((C(t.coach_id) || {}).reg_no || '—') + '</td>' + pc(y.p1, y.a1) + pc(y.p2, y.a2) + '<td class="r"><b>' + inr(y.a1 + y.a2) + '</b></td></tr>';
+      }).join('') + '<tr class="dst"><td></td><td colspan="3">Day total · ' + g.l.length + ' trip' + (g.l.length > 1 ? 's' : '') + '</td><td class="r">' + inr(g.a1) + '</td><td></td><td class="r">' + inr(g.a2) + '</td><td class="r">' + inr(g.a1 + g.a2) + '</td></tr>';
+    }).join('') + '<tr class="' + (screen ? 'total' : 'tot') + '"><td>Total</td><td colspan="3">' + dw.trips.length + ' trip' + (dw.trips.length > 1 ? 's' : '') + ' · ' + dw.days.length + ' day' + (dw.days.length > 1 ? 's' : '') + '</td><td class="r">' + inr(dw.a1) + '</td><td></td><td class="r">' + inr(dw.a2) + '</td><td class="r">' + inr(dw.a1 + dw.a2) + '</td></tr></tbody></table>';
+  }
   function payPdf(o) { openPdf(function (w, logo) { payPdfWrite(w, o, logo); }); }
   // Signature boxes: room to sign above the line, then role, name and date.
   function pdfSign(list) {
@@ -2666,8 +2700,7 @@
     }
     body += '<div class="keep"><p class="note">One trip = one one-way run (for example Guntur → Hyderabad). Pilot 1 and Pilot 2 are each counted per trip at their own ' + (wk ? 'weekly' : 'monthly') + ' amount.</p>' +
       pdfSign([['Prepared by', 'Command Center'], ['Checked by', 'Accounts'], ['Approved by', 'Authorised signatory']]) + '</div>' +
-      (o.list && o.list.length ? '<h2>Annexure: trips in this period</h2><table class="t tl"><thead><tr><th>Date</th><th>Dep</th><th>Service no.</th><th>Route</th><th>Coach</th><th>Pilot 1</th><th>Pilot 2</th></tr></thead><tbody>' +
-        o.list.map(function (t) { return '<tr><td>' + esc(fmt(t.travel_date, true)) + '</td><td>' + esc(hhmm(depOf(t))) + '</td><td class="m">' + esc(tripCode(t)) + '</td><td>' + esc(tripRoute(t)) + '</td><td>' + esc((C(t.coach_id) || {}).reg_no || '') + '</td><td>' + esc(pname(t.pilot1_id)) + '</td><td>' + (t.pilot2_id ? esc(pname(t.pilot2_id)) : '—') + '</td></tr>'; }).join('') + '</tbody></table>' : '') +
+      (o.dw && o.dw.trips.length ? '<h2>Annexure: day-wise, service-wise, coach-wise trips</h2>' + payDayHtml(o.dw, false) : '') +
       '<footer><span>EVGO Private Limited · Pilot Pay Statement · ' + esc(ref) + '</span><span>Computer-generated statement</span></footer>';
     pdfOut(w, 'EVGO Pilot Pay ' + o.from + ' to ' + o.to, body);
   }
@@ -2689,7 +2722,7 @@
       '.note{color:#4b5875;font-size:10px;margin:8px 0 0}.keep{page-break-inside:avoid;break-inside:avoid}' +
       '.sign{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin:16px 0 6px;page-break-inside:avoid;break-inside:avoid}.sign div{border:1px solid #e3e8f0;border-radius:10px;padding:10px 12px 8px;text-align:center;color:#0b1f4d}.sign .sl{display:block;height:62px;border-bottom:1px solid #0f172a;margin-bottom:8px}.sign b{display:block;font-size:11.5px}.sign small{display:block;color:#4b5875;font-size:10px;margin-bottom:4px}.sign em{display:block;font-style:normal;text-align:left;color:#4b5875;font-size:9.5px;border-bottom:1px dotted #94a3b8;padding:9px 0 2px}' +
       '.words{margin:8px 0 0;padding:8px 12px;border-left:3px solid #12a08a;background:#f6f9fc;font-weight:700;color:#0b1f4d;font-size:11px}.words span{color:#4b5875;font-weight:400;margin-right:6px}' +
-      '.rcv{width:120px}td.rcv{border-left:1px dashed #cbd5e1}.wd th{white-space:nowrap;line-height:1.25}.tl td{font-size:10.5px;padding:5px 7px}' +
+      '.t tr.dst td{background:#eef2f7;font-weight:700}.rcv{width:120px}td.rcv{border-left:1px dashed #cbd5e1}.wd th{white-space:nowrap;line-height:1.25}.tl td{font-size:10.5px;padding:5px 7px}' +
       '.pt{width:100%;border-collapse:collapse}.pt>thead>tr>td,.pt>tfoot>tr>td,.pt>tbody>tr>td{padding:0 12mm}.ph{height:12mm}.pf{height:14mm;display:flex;align-items:flex-start}.pf footer{flex:1}' +
       'footer{display:flex;justify-content:space-between;border-top:1px solid #e3e8f0;padding-top:6px;color:#4b5875;font-size:9.5px}.bar{text-align:center;padding:12px;background:#f3f7fb;font-family:system-ui}.bar button{font:inherit;font-weight:700;padding:9px 18px;border-radius:99px;border:0;background:#0b1f4d;color:#fff;cursor:pointer}' +
       '.conf{display:flex;align-items:center;justify-content:center;gap:10px;margin:12px 0 0;padding:7px 12px;border:1.5px solid #c2410c;border-radius:8px;background:#fdeae2;color:#c2410c;font-size:12px}.conf b{text-transform:uppercase;letter-spacing:.12em;font-weight:800}.conf span{font-weight:700}.conf b:after{content:"";display:inline-block;width:1px;height:12px;background:#c2410c;margin-left:10px;vertical-align:-1px}.conf+.band{margin-top:12px}footer b.cf{color:#c2410c;text-transform:uppercase;letter-spacing:.06em}' +
