@@ -471,13 +471,15 @@
   }
   setInterval(homeClock, 60e3);
   function vHome() {
-    var me = S.staff.filter(function (x) { return (x.email || '').toLowerCase() === (S.email || '').toLowerCase(); })[0] || {}, d = today(), w = weekStart(d);
+    var me = S.staff.filter(function (x) { return (x.email || '').toLowerCase() === (S.email || '').toLowerCase(); })[0] || {}, d = istNow().d, m0 = monthStart(d);
     var first = (me.full_name || '').trim(); // Name exactly as entered in Settings > Who can sign in? (no name: greeting only)
-    return fresh(loadTrips(w, addDays(w, 6))).then(function (tw) {
-      return fresh(loadCharges(tw)).then(function (ch) {
-        var td = tw.filter(function (t) { return t.travel_date === d; }), un = 0;
+    // This month so far, entire fleet (all coaches, all services). Same sums as Occupancy & ASP, Energy and Odometer Statistics for these dates.
+    return fresh(loadTrips(m0, d)).then(function (tm) {
+      tm = tm.filter(function (t) { return t.status === 'completed'; });
+      return fresh(loadCharges(tm)).then(function (ch) {
+        var un = 0, km = 0, nk = 0, o = occSum(tm);
         Object.keys(ch).forEach(function (k) { ch[k].forEach(function (c) { un += Number(c.units) || 0; }); });
-        var coachesOn = S.coaches.filter(function (c) { return c.active; }).length, pilotsOn = S.pilots.filter(function (p) { return p.active; }).length;
+        tm.forEach(function (t) { var k = odoKm(t); if (k != null) { km += k; nk++; } });
         var groups = [].map.call(document.querySelectorAll('#tabs .grp'), function (g) {
           var links = [].filter.call(g.querySelectorAll('.dd a'), function (a) { return getComputedStyle(a).display !== 'none' && getComputedStyle(g).display !== 'none'; });
           if (!links.length) return '';
@@ -489,7 +491,13 @@
           '<p class="muted">Welcome to the EVGO Pilots portal. ' + (S.ro ? 'You can view every report and download Excel and PDF files.' : 'Add today\'s trips, check the register and download reports.') + '</p>' +
           (S.ro ? '<a class="btn" href="#trips">Open Trip Register</a>' : '<div class="hcta"><a class="btn" href="#add">+ Add trip</a><a class="btn ghost" href="#trips">Trip Register</a></div>') + '</div>' +
           '<div class="hpic"><picture><source srcset="../assets/evgo-ebus-800.webp" type="image/webp"><img src="../assets/evgo-ebus.jpg" alt="EVGO electric bus"></picture></div></section>' +
-          '<div class="grid k4">' + kpi(td.length, 'Trips today') + kpi(tw.length, 'Trips this week') + kpi(units(un), 'Units charged this week (kWh)') + kpi(coachesOn + ' · ' + pilotsOn, 'Coaches · Pilots in service') + '</div>' +
+          '<div class="hmon"><h3>' + esc(monthName(m0)) + ' so far · entire fleet</h3><span class="muted small">' + esc(rangeLabel(m0, d)) + ' · ' + tm.length + ' trip' + (tm.length === 1 ? '' : 's') + '</span></div>' +
+          '<div class="grid k4 hk">' +
+          kpi(pctS(o.pct), 'Occupancy', o.n ? o.sold.toLocaleString('en-IN') + ' of ' + o.seats.toLocaleString('en-IN') + ' seats sold' : 'No seat counts yet') +
+          kpi(o.nc ? inr2(o.col) : '—', 'Collection', o.nc ? o.nc + ' trip' + (o.nc > 1 ? 's' : '') + ' · Including Commission and GST' : 'Not entered yet') +
+          kpi(un ? units(un) : '—', 'Energy consumed (kWh)', 'Units charged') +
+          kpi(nk ? kmS(km) : '—', 'Odometer (km)', nk ? 'Km run on ' + nk + ' of ' + tm.length + ' trips' : 'No ending readings yet') +
+          '</div>' +
           '<div class="hgrps">' + groups + '</div>';
         homeClock();
       });
@@ -518,7 +526,7 @@
     document.addEventListener('click', function (e) { if (!e.target.closest('#tabs')) navClose(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') navClose(); });
   })();
-  function kpi(n, l) { return '<div class="card kpi"><div class="n">' + n + '</div><div class="l">' + esc(l) + '</div></div>'; }
+  function kpi(n, l, sub) { return '<div class="card kpi"><div class="n">' + n + '</div><div class="l">' + esc(l) + '</div>' + (sub ? '<small class="ksub">' + esc(sub) + '</small>' : '') + '</div>'; }
   function opts(list, val, label, empty) {
     return (empty != null ? '<option value="">' + esc(empty) + '</option>' : '') + list.map(function (x) { return '<option value="' + x.id + '"' + (String(x.id) === String(val) ? ' selected' : '') + '>' + esc(label(x)) + '</option>'; }).join('');
   }
