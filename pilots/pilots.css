@@ -325,3 +325,26 @@ body.ro #tl-form, body.ro #tl-ed, body.ro #tl-del { display: none !important; }
 /* Home: this month so far, entire fleet */
 .hmon{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:18px 2px 8px}.hmon h3{margin:0;font-size:1.05rem;color:var(--navy)}
 .kpi .ksub{display:block;color:var(--muted);font-size:.75rem;margin-top:4px;line-height:1.3}
+/* Profit & Loss, Expenses, Loans & EMI, GST & Commission (Admin and Share Holder only) */
+.neg{color:#c2410c}
+table.pl{max-width:900px}
+table.pl td{white-space:normal}
+table.pl td:first-child{min-width:220px}
+table.pl tr.hd td{padding-top:16px;font-weight:800;color:var(--navy);text-transform:uppercase;font-size:.74rem;letter-spacing:.05em;border-bottom:2px solid var(--line)}
+table.pl tr.ind td:first-child{padding-left:20px}
+table.pl tr.sum td{font-weight:800;color:var(--navy);background:#f4f7fb}
+table.pl tr.sum2 td{font-weight:800;color:var(--navy)}
+table.pl tr.big td{font-weight:800;font-size:1rem;color:var(--navy);background:#e6f6ef;border-top:2px solid #b9e5cf}
+table.pl tr.big td.neg,table.pl tr.sum td.neg{color:#c2410c}
+table.pl td.sub{max-width:none}
+.exg{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.exg .fl{display:flex;flex-direction:column;gap:3px;font-size:.78rem;font-weight:600;color:var(--muted);margin:0}
+.exg .fl input,.exg .fl select{width:100%;min-width:0}
+.exg .exw{grid-column:1/-1}
+.exf .row .sub{white-space:normal}
+.hdl{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:.9rem}
+.hdr.off span{color:var(--muted);text-decoration:line-through}
+tr.off td{color:var(--muted)}
+@media(max-width:640px){table.pl td:first-child{min-width:150px}table.pl th:nth-child(4),table.pl td:nth-child(4),table.pl th:nth-child(5),table.pl td:nth-child(5){display:none}}
+td.wr{white-space:normal;min-width:150px}

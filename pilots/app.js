@@ -31,22 +31,28 @@
     return [['td', 'Today', d, d], ['yd', 'Yesterday', addDays(d, -1), addDays(d, -1)], ['tw', 'This week', w, addDays(w, 6)],
       ['lw', 'Last week', addDays(w, -7), addDays(w, -1)], ['tm', 'This month', m, monthEnd(m)], ['lm', 'Last month', lm, monthEnd(lm)]];
   }
-  function rangeBar(px, f, t) {
-    return '<div class="range" id="' + px + '-range" data-f="' + f + '" data-t="' + t + '"><div class="chips">' + presets().map(function (p) {
+  // Profit & Loss uses months and financial years (April to March) instead of days and weeks.
+  function fyStart(d) { var y = +d.slice(0, 4); return (+d.slice(5, 7) >= 4 ? y : y - 1) + '-04-01'; }
+  function presetsPL() {
+    var d = today(), m = monthStart(d), lm = addMonths(m, -1), fy = fyStart(d), ly = (+fy.slice(0, 4) - 1) + '-04-01';
+    return [['tm', 'This month', m, monthEnd(m)], ['lm', 'Last month', lm, monthEnd(lm)], ['ty', 'This year', fy, (+fy.slice(0, 4) + 1) + '-03-31'], ['ly', 'Last year', ly, fy.slice(0, 4) + '-03-31']];
+  }
+  function rangeBar(px, f, t, pre) {
+    return '<div class="range" id="' + px + '-range" data-f="' + f + '" data-t="' + t + '"><div class="chips">' + (pre || presets()).map(function (p) {
       return '<button type="button" class="chip' + (p[2] === f && p[3] === t ? ' on' : '') + '" data-pre="' + p[0] + '">' + p[1] + '</button>';
     }).join('') + '</div><div class="rpick"><button type="button" class="rstep" id="' + px + '-prev" aria-label="Earlier">‹</button>' +
       '<button type="button" class="rbtn" id="' + px + '-open" aria-haspopup="dialog">' + esc(rangeLabel(f, t)) + '</button>' +
       '<button type="button" class="rstep" id="' + px + '-next" aria-label="Later">›</button><div class="cal" id="' + px + '-cal" hidden></div></div></div>';
   }
-  function bindRange(px, set) {
+  function bindRange(px, set, pre) {
     var box = $(px + '-range'), cal = $(px + '-cal');
     function go(f, t) { if (!f || !t) return; if (f > t) { var x = f; f = t; t = x; } set(f, t); route_(); }
     box.querySelectorAll('[data-pre]').forEach(function (b) {
-      b.onclick = function () { var p = presets().filter(function (x) { return x[0] === b.dataset.pre; })[0]; go(p[2], p[3]); };
+      b.onclick = function () { var p = (pre || presets()).filter(function (x) { return x[0] === b.dataset.pre; })[0]; go(p[2], p[3]); };
     });
     function step(dir) {
       var f = box.dataset.f, t = box.dataset.t;
-      if (f === monthStart(f) && t === monthEnd(f)) { var m = addMonths(f, dir); go(m, monthEnd(m)); return; }
+      if (f === monthStart(f) && t === monthEnd(t)) { var nm = (+t.slice(0, 4) - +f.slice(0, 4)) * 12 + (+t.slice(5, 7) - +f.slice(5, 7)) + 1, m = addMonths(f, dir * nm); go(m, monthEnd(addMonths(m, nm - 1))); return; }
       var n = Math.round((parse(t) - parse(f)) / 864e5) + 1; go(addDays(f, dir * n), addDays(t, dir * n));
     }
     $(px + '-prev').onclick = function () { step(-1); };
@@ -200,7 +206,10 @@
       S.ro = !!(me && me.role === 'shareholder');
       document.body.classList.toggle('ro', S.ro);
       document.body.classList.toggle('noadm', !S.admin); // Settings tab is for admins only
+      // Money pages (GST & Commission, Expenses, Loans & EMI, Profit & Loss): only the Admin enters; everyone else views.
+      S.money = true;
       $('who-role').textContent = roleName(me ? me.role : '') + (S.ro ? ' (view only)' : '') + ' · ';
+      return S.money ? loadFin() : null;
     });
   }
   function roleName(r) { return r === 'admin' ? 'Admin' : r === 'shareholder' ? 'Share Holder' : 'Command Center Executive'; }
@@ -408,9 +417,9 @@
   // Downloads (Excel, PDF, WhatsApp share) are recorded for the Admin with the report, dates and filters used.
   var DLS = { 'dl': ['Trip Register', 'Excel', 'reg'], 'tr-pdf': ['Trip Register', 'PDF', 'reg'], 'en-dl': ['Energy', 'Excel', 'en'], 'en-pdf': ['Energy', 'PDF', 'en'], 'od-dl': ['Odometer Statistics', 'Excel', 'od'], 'od-pdf': ['Odometer Statistics', 'PDF', 'od'],
     'oc-dl': ['Occupancy & ASP', 'Excel', 'oc'], 'oc-pdf': ['Occupancy & ASP', 'PDF', 'oc'], 'pm-dl': ['Payments', 'Excel', 'pay'], 'pm-pdf': ['Payments', 'PDF', 'pay'],
-    'rs-pdf': ['Reschedule plan', 'PDF', ''], 'rs-wa': ['Reschedule plan', 'WhatsApp share', ''], 'al-dl': ['Activity Log', 'Excel', 'al'], 'al-pdf': ['Activity Log', 'PDF', 'al'], 'am-dl': ['Amenities & Tolls', 'Excel', 'am'], 'am-pdf': ['Amenities & Tolls', 'PDF', 'am'] };
+    'rs-pdf': ['Reschedule plan', 'PDF', ''], 'rs-wa': ['Reschedule plan', 'WhatsApp share', ''], 'al-dl': ['Activity Log', 'Excel', 'al'], 'al-pdf': ['Activity Log', 'PDF', 'al'], 'am-dl': ['Amenities & Tolls', 'Excel', 'am'], 'am-pdf': ['Amenities & Tolls', 'PDF', 'am'], 'pl-dl': ['Profit & Loss', 'Excel', 'pl'], 'pl-pdf': ['Profit & Loss', 'PDF', 'pl'] };
   function dlFilters(k) {
-    var r = k === 'reg' ? S.reg : k === 'en' ? S.en : k === 'od' ? S.od : k === 'oc' ? S.oc : k === 'pay' ? S.pay : k === 'al' ? S.al : k === 'am' ? S.amr : null, f = [];
+    var r = k === 'reg' ? S.reg : k === 'en' ? S.en : k === 'od' ? S.od : k === 'oc' ? S.oc : k === 'pay' ? S.pay : k === 'al' ? S.al : k === 'am' ? S.amr : k === 'pl' ? S.pl : null, f = [];
     var cn = function (l) { return l.map(function (id) { return (C(+id) || {}).reg_no; }).join(', '); }, vn = function (l) { return l.map(function (id) { var v = V(+id); return v ? svcLabel(v) : ''; }).join(', '); };
     if (k === 'reg') { if (S.filt.coach.length) f.push('Coach: ' + cn(S.filt.coach)); if (S.filt.svc.length) f.push('Service: ' + vn(S.filt.svc)); if (S.filt.pilot.length) f.push('Pilot: ' + S.filt.pilot.map(function (id) { return pname(+id); }).join(', ')); }
     if (k === 'en' && (S.enSts || []).length) f.push('Station: ' + S.enSts.map(function (id) { return (ST(+id) || {}).name; }).join(', '));
@@ -428,7 +437,7 @@
   }, true);
 
   // ---------- routing ----------
-  var views = { home: vHome, occ: vOcc, odo: vOdo, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings, activity: vActivity, sugg: vSugg, items: vItems, amen: vAmen, amenr: vAmenR };
+  var views = { home: vHome, occ: vOcc, odo: vOdo, trips: vTrips, add: vAdd, pilots: vPilots, lists: vLists, pay: vPay, slip: vPay, stations: vStations, energy: vEnergy, resched: vResched, settings: vSettings, activity: vActivity, sugg: vSugg, items: vItems, amen: vAmen, amenr: vAmenR, rev: function () { S.ratePage = 'rev'; return vRev(); }, maint: function () { S.ratePage = 'maint'; return vRev(); }, exp: vExp, loans: vLoans, pl: vPL };
   // Each page load gets a number. If the page is opened again (new dates or filters, another tap) before the data for an
   // earlier load arrives, the earlier load is dropped so it can't paint old figures over the new ones.
   var routeGen = 0;
@@ -437,7 +446,8 @@
     routeGen++; mselOpen = null;
     var h = (location.hash || '#home').slice(1), m = h.match(/^(\w+)(?:\/(.+))?$/) || [];
     var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'home';
-    if (!S.admin && (v === 'settings' || v === 'activity')) v = 'home'; // Settings and Activity Log are for admins only
+    if (!S.admin && (v === 'settings' || v === 'activity')) v = 'home';
+    // Settings and Activity Log are for admins only
     if (S.ro && v === 'add') { v = 'trips'; m = []; } // Share Holders: view only, no adding or editing trips
     document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
     navSync(); S.dirty = false;
@@ -980,16 +990,17 @@
           '<div><label for="p-phone">Mobile</label><input id="p-phone" inputmode="tel" value="' + esc(ed.phone || '') + '" placeholder="10-digit mobile"></div>' +
           '<div><label for="p-wr">Per trip amount · paid weekly (₹)</label><input id="p-wr" inputmode="decimal" value="' + rateFor(ed, 'weekly') + '"></div>' +
           '<div><label for="p-mr">Per trip amount · paid monthly (₹)</label><input id="p-mr" inputmode="decimal" value="' + rateFor(ed, 'monthly') + '"></div>' +
-          '<div class="hint" style="align-self:center">Weekly or monthly is chosen when paying, in Payments. Trips already paid keep the amount they were paid.</div>' +
+          '<div><label for="p-cyc">Usually paid</label><select id="p-cyc"><option value="weekly"' + (ed.pay_cycle !== 'monthly' ? ' selected' : '') + '>Weekly</option><option value="monthly"' + (ed.pay_cycle === 'monthly' ? ' selected' : '') + '>Monthly</option></select></div>' +
+          '<div class="hint" style="align-self:center">"Usually paid" decides which amount the Profit &amp; Loss counts for this pilot. Payments still lets you pick weekly or monthly each time.</div>' +
           '<div><label for="p-active">Status</label><select id="p-active"><option value="1"' + (ed.active ? ' selected' : '') + '>Active</option><option value="0"' + (!ed.active ? ' selected' : '') + '>Left / inactive</option></select></div>' +
           '<div class="full"><label for="p-notes">Notes (licence no., bank details reference, etc.)</label><input id="p-notes" value="' + esc(ed.notes || '') + '"></div>' +
           '<div class="full"><button class="btn">Save pilot</button> <a class="btn g" href="#pilots">' + (S.ro ? 'Close' : 'Cancel') + '</a><p class="err" id="p-err"></p></div></form></div>' +
           '<div class="card" id="p-docs">' + (ed.id ? '' : '<h3>Documents</h3><p class="sub">Save the pilot first, then add the photo, driving licence, Aadhaar card and other documents here.</p>') + '</div><div id="p-hist"></div>';
       }
-      h += '<div class="card scroll"><table id="pl-t"><tr><th>Pilot</th><th>Mobile</th><th class="r">Per trip · weekly</th><th class="r">Per trip · monthly</th><th class="r" title="All trips done, as Pilot 1 or Pilot 2">Total trips</th>' + (D ? '<th>Documents</th>' : '') + '<th>Status</th><th></th></tr>' +
+      h += '<div class="card scroll"><table id="pl-t"><tr><th>Pilot</th><th>Mobile</th><th class="r">Per trip · weekly</th><th class="r">Per trip · monthly</th><th>Usually paid</th><th class="r" title="All trips done, as Pilot 1 or Pilot 2">Total trips</th>' + (D ? '<th>Documents</th>' : '') + '<th>Status</th><th></th></tr>' +
         S.pilots.map(function (p) {
           return '<tr data-s="' + esc((p.full_name + ' ' + (p.phone || '')).toLowerCase()) + '"><td>' + esc(p.full_name) + '</td><td>' + (p.phone ? '<a href="tel:+91' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '<span class="tag t-warn">Add mobile</span>') +
-            '</td><td class="r">' + inr(rateFor(p, 'weekly')) + '</td><td class="r">' + inr(rateFor(p, 'monthly')) + '</td><td class="r">' + (count[p.id] || 0) + '</td>' + (D ? '<td>' + docSummary(D, p.id) + '</td>' : '') +
+            '</td><td class="r">' + inr(rateFor(p, 'weekly')) + '</td><td class="r">' + inr(rateFor(p, 'monthly')) + '</td><td>' + (p.pay_cycle === 'monthly' ? 'Monthly' : 'Weekly') + '</td><td class="r">' + (count[p.id] || 0) + '</td>' + (D ? '<td>' + docSummary(D, p.id) + '</td>' : '') +
             '<td>' + (p.active ? '<span class="tag t-ok">Active</span>' : '<span class="tag t-grey">Inactive</span>') + '</td><td><a class="iconbtn" href="#pilots/' + p.id + '">' + (S.ro ? 'View' : 'Edit') + '</a></td></tr>';
         }).join('') + '</table>' + (S.pilots.length ? '' : '<p class="empty">No pilots yet.</p>') + '</div>';
       main.innerHTML = h;
@@ -1001,7 +1012,7 @@
         $('pf').addEventListener('submit', function (e) {
           e.preventDefault();
           var row = { full_name: $('p-name').value.trim().replace(/\s+/g, ' '), phone: $('p-phone').value.replace(/\D/g, '').replace(/^(91)(\d{10})$/, '$2') || null,
-            active: $('p-active').value === '1', notes: $('p-notes').value.trim() || null };
+            active: $('p-active').value === '1', notes: $('p-notes').value.trim() || null, pay_cycle: $('p-cyc').value };
           var num = function (id) { return Number(String($(id).value).replace(/[₹,\s]/g, '')); };
           row.weekly_rate = num('p-wr'); row.monthly_rate = num('p-mr');
           if (!(row.weekly_rate > 0) || !(row.monthly_rate > 0)) { $('p-err').textContent = 'Enter both per trip amounts.'; return; }
@@ -1551,6 +1562,379 @@
             '<div class="keep"><p class="note">' + esc(note) + '</p>' + pdfSign([['Prepared by', 'Command Center'], ['Checked by', 'Operations'], ['Approved by', 'Authorised signatory']]) + '</div>' + tollTab +
             '<footer><span>EVGO Private Limited · Amenities &amp; Tolls · ' + esc(rangeLabel(from, to)) + '</span><span>Computer-generated statement</span></footer>';
           pdfOut(w, 'EVGO Amenities Tolls ' + from + ' to ' + to, body);
+        });
+      };
+    });
+  }
+
+  // ---------- Profit & Loss: GST & commission, expenses, coach loans (EMI) ----------
+  // Only the Admin enters these; everyone else who can sign in views them.
+  // Net revenue of a trip = collection / (1 + GST %) - commission % of that fare excluding GST (rates with effect from dates).
+  // Expenses: counted on their date, or spread evenly over N months from their date (spread_months).
+  // EMIs: interest is an expense; principal is loan repayment (cash flow). Each EMI is spread over the days of its month.
+  function revOn(kind, d) { var b = null; (S.rrates || []).forEach(function (r) { if (r.kind === kind && r.from_date <= d && (!b || r.from_date > b.from_date)) b = r; }); return b; }
+  function netRev(t) {
+    if (t.collection == null) return null;
+    var g = Number(t.collection), rg = revOn('gst', t.travel_date), rc = revOn('commission', t.travel_date), gst = rg ? Number(rg.value) : 0, cm = rc ? Number(rc.value) : 0;
+    var fare = g / (1 + gst / 100);
+    return { gross: g, gst: g - fare, fare: fare, comm: fare * cm / 100, noG: !rg, noC: !rc };
+  }
+  function HD(id) { for (var i = 0; i < (S.heads || []).length; i++) if (S.heads[i].id === id) return S.heads[i]; return null; }
+  function headsOf(kind) { return (S.heads || []).filter(function (h) { return h.kind === kind; }).sort(function (a, b) { return a.sort - b.sort || a.name.localeCompare(b.name); }); }
+  function nDays(f, t) { return Math.round((parse(t) - parse(f)) / 864e5) + 1; }
+  function overlap(a1, a2, b1, b2) { var s = a1 > b1 ? a1 : b1, e = a2 < b2 ? a2 : b2; return s > e ? 0 : nDays(s, e); }
+  // Same day N months later (31 Jan + 1 month = 28/29 Feb).
+  function plusMonths(s, n) { var y = +s.slice(0, 4), m = +s.slice(5, 7) - 1 + n, d = +s.slice(8); y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; var last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return y + '-' + pad(m + 1) + '-' + pad(Math.min(d, last)); }
+  function expEnd(e) { return Number(e.spread_months) ? addDays(plusMonths(e.on_date, Number(e.spread_months)), -1) : e.on_date; }
+  function expIn(e, f, t) { var e2 = expEnd(e); return Number(e.amount) * overlap(e.on_date, e2, f, t) / nDays(e.on_date, e2); }
+  function emiIn(m, f, t, k) { var a = monthStart(m.due_date), b = monthEnd(m.due_date); return Number(m[k]) * overlap(a, b, f, t) / nDays(a, b); }
+  function spreadLabel(n) { n = Number(n); return !n ? 'Only this date' : n === 1 ? '1 month' : n + ' months'; }
+  function loanLabel(l) { return ((C(l.coach_id) || {}).reg_no || 'Whole fleet') + ' · ' + l.lender + (l.loan_no ? ' · ' + l.loan_no : ''); }
+  function loadFin() {
+    S.noFin = false;
+    return Promise.all([
+      q(sb.from('pl_rates').select('*').order('from_date')),
+      q(sb.from('expense_heads').select('*').order('sort').order('id')),
+      q(sb.from('coach_loans').select('*').order('id'))
+    ]).then(function (r) { S.rrates = r[0]; S.heads = r[1]; S.loans = r[2]; }, function () { S.noFin = true; S.rrates = []; S.heads = []; S.loans = []; });
+  }
+  function loadExp(to) { return qAll(function () { return sb.from('fleet_expenses').select('*').lte('on_date', to).order('on_date').order('id'); }); }
+  function loadEmis(from, to) { return qAll(function () { return sb.from('loan_emis').select('*').gte('due_date', monthStart(from)).lte('due_date', monthEnd(to)).order('due_date').order('id'); }); }
+  function finGate(title) {
+    if (!S.money) { location.hash = '#home'; return true; }
+    if (S.noFin) { main.innerHTML = '<div class="row"><h2>' + title + '</h2></div>' + setupNote(title); return true; }
+    return false;
+  }
+  function rupS(n) { return n == null ? '—' : (n < -0.5 ? '− ' : '') + rup(Math.abs(n)); }
+  function pct2(n) { return Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '%'; }
+  function sureBtn(b, label, go) {
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sure? Tap to remove'; b.classList.add('sure'); setTimeout(function () { if (b.isConnected && b.dataset.sure === '1') { b.dataset.sure = ''; b.textContent = label; b.classList.remove('sure'); } }, 5000); return; }
+    b.disabled = true; go();
+  }
+  function numIn(v) { return Number(String(v == null ? '' : v).replace(/[₹,\s%]/g, '')); }
+
+  // Masters > GST & Commission: two separate lists, each with its own "with effect from" dates. Admin only.
+  function vRev() {
+    if (finGate(S.ratePage === 'maint' ? 'Vehicle Maintenance Rate' : 'GST &amp; Commission')) return;
+    var td = today(), ed = S.rrEdit || 0;
+    var g0 = revOn('gst', td), c0 = revOn('commission', td), g = g0 ? Number(g0.value) : 5, c = c0 ? Number(c0.value) : 10, fare = 1000 / (1 + g / 100), cm = fare * c / 100;
+    var card = function (kind, title, what, eg) {
+      var mt = kind === 'maint', U = mt ? '₹ per km' : '%', show = function (v) { return mt ? rate2(v) + ' per km' : pct2(v); };
+      var l = (S.rrates || []).filter(function (r) { return r.kind === kind; }).sort(function (a, b) { return a.from_date < b.from_date ? -1 : 1; });
+      return '<div class="card"><h3>' + title + '</h3><p class="muted small" style="margin-top:-4px">' + what + '</p><div class="scroll"><table class="prt"><tr><th>With effect from</th><th>Till</th><th class="r">' + (mt ? 'Rate (₹ per km)' : title + ' %') + '</th><th>Note</th><th>Added by</th>' + (S.admin ? '<th></th>' : '') + '</tr>' +
+        l.map(function (r, i) {
+          var nx = l[i + 1], till = nx ? fmt(addDays(nx.from_date, -1), false, true) : 'Ongoing', cur = r.from_date <= td && (!nx || nx.from_date > td);
+          if (S.admin && ed === r.id) return '<tr><td colspan="6"><form class="row prf" data-rrf="' + r.id + '" data-k="' + kind + '" style="margin:0" novalidate><label class="fl">With effect from<input type="date" name="d" value="' + r.from_date + '"></label><label class="fl">' + U + '<input type="number" name="p" inputmode="decimal" min="0" step="0.01" value="' + Number(r.value) + '"></label><label class="fl">Note<input name="n" maxlength="200" value="' + esc(r.note || '') + '" placeholder="Optional"></label><button class="btn sm">Save</button><button type="button" class="linkbtn" data-rrx="1">Cancel</button></form><p class="err" id="rr-err-' + r.id + '"></p></td></tr>';
+          return '<tr' + (cur ? ' class="cur"' : '') + '><td class="nw"><b>' + esc(fmt(r.from_date, true, true)) + '</b>' + (cur ? ' <span class="tag t-ok">Now</span>' : r.from_date > td ? ' <span class="tag t-info">Upcoming</span>' : '') + '</td><td class="nw" data-l="Till">' + esc(till) + '</td><td class="r"><b>' + show(r.value) + '</b></td><td data-l="Note">' + esc(r.note || '—') + '</td><td class="sub" data-l="Added by">' + esc((r.created_by || '').split('@')[0] || '—') + '</td>' +
+            (S.admin ? '<td class="r nw"><button type="button" class="iconbtn" data-rre="' + r.id + '">Correct</button> <button type="button" class="iconbtn del" data-rrd="' + r.id + '">Remove</button></td>' : '') + '</tr>';
+        }).join('') + '</table></div>' + (l.length ? '' : '<p class="empty">No ' + title + ' rate yet, so the Profit &amp; Loss counts it as zero.' + (S.admin ? ' Add the first one below.' : '') + '</p>') +
+        (S.admin ? '<form class="row prf prn" data-rrf="0" data-k="' + kind + '" style="margin:12px 0 0" novalidate><b class="prl">New ' + (mt ? 'rate' : title + ' %') + '</b><label class="fl">' + U + '<input type="number" name="p" inputmode="decimal" min="0" step="0.01" placeholder="e.g. ' + eg + '"></label><label class="fl">With effect from<input type="date" name="d" value="' + (l.length ? td : '2026-12-01') + '"></label><label class="fl">Note<input name="n" maxlength="200" placeholder="Optional"></label><button class="btn g sm">Add</button></form><p class="err" id="rr-err-0' + kind + '"></p>' : '') + '</div>';
+    };
+    if (S.ratePage === 'maint') {
+      var m0 = revOn('maint', td);
+      main.innerHTML = '<div class="row"><h2>Vehicle Maintenance Rate</h2></div><p class="muted small" style="margin-top:-6px">Vehicle Maintenance in the Profit &amp; Loss = odometer km run by all coaches (ending reading − starting reading, from the Trip Register) × the rate per km in effect on each trip\'s travel date. It covers tyres, insurance, permits and road tax, cleaning, repairs and other upkeep. A new rate applies only from its date, so earlier months stay the same. ' + (S.admin ? 'Only admins can add, correct or remove a rate.' : 'View only. Only admins enter these.') + '</p>' +
+        card('maint', 'Vehicle Maintenance', 'Rate in ₹ per km run.', 5) +
+        '<div class="card"><h3>Example' + (m0 ? ' at today\'s rate' : '') + '</h3><table class="pl"><tr><td>One Guntur → Hyderabad trip</td><td class="r">280 km</td></tr><tr><td>Rate</td><td class="r">' + rate2(m0 ? m0.value : 5) + ' per km</td></tr><tr class="sum"><td>Vehicle Maintenance for that trip</td><td class="r">' + rate2(280 * (m0 ? Number(m0.value) : 5)) + '</td></tr></table></div>';
+    } else
+    main.innerHTML = '<div class="row"><h2>GST &amp; Commission</h2></div><p class="muted small" style="margin-top:-6px">The collection entered for each trip includes GST and the booking commission. The Profit &amp; Loss takes each out separately, as two different lines. Each has its own rates with "with effect from" dates; a new rate applies only from its date. ' + (S.admin ? 'Only admins can add, correct or remove a rate.' : 'View only. Only admins enter these.') + '</p>' +
+      card('gst', 'GST', 'GST included in the collection (taken out of revenue).', 5) +
+      card('commission', 'Booking commission', 'Average commission across all bookings (direct bookings have none), as a % of the fare excluding GST. Shown as a cost in the Profit &amp; Loss.', 10) +
+      '<div class="card"><h3>Example' + (g0 || c0 ? ' at today\'s rates' : '') + '</h3><table class="pl"><tr><td>Collection entered for a trip</td><td class="r">' + rate2(1000) + '</td></tr><tr><td>Less GST (' + pct2(g) + ' included)</td><td class="r neg">− ' + rate2(1000 - fare) + '</td></tr><tr class="sum"><td>Revenue (fare excluding GST)</td><td class="r">' + rate2(fare) + '</td></tr><tr><td>Booking commission (' + pct2(c) + ' of fare), a cost</td><td class="r neg">− ' + rate2(cm) + '</td></tr><tr class="sum"><td>Left after commission</td><td class="r">' + rate2(fare - cm) + '</td></tr></table></div>';
+    if (!S.admin) return;
+    main.querySelectorAll('[data-rrf]').forEach(function (f) { f.addEventListener('submit', function (e) {
+      e.preventDefault(); var id = +f.dataset.rrf, k = f.dataset.k, el = $('rr-err-' + (id || '0' + k)), p = numIn(f.p.value), d = f.d.value;
+      el.textContent = f.p.value === '' || !(p >= 0 && (k === 'maint' ? p < 10000 : p <= 50)) ? (k === 'maint' ? 'Enter the rate in ₹ per km.' : 'Enter the % (0 to 50).') : !/^\d{4}-\d{2}-\d{2}$/.test(d) ? 'Choose the "with effect from" date.' : ''; if (el.textContent) return;
+      var row = { kind: k, value: p, from_date: d, note: f.n.value.trim() || null };
+      q(id ? sb.from('pl_rates').update(row).eq('id', id).select() : sb.from('pl_rates').insert(row).select()).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); S.rrEdit = 0; return loadFin(); })
+        .then(function () { toast((k === 'gst' ? 'GST ' + pct2(p) : k === 'maint' ? 'Vehicle Maintenance ' + rate2(p) + ' per km' : 'Commission ' + pct2(p)) + ' from ' + fmt(d, false, true)); route_(); })
+        .catch(function (er) { el.textContent = /duplicate|unique|_uq/i.test(er.message || '') ? 'There is already a rate from that date. Use Correct on that line instead.' : friendly(er); });
+    }); });
+    main.querySelectorAll('[data-rre]').forEach(function (b) { b.onclick = function () { S.rrEdit = +b.dataset.rre; vRev(); }; });
+    main.querySelectorAll('[data-rrx]').forEach(function (b) { b.onclick = function () { S.rrEdit = 0; vRev(); }; });
+    main.querySelectorAll('[data-rrd]').forEach(function (b) { b.onclick = function () { sureBtn(b, 'Remove', function () {
+      q(sb.from('pl_rates').delete().eq('id', +b.dataset.rrd).select()).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); return loadFin(); }).then(function () { toast('Rate removed'); route_(); }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
+    }); }; });
+  }
+
+  // Operations > Expenses: management expenses and other running costs (maintenance, tyres, insurance, permits...).
+  function vExp() {
+    if (finGate('Expenses')) return;
+    var X = S.ex || (S.ex = { from: monthStart(today()), to: monthEnd(today()), kind: '' }), from = X.from, to = X.to, nd = nDays(from, to);
+    return fresh(loadExp(to)).then(function (all) {
+      var list = all.filter(function (e) { return expIn(e, from, to) > 0.004 && (!X.kind || (HD(e.head_id) || {}).kind === X.kind); }).reverse();
+      var sumK = function (k) { return list.reduce(function (n, e) { return n + ((HD(e.head_id) || {}).kind === k || !k ? expIn(e, from, to) : 0); }, 0); };
+      var byHead = {}; list.forEach(function (e) { byHead[e.head_id] = (byHead[e.head_id] || 0) + expIn(e, from, to); });
+      var headOpts = function (sel) { return ['operating', 'management'].map(function (k) { return '<optgroup label="' + (k === 'operating' ? 'Operating (bus running)' : 'Management (office)') + '">' + headsOf(k).filter(function (h) { return h.active || h.id === sel; }).map(function (h) { return '<option value="' + h.id + '"' + (h.id === sel ? ' selected' : '') + '>' + esc(h.name) + '</option>'; }).join('') + '</optgroup>'; }).join('') + (S.admin ? '<option value="new">+ Add new head…</option>' : ''); };
+      var coachOpts = function (sel) { return '<option value="">Whole fleet / office</option>' + S.coaches.map(function (c) { return '<option value="' + c.id + '"' + (c.id === sel ? ' selected' : '') + '>' + esc(c.reg_no) + '</option>'; }).join(''); };
+      var spOpts = function (sel) { return [0, 1, 3, 6, 12].concat([0, 1, 3, 6, 12].indexOf(Number(sel)) < 0 ? [Number(sel)] : []).map(function (n) { return '<option value="' + n + '"' + (n === Number(sel || 0) ? ' selected' : '') + '>' + (n ? 'Spread over ' + spreadLabel(n) : 'Only this date') + '</option>'; }).join(''); };
+      var form = function (e) {
+        e = e || {}; var id = e.id ? 'ex-ef' : 'ex-nf';
+        return '<form class="exf" id="' + id + '" novalidate><div class="exg">' +
+          '<label class="fl">Date<input type="date" name="d" value="' + (e.on_date || today()) + '"></label>' +
+          '<label class="fl">Expense head<select name="h">' + headOpts(e.head_id) + '</select></label>' +
+          '<label class="fl exnh" hidden>New head name<input name="hn" maxlength="60" placeholder="e.g. Battery service"></label>' +
+          '<label class="fl exnh" hidden>Type<select name="hk"><option value="operating">Operating (bus running)</option><option value="management">Management (office)</option></select></label>' +
+          '<label class="fl">Coach<select name="c">' + coachOpts(e.coach_id) + '</select></label>' +
+          '<label class="fl">Amount paid (₹)<input type="number" name="a" inputmode="decimal" min="0" step="0.01" value="' + (e.amount != null ? Number(e.amount) : '') + '" placeholder="Including GST paid"></label>' +
+          '<label class="fl">Count it<select name="s">' + spOpts(e.spread_months) + '</select></label>' +
+          '<label class="fl">Bill / receipt no.<input name="b" maxlength="60" value="' + esc(e.bill_no || '') + '" placeholder="Optional"></label>' +
+          '<label class="fl exw">Description<input name="n" maxlength="300" value="' + esc(e.description || '') + '" placeholder="e.g. Front tyres replaced, 2 nos."></label>' +
+          '</div><div class="row" style="margin:10px 0 0"><button class="btn ' + (e.id ? '' : 'g ') + 'sm">' + (e.id ? 'Save' : 'Add expense') + '</button>' + (e.id ? '<button type="button" class="linkbtn" id="ex-x">Cancel</button>' : '') + '<span class="sub">Spread a yearly or quarterly payment (insurance, road tax) so each month carries its share.</span></div><p class="err" id="' + id + '-err"></p></form>';
+      };
+      var row = function (e) {
+        var h = HD(e.head_id) || {}, inR = expIn(e, from, to), sp = Number(e.spread_months);
+        if (S.admin && X.edit === e.id) return '<tr><td colspan="8">' + form(e) + '</td></tr>';
+        return '<tr><td class="nw"><b>' + esc(fmt(e.on_date, true, true)) + '</b></td><td class="wr"><b>' + esc(h.name || '?') + '</b><div class="sub">' + (h.kind === 'management' ? 'Management' : 'Operating') + '</div></td><td class="nw">' + esc(e.coach_id ? (C(e.coach_id) || {}).reg_no || '?' : 'Whole fleet') + '</td>' +
+          '<td class="wr">' + esc(e.description || '—') + (e.bill_no ? '<div class="sub">Bill ' + esc(e.bill_no) + '</div>' : '') + '</td><td class="r nw">' + rate2(e.amount) + (sp ? '<div class="sub">spread ' + spreadLabel(sp) + '<br>till ' + esc(fmt(expEnd(e), false, true)) + '</div>' : '') + '</td>' +
+          '<td class="r nw"><b>' + rup(inR) + '</b></td><td class="sub">' + esc(sgWho(null, e.updated_by || e.created_by)) + '</td>' +
+          '<td class="r nw">' + (S.admin ? '<button type="button" class="iconbtn" data-exe="' + e.id + '">Correct</button> <button type="button" class="iconbtn del" data-exd="' + e.id + '">Remove</button>' : '') + '</td></tr>';
+      };
+      var tops = Object.keys(byHead).map(function (k) { return [HD(+k) || { name: '?' }, byHead[k]]; }).sort(function (a, b) { return b[1] - a[1]; });
+      main.innerHTML = '<div class="row"><h2>Expenses</h2><span class="sp"></span>' + rangeBar('ex', from, to) + '</div>' +
+        '<div class="row"><select id="ex-kind" aria-label="Type"><option value="">All expenses</option><option value="operating"' + (X.kind === 'operating' ? ' selected' : '') + '>Operating only</option><option value="management"' + (X.kind === 'management' ? ' selected' : '') + '>Management only</option></select></div>' +
+        '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + '). Bills and payments that are not already in the portal. Energy, pilot pay, tolls and amenities come from their own pages, so don\'t enter them here. EMIs go in <a href="#loans">Loans &amp; EMI</a>. ' + (S.admin ? '' : 'View only.') + '</p>' +
+        '<div class="grid k4">' + kpi(rup(sumK('')), 'Total in these dates') + kpi(rup(sumK('operating')), 'Operating') + kpi(rup(sumK('management')), 'Management') + kpi(list.length, 'Bills counted') + '</div>' +
+        (S.admin ? '<div class="card"><h3>Add an expense</h3>' + form() + '</div>' : '') +
+        '<div class="card scroll"><h3>Expenses counted in these dates</h3>' + (list.length ? '<table><tr><th>Date</th><th>Head</th><th>Coach</th><th>Description</th><th class="r">Amount paid</th><th class="r">In these dates</th><th>By</th><th></th></tr>' + list.map(row).join('') +
+          '<tr class="total"><td>Total</td><td></td><td></td><td></td><td></td><td class="r">' + rup(sumK('')) + '</td><td></td><td></td></tr></table>' : '<p class="empty">No expenses in these dates.</p>') + '</div>' +
+        (tops.length ? '<div class="card scroll"><h3>By head</h3><table><tr><th>Head</th><th>Type</th><th class="r">Amount</th></tr>' + tops.map(function (x) { return '<tr><td>' + esc(x[0].name) + '</td><td class="sub">' + (x[0].kind === 'management' ? 'Management' : 'Operating') + '</td><td class="r"><b>' + rup(x[1]) + '</b></td></tr>'; }).join('') + '</table></div>' : '') +
+        (S.admin ? '<div class="card"><h3>Expense heads</h3><p class="muted small" style="margin-top:-4px">Switch off a head you no longer use; old expenses keep it.</p><div class="hdl">' + ['operating', 'management'].map(function (k) { return '<div><b class="sub">' + (k === 'operating' ? 'Operating' : 'Management') + '</b>' + headsOf(k).map(function (h) { return '<div class="hdr' + (h.active ? '' : ' off') + '"><span>' + esc(h.name) + '</span><button type="button" class="linkbtn" data-hdt="' + h.id + '">' + (h.active ? 'Switch off' : 'Switch on') + '</button></div>'; }).join('') + '</div>'; }).join('') + '</div></div>' : '');
+      bindRange('ex', function (f, t) { X.from = f; X.to = t; X.edit = 0; });
+      $('ex-kind').onchange = function () { X.kind = this.value; route_(); };
+      if (!S.admin) return;
+      main.querySelectorAll('.exf select[name=h]').forEach(function (s) { s.onchange = function () { var nw = s.value === 'new'; s.form.querySelectorAll('.exnh').forEach(function (x) { x.hidden = !nw; }); if (nw) s.form.hn.focus(); }; });
+      var save = function (f, id) {
+        var err = $(f.id + '-err'), a = numIn(f.a.value), d = f.d.value;
+        err.textContent = !/^\d{4}-\d{2}-\d{2}$/.test(d) ? 'Choose the date.' : f.a.value === '' || !(a > 0) ? 'Enter the amount paid in ₹.' : f.h.value === 'new' && !f.hn.value.trim() ? 'Type the new head name.' : '';
+        if (err.textContent) return;
+        var btn = f.querySelector('button'); btn.disabled = true;
+        var head = f.h.value === 'new' ? q(sb.from('expense_heads').insert({ name: f.hn.value.trim(), kind: f.hk.value, sort: 100 }).select()).then(function (x) { return loadFin().then(function () { return x[0].id; }); }) : Promise.resolve(+f.h.value);
+        head.then(function (hid) {
+          var r = { on_date: d, head_id: hid, coach_id: f.c.value ? +f.c.value : null, amount: a, spread_months: +f.s.value, bill_no: f.b.value.trim() || null, description: f.n.value.trim() || null };
+          return q(id ? sb.from('fleet_expenses').update(r).eq('id', id).select() : sb.from('fleet_expenses').insert(r).select());
+        }).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); toast((id ? 'Expense corrected · ' : 'Expense added · ') + rate2(a)); X.edit = 0; S.dirty = false; route_(); })
+          .catch(function (e) { btn.disabled = false; err.textContent = /expense_heads_name_uq|duplicate/i.test(e.message || '') ? 'A head with that name already exists. Pick it from the list.' : friendly(e); });
+      };
+      $('ex-nf').addEventListener('submit', function (e) { e.preventDefault(); save(this, 0); });
+      if ($('ex-ef')) $('ex-ef').addEventListener('submit', function (e) { e.preventDefault(); save(this, X.edit); });
+      if ($('ex-x')) $('ex-x').onclick = function () { X.edit = 0; vExp(); };
+      main.querySelectorAll('[data-exe]').forEach(function (b) { b.onclick = function () { X.edit = +b.dataset.exe; vExp(); }; });
+      main.querySelectorAll('[data-exd]').forEach(function (b) { b.onclick = function () { sureBtn(b, 'Remove', function () {
+        q(sb.from('fleet_expenses').delete().eq('id', +b.dataset.exd).select()).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); toast('Expense removed'); route_(); }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
+      }); }; });
+      main.querySelectorAll('[data-hdt]').forEach(function (b) { b.onclick = function () { var h = HD(+b.dataset.hdt); b.disabled = true;
+        q(sb.from('expense_heads').update({ active: !h.active }).eq('id', h.id).select()).then(loadFin).then(function () { toast(h.name + (h.active ? ' switched off' : ' switched on')); vExp(); }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
+      }; });
+    });
+  }
+
+  // Operations > Loans & EMI: one line per loan (usually per coach); each EMI split into interest and principal.
+  // Standard reducing-balance split for a month: interest = balance x rate / 12; principal = EMI - interest.
+  function emiSplit(bal, ratePct, emi) { var i = Math.round(bal * ratePct / 1200 * 100) / 100, p = Math.min(bal, Math.round((emi - i) * 100) / 100); return { i: i, p: Math.max(0, p) }; }
+  function vLoans(sel) {
+    if (finGate('Loans &amp; EMI')) return;
+    var lid = sel && sel !== 'new' ? +sel : 0, loan = lid ? (S.loans || []).filter(function (l) { return l.id === lid; })[0] : null;
+    return fresh(qAll(function () { return sb.from('loan_emis').select('*').order('due_date').order('id'); })).then(function (emis) {
+      var of = function (l) { return emis.filter(function (m) { return m.loan_id === l.id; }); };
+      var stat = function (l) { var m = of(l), p = m.reduce(function (n, x) { return n + Number(x.principal); }, 0), i = m.reduce(function (n, x) { return n + Number(x.interest); }, 0); return { n: m.length, p: p, i: i, bal: Number(l.amount) - p, last: m[m.length - 1] }; };
+      var loanForm = function (l) {
+        l = l || {};
+        return '<form class="exf" id="ln-f" novalidate><div class="exg">' +
+          '<label class="fl">Coach<select name="c"><option value="">Whole fleet / company</option>' + S.coaches.map(function (c) { return '<option value="' + c.id + '"' + (c.id === l.coach_id ? ' selected' : '') + '>' + esc(c.reg_no) + '</option>'; }).join('') + '</select></label>' +
+          '<label class="fl">Lender<input name="ld" maxlength="80" value="' + esc(l.lender || '') + '" placeholder="e.g. SBI, Tata Capital"></label>' +
+          '<label class="fl">Loan account no.<input name="no" maxlength="60" value="' + esc(l.loan_no || '') + '" placeholder="Optional"></label>' +
+          '<label class="fl">Loan amount (₹)<input type="number" name="a" inputmode="decimal" min="0" step="0.01" value="' + (l.amount != null ? Number(l.amount) : '') + '"></label>' +
+          '<label class="fl">Interest rate (% a year)<input type="number" name="r" inputmode="decimal" min="0" max="60" step="0.001" value="' + (l.rate_pct != null ? Number(l.rate_pct) : '') + '" placeholder="e.g. 9.5"></label>' +
+          '<label class="fl">Tenure (months)<input type="number" name="m" inputmode="numeric" min="1" max="360" value="' + (l.months || '') + '" placeholder="e.g. 60"></label>' +
+          '<label class="fl">EMI (₹ a month)<input type="number" name="e" inputmode="decimal" min="0" step="0.01" value="' + (l.emi != null ? Number(l.emi) : '') + '" placeholder="From the loan papers"></label>' +
+          '<label class="fl">First EMI date<input type="date" name="d" value="' + (l.first_emi || '') + '"></label>' +
+          '<label class="fl exw">Note<input name="n" maxlength="200" value="' + esc(l.note || '') + '" placeholder="Optional"></label>' +
+          '</div><div class="row" style="margin:10px 0 0"><button class="btn ' + (l.id ? '' : 'g ') + 'sm">' + (l.id ? 'Save loan' : 'Add loan') + '</button><a class="linkbtn" href="#loans' + (l.id ? '/' + l.id : '') + '">Cancel</a></div><p class="err" id="ln-err"></p></form>';
+      };
+      if (!loan) {
+        var act = (S.loans || []).filter(function (l) { return l.active; }), tot = act.reduce(function (o, l) { var s = stat(l); o.bal += s.bal; o.emi += Number(l.emi || 0); o.p += s.p; o.i += s.i; return o; }, { bal: 0, emi: 0, p: 0, i: 0 });
+        var nowM = monthStart(today()), thisM = emis.filter(function (m) { return monthStart(m.due_date) === nowM; });
+        main.innerHTML = '<div class="row"><h2>Loans &amp; EMI</h2>' + (S.admin && sel !== 'new' ? '<span class="sp"></span><a class="btn g" href="#loans/new">+ Add loan</a>' : '') + '</div>' +
+          '<p class="muted small" style="margin-top:-6px">One line per loan (usually one per coach). Open a loan to enter each month\'s EMI split into <b>interest</b> and <b>principal</b>, as in the lender\'s statement. Interest is an expense in the Profit &amp; Loss; principal is repayment of the loan, shown separately under cash flow. ' + (S.admin ? '' : 'View only.') + '</p>' +
+          '<div class="grid k4">' + kpi(rup(tot.bal), 'Loan outstanding') + kpi(rup(tot.emi), 'EMIs a month') + kpi(rup(thisM.reduce(function (n, m) { return n + Number(m.interest); }, 0)), 'Interest · ' + MONL[parse(nowM).getUTCMonth()]) + kpi(rup(thisM.reduce(function (n, m) { return n + Number(m.principal); }, 0)), 'Principal · ' + MONL[parse(nowM).getUTCMonth()]) + '</div>' +
+          (S.admin && sel === 'new' ? '<div class="card"><h3>New loan</h3>' + loanForm() + '</div>' : '') +
+          '<div class="card scroll"><h3>Loans</h3>' + ((S.loans || []).length ? '<table><tr><th>Coach</th><th>Lender</th><th class="r">Loan amount</th><th class="r">Rate</th><th class="r">EMI</th><th class="r">EMIs entered</th><th class="r">Principal repaid</th><th class="r">Interest paid</th><th class="r">Outstanding</th><th></th></tr>' +
+            S.loans.map(function (l) { var s = stat(l); return '<tr' + (l.active ? '' : ' class="off"') + '><td class="nw"><b>' + esc(l.coach_id ? (C(l.coach_id) || {}).reg_no || '?' : 'Whole fleet') + '</b>' + (l.active ? '' : ' <span class="tag">Closed</span>') + '</td><td>' + esc(l.lender) + (l.loan_no ? '<div class="sub">' + esc(l.loan_no) + '</div>' : '') + '</td><td class="r">' + rup(l.amount) + '</td><td class="r">' + (l.rate_pct != null ? pct2(l.rate_pct) : '—') + '</td><td class="r">' + rup(l.emi) + '</td><td class="r">' + s.n + (l.months ? ' of ' + l.months : '') + '</td><td class="r">' + rup(s.p) + '</td><td class="r">' + rup(s.i) + '</td><td class="r"><b>' + rup(s.bal) + '</b></td><td class="r"><a class="btn sm ghost" href="#loans/' + l.id + '">Open EMIs</a></td></tr>'; }).join('') +
+            '<tr class="total"><td>Total</td><td></td><td class="r">' + rup(S.loans.reduce(function (n, l) { return n + Number(l.amount); }, 0)) + '</td><td></td><td class="r">' + rup(tot.emi) + '</td><td></td><td class="r">' + rup(tot.p) + '</td><td class="r">' + rup(tot.i) + '</td><td class="r">' + rup(tot.bal) + '</td><td></td></tr></table>'
+            : '<p class="empty">No loans yet.' + (S.admin ? ' Tap + Add loan.' : '') + '</p>') + '</div>';
+        if ($('ln-f')) bindLoanForm(null);
+        return;
+      }
+      // ----- one loan: EMI schedule -----
+      var m = of(loan), s = stat(loan), ed = S.emEdit || 0, bal = Number(loan.amount);
+      var next = s.last ? plusMonths(s.last.due_date, 1) : loan.first_emi;
+      var sug = loan.rate_pct != null && loan.emi ? emiSplit(s.bal, Number(loan.rate_pct), Number(loan.emi)) : null;
+      var miss = 0; for (var d = next, k = 0; d <= today() && k < 360; d = plusMonths(d, 1), k++) miss++;
+      var rows = m.map(function (x) {
+        bal -= Number(x.principal); var b = bal;
+        if (S.admin && ed === x.id) return '<tr><td colspan="8"><form class="row prf" id="em-ef" style="margin:0" novalidate><label class="fl">Due date<input type="date" name="d" value="' + x.due_date + '"></label><label class="fl">Interest ₹<input type="number" name="i" inputmode="decimal" min="0" step="0.01" value="' + Number(x.interest) + '"></label><label class="fl">Principal ₹<input type="number" name="p" inputmode="decimal" min="0" step="0.01" value="' + Number(x.principal) + '"></label><label class="fl">Paid on<input type="date" name="pd" value="' + (x.paid_on || '') + '"></label><label class="fl">Note<input name="n" maxlength="200" value="' + esc(x.note || '') + '"></label><button class="btn sm">Save</button><button type="button" class="linkbtn" id="em-x">Cancel</button></form><p class="err" id="em-ef-err"></p></td></tr>';
+        return '<tr><td class="nw"><b>' + esc(fmt(x.due_date, true, true)) + '</b></td><td class="r">' + rate2(Number(x.interest) + Number(x.principal)) + '</td><td class="r">' + rate2(x.interest) + '</td><td class="r">' + rate2(x.principal) + '</td><td class="r"><b>' + rup(b) + '</b></td><td class="nw">' + (x.paid_on ? esc(fmt(x.paid_on, false, true)) : x.due_date < today() ? '<span class="tag t-warn">Not marked paid</span>' : '<span class="sub">Upcoming</span>') + '</td><td class="sub">' + esc(x.note || '') + '</td>' +
+          '<td class="r nw">' + (S.admin ? '<button type="button" class="iconbtn" data-eme="' + x.id + '">Correct</button> <button type="button" class="iconbtn del" data-emd="' + x.id + '">Remove</button>' : '') + '</td></tr>';
+      }).join('');
+      main.innerHTML = '<div class="row"><a class="linkbtn" href="#loans">‹ All loans</a></div><div class="row"><h2>' + esc(loanLabel(loan)) + '</h2>' + (S.admin && sel !== 'edit' ? '<span class="sp"></span><button type="button" class="btn ghost sm" id="ln-ed">Edit loan details</button>' : '') + '</div>' +
+        '<p class="muted small" style="margin-top:-6px">Loan ' + rup(loan.amount) + (loan.rate_pct != null ? ' at ' + pct2(loan.rate_pct) + ' a year' : '') + (loan.months ? ' for ' + loan.months + ' months' : '') + (loan.emi ? ', EMI ' + rate2(loan.emi) : '') + ', first EMI ' + esc(fmt(loan.first_emi, false, true)) + '. ' + esc(loan.note || '') + '</p>' +
+        '<div id="ln-edbox"></div>' +
+        '<div class="grid k4">' + kpi(rup(s.bal), 'Outstanding') + kpi(rup(s.p), 'Principal repaid') + kpi(rup(s.i), 'Interest paid') + kpi(s.n + (loan.months ? ' of ' + loan.months : ''), 'EMIs entered') + '</div>' +
+        (S.admin ? '<div class="card"><h3>Add an EMI</h3><form class="row prf prn" id="em-nf" style="margin:0" novalidate><label class="fl">Due date<input type="date" name="d" value="' + next + '"></label><label class="fl">Interest ₹<input type="number" name="i" inputmode="decimal" min="0" step="0.01" value="' + (sug ? sug.i : '') + '"></label><label class="fl">Principal ₹<input type="number" name="p" inputmode="decimal" min="0" step="0.01" value="' + (sug ? sug.p : '') + '"></label><label class="fl">Paid on<input type="date" name="pd" value="' + (next <= today() ? next : '') + '"></label><label class="fl">Note<input name="n" maxlength="200" placeholder="Optional"></label><button class="btn g sm">Add EMI</button></form><p class="err" id="em-nf-err"></p>' +
+          '<p class="sub" style="margin:8px 0 0">' + (sug ? 'Interest and principal are pre-filled from the loan terms (interest = outstanding × rate ÷ 12). Change them to match the lender\'s statement.' : 'Add the interest rate and EMI in the loan details to pre-fill the split.') + '</p>' +
+          (sug && miss > 1 ? '<p style="margin:10px 0 0"><button type="button" class="btn ghost sm" id="em-fill">Fill ' + miss + ' missing EMIs up to today from the loan terms</button></p>' : '') + '</div>' : '') +
+        '<div class="card scroll"><h3>EMI schedule</h3>' + (m.length ? '<table><tr><th>Due date</th><th class="r">EMI</th><th class="r">Interest<div class="thn">expense</div></th><th class="r">Principal<div class="thn">loan repayment</div></th><th class="r">Outstanding after</th><th>Paid on</th><th>Note</th><th></th></tr>' + rows +
+          '<tr class="total"><td>Total</td><td class="r">' + rup(s.p + s.i) + '</td><td class="r">' + rup(s.i) + '</td><td class="r">' + rup(s.p) + '</td><td class="r">' + rup(s.bal) + '</td><td></td><td></td><td></td></tr></table>' : '<p class="empty">No EMIs entered yet.</p>') + '</div>';
+      if (!S.admin) return;
+      $('ln-ed').onclick = function () { $('ln-edbox').innerHTML = '<div class="card"><h3>Edit loan details</h3>' + loanForm(loan) + '<p style="margin:10px 0 0"><button type="button" class="linkbtn" id="ln-close">' + (loan.active ? 'Mark loan closed' : 'Reopen loan') + '</button></p></div>'; this.hidden = true; bindLoanForm(loan);
+        $('ln-close').onclick = function () { q(sb.from('coach_loans').update({ active: !loan.active }).eq('id', loan.id).select()).then(loadFin).then(function () { toast(loan.active ? 'Loan marked closed' : 'Loan reopened'); route_(); }).catch(function (e) { toast(friendly(e), true); }); }; };
+      var readE = function (f) { var i = numIn(f.i.value), p = numIn(f.p.value), d = f.d.value; return { r: { loan_id: loan.id, due_date: d, interest: i, principal: p, paid_on: f.pd.value || null, note: f.n.value.trim() || null }, err: !/^\d{4}-\d{2}-\d{2}$/.test(d) ? 'Choose the due date.' : f.i.value === '' || !(i >= 0) ? 'Enter the interest in ₹ (0 if none).' : f.p.value === '' || !(p >= 0) ? 'Enter the principal in ₹.' : '' }; };
+      var dup = function (el, btn) { return function (e) { if (btn) btn.disabled = false; $(el).textContent = /duplicate|_uq|unique/i.test(e.message || '') ? 'There is already an EMI on that date for this loan.' : friendly(e); }; };
+      $('em-nf').addEventListener('submit', function (e) { e.preventDefault(); var x = readE(this), btn = this.querySelector('button'); $('em-nf-err').textContent = x.err; if (x.err) return; btn.disabled = true;
+        q(sb.from('loan_emis').insert(x.r).select()).then(function () { toast('EMI added for ' + fmt(x.r.due_date, false, true)); S.dirty = false; route_(); }).catch(dup('em-nf-err', btn)); });
+      if ($('em-ef')) $('em-ef').addEventListener('submit', function (e) { e.preventDefault(); var x = readE(this); $('em-ef-err').textContent = x.err; if (x.err) return;
+        q(sb.from('loan_emis').update(x.r).eq('id', ed).select()).then(function (r) { if (!r || !r.length) throw new Error('permission denied'); S.emEdit = 0; toast('EMI corrected'); route_(); }).catch(dup('em-ef-err')); });
+      if ($('em-x')) $('em-x').onclick = function () { S.emEdit = 0; route_(); };
+      main.querySelectorAll('[data-eme]').forEach(function (b) { b.onclick = function () { S.emEdit = +b.dataset.eme; route_(); }; });
+      main.querySelectorAll('[data-emd]').forEach(function (b) { b.onclick = function () { sureBtn(b, 'Remove', function () {
+        q(sb.from('loan_emis').delete().eq('id', +b.dataset.emd).select()).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); toast('EMI removed'); route_(); }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
+      }); }; });
+      if ($('em-fill')) $('em-fill').onclick = function () {
+        var b = this, out = [], bl = s.bal; b.disabled = true;
+        for (var d = next, k = 0; d <= today() && k < 360 && bl > 0; d = plusMonths(d, 1), k++) { var sp = emiSplit(bl, Number(loan.rate_pct), Number(loan.emi)); bl -= sp.p; out.push({ loan_id: loan.id, due_date: d, interest: sp.i, principal: sp.p, paid_on: d, note: 'Filled from loan terms' }); }
+        q(sb.from('loan_emis').insert(out).select()).then(function () { toast(out.length + ' EMIs added. Check them against the lender\'s statement.'); route_(); }).catch(function (e) { b.disabled = false; toast(friendly(e), true); });
+      };
+    });
+    function bindLoanForm(l) {
+      $('ln-f').addEventListener('submit', function (e) {
+        e.preventDefault(); var f = this, a = numIn(f.a.value), err = $('ln-err');
+        err.textContent = !f.ld.value.trim() ? 'Type the lender\'s name.' : f.a.value === '' || !(a > 0) ? 'Enter the loan amount in ₹.' : !f.d.value ? 'Choose the first EMI date.' : '';
+        if (err.textContent) return;
+        var r = { coach_id: f.c.value ? +f.c.value : null, lender: f.ld.value.trim(), loan_no: f.no.value.trim() || null, amount: a, rate_pct: f.r.value === '' ? null : numIn(f.r.value), months: f.m.value === '' ? null : +f.m.value, emi: f.e.value === '' ? null : numIn(f.e.value), first_emi: f.d.value, note: f.n.value.trim() || null };
+        q(l ? sb.from('coach_loans').update(r).eq('id', l.id).select() : sb.from('coach_loans').insert(r).select()).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); return loadFin().then(function () { return x[0]; }); })
+          .then(function (x) { toast(l ? 'Loan saved' : 'Loan added'); S.dirty = false; if (l) route_(); else location.hash = '#loans/' + x.id; }).catch(function (e2) { err.textContent = friendly(e2); });
+      });
+    }
+  }
+
+  // Reports > Profit & Loss (before depreciation and tax), for any dates, all coaches or chosen coaches.
+  // Shared costs (tolls are already per trip; whole-fleet expenses, whole-fleet loans, bonuses/deductions) are split
+  // among coaches by their share of trips in the period when coaches are chosen or shown one by one.
+  function vPL() {
+    if (finGate('Profit &amp; Loss')) return;
+    var O = S.pl || (S.pl = { from: monthStart(addMonths(today(), -1)), to: monthEnd(addMonths(today(), -1)) }), from = O.from, to = O.to;
+    // Dates still to come are left out (so far = up to today), so spread expenses and EMIs of future days are not counted yet.
+    var soFar = to > today() && from <= today(); if (soFar) to = today();
+    var nd = nDays(from, to);
+    return fresh(Promise.all([loadTrips(from, to), loadTolls(from, to), loadAdj(from, to), loadExp(to), loadEmis(from, to)])).then(function (r) {
+      var all = r[0].filter(function (t) { return t.status === 'completed'; });
+      return fresh(loadCharges(all)).then(function (ch) { return [all, r[1], r[2], r[3], r[4], ch]; });
+    }).then(function (r) {
+      var all = r[0], tolls = r[1], adj = r[2], exps = r[3].filter(function (e) { return expIn(e, from, to) > 0.004; }), emis = r[4], ch = r[5];
+      var TS = tollShare(all, tolls), cycOf = function (p) { return p.pay_cycle === 'monthly' ? 'monthly' : 'weekly'; };
+      var cf = false, trips = sortTrips(all.slice()); // entire fleet only
+      var loanOf = {}; (S.loans || []).forEach(function (l) { loanOf[l.id] = l; });
+      var oh = headsOf('operating'), mh = headsOf('management');
+      // ----- one P&L for a set of trips + a share of fleet-wide costs over [f, t] -----
+      // share(f, t) = this group's share of whole-fleet costs in those dates (1 = all; trips in group ÷ all trips otherwise).
+      function build(tl, f, t, coachIds, share) {
+        var o = { maint: 0, noKm: 0, trips: tl.length, gross: 0, gst: 0, comm: 0, net: 0, nCol: 0, noG: 0, noC: 0, energy: 0, noPrice: 0, kwh: 0, pilot: 0, pw: 0, pm: 0, nw: {}, nm: {}, toll: 0, amen: 0, noPax: 0, head: {}, km: 0, nKm: 0, interest: 0, principal: 0 };
+        tl.forEach(function (x) {
+          var n = netRev(x); if (n) { o.gross += n.gross; o.gst += n.gst; o.comm += n.comm; o.net += n.fare; o.nCol++; if (n.noG) o.noG++; if (n.noC) o.noC++; }
+          (ch[x.id] || []).forEach(function (c) { var cc = chCost(c, x); o.kwh += Number(c.units) || 0; if (cc == null) o.noPrice++; else o.energy += cc; });
+          [x.pilot1_id, x.pilot2_id].forEach(function (id) { var p = id && P(id); if (!p) return; var c = cycOf(p); if (c === 'monthly') { o.pm += rateFor(p, c); o.nm[id] = 1; } else { o.pw += rateFor(p, c); o.nw[id] = 1; } });
+          o.toll += TS[x.id] || 0; var a = amenCost(x); if (a == null) o.noPax++; else o.amen += a;
+          var k = odoKm(x); if (k != null) { o.km += k; o.nKm++; var mr = revOn('maint', x.travel_date); if (mr) o.maint += k * Number(mr.value); } else o.noKm++;
+        });
+        var inG = function (cid) { return cid ? (!coachIds || coachIds.indexOf(String(cid)) >= 0) ? 1 : 0 : share; };
+        // Bonuses and deductions go with the pilot's weekly-paid or monthly-paid line.
+        adj.forEach(function (a) { if (a.on_date < f || a.on_date > t) return; var p = P(a.pilot_id), v = Number(a.amount) * share; if (p && cycOf(p) === 'monthly') o.pm += v; else o.pw += v; });
+        o.pilot = o.pw + o.pm;
+        exps.forEach(function (e) { var w = inG(e.coach_id); if (w) o.head[e.head_id] = (o.head[e.head_id] || 0) + expIn(e, f, t) * w; });
+        emis.forEach(function (m) { var l = loanOf[m.loan_id]; if (!l) return; var w = inG(l.coach_id); if (w) { o.interest += emiIn(m, f, t, 'interest') * w; o.principal += emiIn(m, f, t, 'principal') * w; } });
+        var sumH = function (l) { return l.reduce(function (n, h) { return n + (o.head[h.id] || 0); }, 0); };
+        o.opx = o.comm + o.energy + o.pilot + o.toll + o.amen + o.maint + sumH(oh); o.contrib = o.net - o.opx; o.mgmt = sumH(mh);
+        o.ebitda = o.contrib - o.mgmt; o.pbdt = o.ebitda - o.interest; o.cash = o.pbdt - o.principal;
+        return o;
+      }
+      var tripShare = function (tl, f, t) { var n = all.filter(function (x) { return x.travel_date >= f && x.travel_date <= t; }).length; return n ? tl.filter(function (x) { return x.travel_date >= f && x.travel_date <= t; }).length / n : 0; };
+      var tot = build(trips, from, to, cf ? O.coach : null, cf ? tripShare(trips, from, to) : 1);
+      // periods
+      var by = nd <= 31 ? 'day' : nd <= 124 ? 'week' : 'month', pk = function (d) { return by === 'week' ? weekStart(d) : by === 'month' ? monthStart(d) : d; };
+      var pl = by === 'week' ? function (k) { var a = k < from ? from : k, e = addDays(k, 6); e = e > to ? to : e; return a === e ? fmt(a, true) : fmt(a) + ' – ' + fmt(e); } : by === 'month' ? function (k) { return monthName(k); } : function (k) { return fmt(k, true); };
+      var keys = []; for (var d = from; d <= to; d = addDays(d, 1)) { var kk = pk(d); if (keys.indexOf(kk) < 0) keys.push(kk); }
+      var periods = keys.map(function (k) { var a = k < from ? from : k, e = by === 'week' ? addDays(k, 6) : by === 'month' ? monthEnd(k) : k; e = e > to ? to : e; var tl = trips.filter(function (x) { return x.travel_date >= a && x.travel_date <= e; }); var o = build(tl, a, e, cf ? O.coach : null, cf ? tripShare(tl, a, e) : 1); o.label = pl(k); o.key = k; return o; });
+      if (by === 'day') periods = periods.filter(function (o) { return o.trips || o.opx || o.mgmt || o.interest; });
+      // ----- statement -----
+      var nr = tot.net, pc = function (v) { return nr > 0 ? (v < 0 ? '−' : '') + Math.abs(Math.round(v / nr * 1000) / 10) + '%' : '—'; }, pt = function (v) { return tot.trips ? rupS(v / tot.trips) : '—'; };
+      // Km for the period: average km per trip (trips with both odometer readings) x all trips.
+      var estKm = tot.nKm ? tot.km / tot.nKm * tot.trips : 0, pk2 = function (v) { return estKm ? (v < 0 ? '− ' : '') + rate2(Math.abs(v) / estKm) : '—'; };
+      var neg = function (v) { return v < 0 ? ' neg' : ''; };
+      var L = function (label, v, cls, sub, minus) { return '<tr class="' + (cls || '') + '"><td>' + label + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</td><td class="r' + neg(v) + '">' + (minus && v ? '− ' + rup(v) : rupS(v)) + '</td><td class="r sub">' + pc(v) + '</td><td class="r sub">' + pt(v) + '</td><td class="r sub">' + pk2(v) + '</td></tr>'; };
+      var Hd = function (t) { return '<tr class="hd"><td colspan="5">' + t + '</td></tr>'; };
+      var hRows = function (l, all) { return l.filter(function (h) { return all ? h.active || tot.head[h.id] : tot.head[h.id]; }).map(function (h) { return L(esc(h.name), tot.head[h.id] || 0, 'ind'); }).join(''); };
+      var stm = '<table class="pl"><tr><th></th><th class="r">Amount</th><th class="r">% of net revenue</th><th class="r">Per trip</th><th class="r">Per km' + (estKm && tot.nKm < tot.trips ? '<div class="thn">est. ' + kmS(Math.round(estKm)) + ' km</div>' : '') + '</th></tr>' +
+        Hd('Revenue') + L('Collection', tot.gross, 'ind', 'Including commission and GST · ' + tot.nCol + ' of ' + tot.trips + ' trips entered') + L('Less GST', tot.gst, 'ind', 'GST % from Masters &gt; GST &amp; Commission', true) + L('Net revenue (excluding GST)', tot.net, 'sum') +
+        Hd('Operating costs') + L('Booking commission', tot.comm, 'ind', 'Commission % of fare excluding GST') + L('Energy (charging)', tot.energy, 'ind', units(tot.kwh) + ' kWh × unit price (excl. GST)') + L('Pilot pay · weekly-paid pilots', tot.pw, 'ind', Object.keys(tot.nw).length + ' pilots at their weekly per-trip amount, with bonuses and deductions') + L('Pilot pay · monthly-paid pilots', tot.pm, 'ind', Object.keys(tot.nm).length + ' pilots at their monthly per-trip amount, with bonuses and deductions') + L('Tolls', tot.toll, 'ind', 'Daily FASTag wallet debits') + L('Amenities', tot.amen, 'ind', 'Passengers × amenity budget') + L('Vehicle Maintenance', tot.maint, 'ind', kmS(Math.round(tot.km)) + ' km run (odometer) × rate per km' + (tot.noKm ? ' · ' + tot.noKm + ' trips without readings' : '')) + hRows(oh) + L('Total operating costs', tot.opx, 'sum') +
+        L('Contribution (after operating costs)', tot.contrib, 'sum2') +
+        Hd('Management expenses') + hRows(mh, true) + L('Total management expenses', tot.mgmt, 'sum') +
+        L('EBITDA', tot.ebitda, 'big', 'Before interest, depreciation and tax') + L('Less interest on loans', tot.interest, 'ind', 'Interest part of EMIs', true) +
+        L('Profit before depreciation and tax', tot.pbdt, 'big') +
+        Hd('Cash flow (not an expense)') + L('Loan principal repaid', tot.principal, 'ind', 'Principal part of EMIs', true) + L('Cash left after full EMI', tot.cash, 'sum') + '</table>';
+      var mcols = '<th class="r">Trips</th><th class="r">Net revenue</th><th class="r">Operating costs</th><th class="r">Management</th><th class="r">EBITDA</th><th class="r">Interest</th><th class="r">PBDT</th><th class="r">Principal</th><th class="r">Cash after EMI</th></tr>';
+      var mcell = function (o) { return '<td class="r">' + o.trips + '</td><td class="r">' + rup(o.net) + '</td><td class="r">' + rup(o.opx) + '</td><td class="r">' + rup(o.mgmt) + '</td><td class="r' + neg(o.ebitda) + '"><b>' + rupS(o.ebitda) + '</b></td><td class="r">' + rup(o.interest) + '</td><td class="r' + neg(o.pbdt) + '"><b>' + rupS(o.pbdt) + '</b></td><td class="r">' + rup(o.principal) + '</td><td class="r' + neg(o.cash) + '">' + rupS(o.cash) + '</td>'; };
+      var perHtml = '<table><tr><th>' + (by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month') + '</th>' + mcols + periods.map(function (o) { return '<tr><td class="nw">' + esc(o.label) + '</td>' + mcell(o) + '</tr>'; }).join('') + '<tr class="total"><td>Total</td>' + mcell(tot) + '</tr></table>';
+      // ----- warnings -----
+      var noCol = tot.trips - tot.nCol, missT = 0; for (var x = from; x <= to && x < today(); x = addDays(x, 1)) if (!tolls.some(function (y) { return y.on_date === x; }) && all.some(function (y) { return y.travel_date === x; })) missT++;
+      var W = [], gl = S.admin ? ' Add it in <a href="#rev">Masters &gt; GST &amp; Commission</a>.' : '';
+      if (tot.noG) W.push('No GST % in effect for ' + tot.noG + ' trip' + (tot.noG > 1 ? 's' : '') + ', so no GST is taken out of their collection.' + gl);
+      if (tot.noC) W.push('No booking commission % in effect for ' + tot.noC + ' trip' + (tot.noC > 1 ? 's' : '') + ', so their commission is counted as zero.' + gl);
+      if (noCol) W.push(noCol + ' trip' + (noCol > 1 ? 's have' : ' has') + ' no collection entered.');
+      if (tot.noPrice) W.push(tot.noPrice + ' charging entr' + (tot.noPrice > 1 ? 'ies have' : 'y has') + ' no unit price in effect, so not costed.');
+      if (missT) W.push('Tolls not entered for ' + missT + ' day' + (missT > 1 ? 's' : '') + ' with trips.');
+      if (tot.noKm) W.push(tot.noKm + ' trip' + (tot.noKm > 1 ? 's have' : ' has') + ' no starting or ending odometer reading, so ' + (tot.noKm > 1 ? 'their' : 'its') + ' Vehicle Maintenance is not counted.');
+      if (!(S.rrates || []).some(function (r) { return r.kind === 'maint'; })) W.push('No Vehicle Maintenance rate yet.' + (S.admin ? ' Add it in <a href="#maint">Masters &gt; Vehicle Maintenance Rate</a>.' : ''));
+      if (tot.noPax) W.push(tot.noPax + ' trip' + (tot.noPax > 1 ? 's have' : ' has') + ' no seats left over entered, so amenities are not counted.');
+      if (!(S.loans || []).length) W.push('No loans entered yet, so interest and principal are zero. ' + (S.admin ? 'Add them in <a href="#loans">Operations &gt; Loans &amp; EMI</a>.' : ''));
+      var note = 'Net revenue = collection less GST. Booking commission = commission % of the fare excluding GST, counted as a cost. Both rates come from Masters > GST & Commission. Pilot pay uses each pilot\'s weekly or monthly per-trip amount, as set in Masters > Pilots (Usually paid). Expenses spread over months count only their share in these dates; each EMI is spread over the days of its month. ' + 'Vehicle Maintenance = odometer km run × the rate per km (Masters > Vehicle Maintenance Rate). ' + 'Depreciation and tax are not included.';
+      var any = tot.trips || tot.opx || tot.mgmt || tot.interest;
+      var h = '<div class="row"><h2>Profit &amp; Loss</h2><span class="sp"></span>' + rangeBar('pl', from, O.to, presetsPL()) + '</div>' +
+        '<div class="row"><span class="sp"></span>' +
+        '<button class="btn g" id="pl-dl"' + (any ? '' : ' disabled title="Nothing in these dates"') + '>Download Excel</button><button class="btn" id="pl-pdf"' + (any ? '' : ' disabled title="Nothing in these dates"') + '>Download PDF</button></div>' +
+        '<p class="muted small" style="margin-top:-6px"><b>' + esc(rangeLabel(from, to)) + '</b> (' + nd + ' day' + (nd > 1 ? 's' : '') + ')' + (soFar ? ' · so far, up to today' : '') + ' · entire fleet' + (from === fyStart(from) && O.to === (+from.slice(0, 4) + 1) + '-03-31' ? ' · financial year ' + from.slice(0, 4) + '–' + O.to.slice(2, 4) : '') + '. Before depreciation and tax.</p>' +
+        '<div class="grid k4">' + kpi(rup(tot.net), 'Net revenue', tot.trips + ' trips') + kpi('<span class="' + neg(tot.ebitda) + '">' + rupS(tot.ebitda) + '</span>', 'EBITDA', pc(tot.ebitda) + ' of net revenue') + kpi('<span class="' + neg(tot.pbdt) + '">' + rupS(tot.pbdt) + '</span>', 'Profit before depreciation & tax', pc(tot.pbdt) + ' of net revenue') + kpi('<span class="' + neg(tot.cash) + '">' + rupS(tot.cash) + '</span>', 'Cash left after full EMI', 'PBDT − principal ' + rup(tot.principal)) + '</div>' +
+        (W.length ? '<div class="warn" style="margin-bottom:14px">⚠ ' + W.join('<br>⚠ ') + '</div>' : '');
+      if (!any) h += '<div class="card"><p class="empty">No trips or expenses in these dates.</p></div>';
+      else h += '<div class="card scroll"><h3>Statement</h3>' + stm + '<p class="sub" style="margin:10px 0 0">' + esc(note) + '</p></div>' +
+        '<div class="card scroll"><h3>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h3>' + perHtml + '</div>' +
+        '';
+      main.innerHTML = h;
+      bindRange('pl', function (f, t) { O.from = f; O.to = t; }, presetsPL());
+      var flt = [], r2 = function (v) { return Math.round(v * 100) / 100; };
+      var lines = function (o) { var l = [['Revenue'], ['Collection (incl. commission and GST)', r2(o.gross)], ['Less GST', r2(-o.gst)], ['Net revenue (excluding GST)', r2(o.net)], [], ['Operating costs'], ['Booking commission', r2(o.comm)], ['Energy (charging)', r2(o.energy)], ['Pilot pay - weekly-paid pilots', r2(o.pw)], ['Pilot pay - monthly-paid pilots', r2(o.pm)], ['Tolls', r2(o.toll)], ['Amenities', r2(o.amen)], ['Vehicle Maintenance (km x rate per km)', r2(o.maint)]];
+        oh.forEach(function (hh) { if (o.head[hh.id]) l.push([hh.name, r2(o.head[hh.id])]); }); l.push(['Total operating costs', r2(o.opx)], ['Contribution (after operating costs)', r2(o.contrib)], [], ['Management expenses']);
+        mh.forEach(function (hh) { if (hh.active || o.head[hh.id]) l.push([hh.name, r2(o.head[hh.id] || 0)]); }); l.push(['Total management expenses', r2(o.mgmt)], [], ['EBITDA', r2(o.ebitda)], ['Less interest on loans', r2(-o.interest)], ['Profit before depreciation and tax', r2(o.pbdt)], [], ['Cash flow'], ['Loan principal repaid', r2(-o.principal)], ['Cash left after full EMI', r2(o.cash)]); return l; };
+      $('pl-dl').onclick = function () {
+        var out = [['Profit & Loss (before depreciation and tax) · ' + rangeLabel(from, to) + (flt.length ? ' · ' + flt.join(' · ') : '')], ['Generated on ' + genStamp() + ' by ' + S.email], [note], [], ['Line', 'Amount (Rs)']].concat(lines(tot));
+        var hd = ['Trips', 'Net revenue (Rs)', 'Operating costs (Rs)', 'Management (Rs)', 'EBITDA (Rs)', 'Interest (Rs)', 'PBDT (Rs)', 'Principal (Rs)', 'Cash after EMI (Rs)'], ln = function (o, k) { return [k, o.trips, r2(o.net), r2(o.opx), r2(o.mgmt), r2(o.ebitda), r2(o.interest), r2(o.pbdt), r2(o.principal), r2(o.cash)]; };
+        out.push([], [by === 'day' ? 'Date' : by === 'week' ? 'Week starting' : 'Month'].concat(hd)); periods.forEach(function (o) { out.push(ln(o, o.key)); }); out.push(ln(tot, 'Total'));
+        out.push([], ['Expenses counted'], ['Date', 'Head', 'Type', 'Coach', 'Description', 'Bill no.', 'Amount paid (Rs)', 'Spread', 'In these dates (Rs)']);
+        exps.forEach(function (e) { var hh = HD(e.head_id) || {}; if (cf && e.coach_id && O.coach.indexOf(String(e.coach_id)) < 0) return; out.push([e.on_date, hh.name, hh.kind, e.coach_id ? (C(e.coach_id) || {}).reg_no : 'Whole fleet', e.description || '', e.bill_no || '', Number(e.amount), spreadLabel(e.spread_months), r2(expIn(e, from, to))]); });
+        out.push([], ['EMIs'], ['Due date', 'Loan', 'Interest (Rs)', 'Principal (Rs)', 'Interest in these dates (Rs)', 'Principal in these dates (Rs)']);
+        emis.forEach(function (m) { var l = loanOf[m.loan_id]; if (!l) return; out.push([m.due_date, loanLabel(l), Number(m.interest), Number(m.principal), r2(emiIn(m, from, to, 'interest')), r2(emiIn(m, from, to, 'principal'))]); });
+        csv('EVGO-profit-loss-' + from + '-to-' + to + (cf ? '-filtered' : '') + '.csv', out);
+      };
+      $('pl-pdf').onclick = function () {
+        openPdf(function (w, logo) {
+          var t = function (v) { return v.replace(/^<table class="pl">/, '<table class="t pls">').replace(/^<table>/, '<table class="t">').replace(/<div class="sub">/g, '<div class="m">').replace(/<tr class="total">/g, '<tr class="tot">'); };
+          var body = pdfTop(logo, 'Profit & Loss Statement', 'Before depreciation and tax · ' + rangeLabel(from, to) + ' (' + nd + ' day' + (nd > 1 ? 's' : '') + ')', [['Generated on', genStamp()], ['Prepared by', S.email]]) +
+            '<p class="m" style="margin:10px 0 0">' + esc(cf ? flt.join(' · ') : 'Entire fleet') + '</p>' +
+            '<div class="kp"><div><span>Net revenue</span><b>' + rup(tot.net) + '</b><i>' + tot.trips + ' trips</i></div><div><span>EBITDA</span><b>' + rupS(tot.ebitda) + '</b><i>' + pc(tot.ebitda) + ' of revenue</i></div><div><span>PBDT</span><b>' + rupS(tot.pbdt) + '</b><i>' + pc(tot.pbdt) + ' of revenue</i></div><div><span>Cash after EMI</span><b>' + rupS(tot.cash) + '</b><i>principal ' + rup(tot.principal) + '</i></div></div>' +
+            '<h2>Statement</h2>' + t(stm) + '<p class="note">' + esc(note) + '</p>' +
+            '<h2>' + (by === 'day' ? 'Day by day' : by === 'week' ? 'Week by week' : 'Month by month') + '</h2>' + t(perHtml) + '' +
+            '<div class="keep">' + pdfSign([['Prepared by', 'Accounts'], ['Checked by', 'Finance'], ['Approved by', 'Authorised signatory']]) + '</div>' +
+            '<footer><span>EVGO Private Limited · Profit &amp; Loss · ' + esc(rangeLabel(from, to)) + '</span><span>Computer-generated statement</span></footer>';
+          pdfOut(w, 'EVGO Profit and Loss ' + from + ' to ' + to, body);
         });
       };
     });
@@ -2246,6 +2630,7 @@
       'h2{font-size:13px;color:#0b1f4d;margin:20px 0 8px;padding-bottom:4px;border-bottom:2px solid #12a08a;display:inline-block}' +
       '.t{width:100%;border-collapse:collapse}.t th{background:#0b1f4d;color:#fff;font-size:9.5px;text-transform:uppercase;letter-spacing:.05em;padding:7px 8px;text-align:left}.t th:first-child{border-radius:6px 0 0 6px}.t th:last-child{border-radius:0 6px 6px 0}' +
       '.t td{padding:7px 8px;border-bottom:1px solid #e3e8f0;vertical-align:top}.t tr:nth-child(even) td{background:#f8fafc}.t tr{page-break-inside:avoid}.r{text-align:right;white-space:nowrap}.c{text-align:center}.n{width:26px;color:#4b5875}.m{color:#4b5875;font-size:10px}.neg{color:#c2410c}' +
+      '.pls tr.hd td{background:#fff!important;font-weight:800;color:#0b1f4d;text-transform:uppercase;font-size:9.5px;letter-spacing:.05em;padding-top:12px;border-bottom:2px solid #cfd8e6}.pls tr.ind td:first-child{padding-left:18px}.pls tr.sum td,.pls tr.sum2 td{font-weight:800;color:#0b1f4d;background:#f1f5fa!important}.pls tr.big td{font-weight:800;font-size:12.5px;color:#0b1f4d;background:#e6f6ef!important}.pls td.sub{color:#4b5875;font-size:10px}.pls .neg,.pls tr.big td.neg{color:#c2410c}' +
       '.t tr.tot td{background:#e6f6ef!important;font-weight:800;color:#0b1f4d;border-bottom:0}.st{display:inline-block;padding:1px 8px;border-radius:99px;font-size:9.5px;font-weight:700}.st.ok{background:#e6f6ef;color:#0f7a55}.st.hold{background:#fff4e0;color:#b45309}' +
       '.sb{display:inline-block;min-width:16px;padding:1px 4px;margin:1px;border-radius:5px;font-size:9.5px;font-weight:800;text-align:center}.sb.s1{background:#e3eefb;color:#0a6fb5}.sb.s2{background:#e3f4ec;color:#0f7a55}.wd{margin-bottom:10px;table-layout:fixed;page-break-inside:avoid}.wd th:first-child,.wd td:first-child{width:24%}.wd td,.wd th{padding:5px 6px}' +
       '.note{color:#4b5875;font-size:10px;margin:8px 0 0}.keep{page-break-inside:avoid;break-inside:avoid}' +
@@ -2393,9 +2778,9 @@
   var AK = { signin: ['Signed in', 't-ok'], signout: ['Signed out', 't-grey'], auto_signout: ['Auto signed out', 't-grey'], denied: ['Sign-in refused', 't-bad'],
     download: ['Download', 't-info'], view: ['Viewed document', 't-info'], add: ['Added', 't-ok'], edit: ['Edited', 't-warn'], delete: ['Deleted', 't-bad'] };
   var AREA = { auth: 'Sign in / out', signin: 'Sign in / out', trips: 'Trips', trip_charges: 'Charging', pilots: 'Pilots', pilot_documents: 'Pilot documents', pilot_doc_types: 'Document types',
-    coaches: 'Coaches', services: 'Services', charging_stations: 'Charging stations', station_prices: 'Unit prices', pilot_staff: 'People & roles', pay_settings: 'Pay day', pilot_adjustments: 'Bonuses & deductions', pilot_suggestions: 'Suggestions', toll_daily: 'Daily tolls', amenity_rates: 'Amenity budget' };
+    coaches: 'Coaches', services: 'Services', charging_stations: 'Charging stations', station_prices: 'Unit prices', pilot_staff: 'People & roles', pay_settings: 'Pay day', pilot_adjustments: 'Bonuses & deductions', pilot_suggestions: 'Suggestions', toll_daily: 'Daily tolls', amenity_rates: 'Amenity budget', pl_rates: 'P&L rates (GST, commission, maintenance)', expense_heads: 'Expense heads', fleet_expenses: 'Expenses', coach_loans: 'Loans', loan_emis: 'EMIs' };
   var AFIELD = { role: 'Role', email: 'Email', weekly_pay_day: 'Weekly pay day', monthly_pay_day: 'Monthly pay day', units: 'Units (kWh)', station_id: 'Station', name: 'Name', place: 'Place',
-    amount: 'Amount', reason: 'Reason', on_date: 'Date', doc_no: 'Number', expires_on: 'Expires on', trip_id: 'Trip', pilot_id: 'Pilot', has_number: 'Has a number', has_expiry: 'Has an expiry date', price: 'Unit price (₹ per kWh, excl. GST)', from_date: 'With effect from', note: 'Note', pay_cycle: 'Paid', status: 'Status', rate: 'Budget (₹ per passenger)' };
+    amount: 'Amount', reason: 'Reason', on_date: 'Date', doc_no: 'Number', expires_on: 'Expires on', trip_id: 'Trip', pilot_id: 'Pilot', has_number: 'Has a number', has_expiry: 'Has an expiry date', price: 'Unit price (₹ per kWh, excl. GST)', from_date: 'With effect from', note: 'Note', pay_cycle: 'Usually paid', status: 'Status', rate: 'Budget (₹ per passenger)' };
   function areaName(a) { return AREA[a] || a || '—'; }
   function istParts(ts) {
     var d = new Date(ts), o = { timeZone: 'Asia/Kolkata' };
@@ -2440,6 +2825,11 @@
     else if (a.area === 'charging_stations') what = 'Charging station ' + (r.name || '');
     else if (a.area === 'station_prices') what = 'Unit price ' + rate2(r.price) + ' per kWh at ' + ((ST(r.station_id) || {}).name || 'station') + ' with effect from ' + (r.from_date ? fmt(r.from_date, false, true) : '');
     else if (a.area === 'toll_daily') what = 'Tolls (wallet debit) ' + rate2(r.amount) + ' for ' + (r.on_date ? fmt(r.on_date, true, true) : '');
+    else if (a.area === 'pl_rates') what = (r.kind === 'maint' ? 'Vehicle Maintenance ' + rate2(r.value) + ' per km' : (r.kind === 'gst' ? 'GST ' : 'Booking commission ') + r.value + '%') + ' with effect from ' + (r.from_date ? fmt(r.from_date, false, true) : '');
+    else if (a.area === 'fleet_expenses') what = 'Expense ' + rate2(r.amount) + ' · ' + ((HD(r.head_id) || {}).name || 'head') + (r.on_date ? ' · ' + fmt(r.on_date, false, true) : '');
+    else if (a.area === 'expense_heads') what = 'Expense head ' + (r.name || '');
+    else if (a.area === 'coach_loans') what = 'Loan ' + (r.lender || '') + ' ' + rup(r.amount) + (r.coach_id ? ' · ' + ((C(r.coach_id) || {}).reg_no || '') : '');
+    else if (a.area === 'loan_emis') what = 'EMI ' + (r.due_date ? fmt(r.due_date, false, true) : '') + ' · interest ' + rate2(r.interest) + ', principal ' + rate2(r.principal);
     else if (a.area === 'amenity_rates') what = 'Amenity budget ' + rate2(r.rate) + ' per passenger with effect from ' + (r.from_date ? fmt(r.from_date, false, true) : '');
     else if (a.area === 'pilot_staff') what = 'Sign-in access for ' + (r.email || '') + (k === 'add' ? ' as ' + roleName(r.role) : '');
     else if (a.area === 'pay_settings') what = 'Pay day';
