@@ -1596,7 +1596,19 @@
   function plusMonths(s, n) { var y = +s.slice(0, 4), m = +s.slice(5, 7) - 1 + n, d = +s.slice(8); y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; var last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return y + '-' + pad(m + 1) + '-' + pad(Math.min(d, last)); }
   function expEnd(e) { return Number(e.spread_months) ? addDays(plusMonths(e.on_date, Number(e.spread_months)), -1) : e.on_date; }
   function expIn(e, f, t) { var e2 = expEnd(e); return Number(e.amount) * overlap(e.on_date, e2, f, t) / nDays(e.on_date, e2); }
-  function emiIn(m, f, t, k) { var a = monthStart(m.due_date), b = monthEnd(m.due_date); return Number(m[k]) * overlap(a, b, f, t) / nDays(a, b); }
+  // Interest is an expense as it builds up day by day: each EMI's interest covers the days after the previous EMI (or the
+  // loan start date) up to its due date, so a loan started on 20 Nov already carries interest for 20-30 Nov.
+  // Principal is loan repayment (cash flow), counted on the EMI's due date.
+  function emiInt(m, f, t) { var a = addDays(m.acc_from || addDays(plusMonths(m.due_date, -1), 0), 1), b = m.due_date; if (a > b) a = b; return Number(m.interest) * overlap(a, b, f, t) / nDays(a, b); }
+  function emiPrin(m, f, t) { return m.due_date >= f && m.due_date <= t ? Number(m.principal) : 0; }
+  function emiIn(m, f, t, k) { return k === 'interest' ? emiInt(m, f, t) : emiPrin(m, f, t); }
+  // Each EMI's interest period starts the day after the previous EMI of the same loan (the first one: the loan start date).
+  function emiPeriods(emis) {
+    var by = {}; emis.forEach(function (m) { (by[m.loan_id] = by[m.loan_id] || []).push(m); });
+    Object.keys(by).forEach(function (k) { var l = (S.loans || []).filter(function (x) { return String(x.id) === k; })[0], list = by[k].sort(function (a, b) { return a.due_date < b.due_date ? -1 : 1; });
+      list.forEach(function (m, i) { m.acc_from = i ? list[i - 1].due_date : l ? addDays(loanStart(l), -1) : plusMonths(m.due_date, -1); }); });
+    return emis;
+  }
   function spreadLabel(n) { n = Number(n); return !n ? 'Only this date' : n === 1 ? '1 month' : n + ' months'; }
   function loanLabel(l) { return loanName(l); }
   function loadFin() {
@@ -1608,7 +1620,7 @@
     ]).then(function (r) { S.rrates = r[0]; S.heads = r[1]; S.loans = r[2]; }, function () { S.noFin = true; S.rrates = []; S.heads = []; S.loans = []; });
   }
   function loadExp(to) { return qAll(function () { return sb.from('fleet_expenses').select('*').lte('on_date', to).order('on_date').order('id'); }); }
-  function loadEmis(from, to) { return qAll(function () { return sb.from('loan_emis').select('*').gte('due_date', monthStart(from)).lte('due_date', monthEnd(to)).order('due_date').order('id'); }); }
+  function loadEmis() { return qAll(function () { return sb.from('loan_emis').select('*').order('due_date').order('id'); }).then(emiPeriods); }
   function finGate(title) {
     if (!S.money) { location.hash = '#home'; return true; }
     if (S.noFin) { main.innerHTML = '<div class="row"><h2>' + title + '</h2></div>' + setupNote(title); return true; }
@@ -1840,7 +1852,7 @@
     // Dates still to come are left out (so far = up to today), so spread expenses and EMIs of future days are not counted yet.
     var soFar = to > today() && from <= today(); if (soFar) to = today();
     var nd = nDays(from, to);
-    return fresh(Promise.all([loadTrips(from, to), loadTolls(from, to), loadAdj(from, to), loadExp(to), loadEmis(from, to)])).then(function (r) {
+    return fresh(Promise.all([loadTrips(from, to), loadTolls(from, to), loadAdj(from, to), loadExp(to), loadEmis()])).then(function (r) {
       var all = r[0].filter(function (t) { return t.status === 'completed'; });
       return fresh(loadCharges(all)).then(function (ch) { return [all, r[1], r[2], r[3], r[4], ch]; });
     }).then(function (r) {
@@ -1852,7 +1864,7 @@
       // ----- one P&L for a set of trips + a share of fleet-wide costs over [f, t] -----
       // share(f, t) = this group's share of whole-fleet costs in those dates (1 = all; trips in group ÷ all trips otherwise).
       function build(tl, f, t, coachIds, share) {
-        var o = { maint: 0, noKm: 0, trips: tl.length, gross: 0, gst: 0, comm: 0, net: 0, nCol: 0, noG: 0, noC: 0, energy: 0, noPrice: 0, kwh: 0, pilot: 0, pw: 0, pm: 0, nw: {}, nm: {}, toll: 0, amen: 0, noPax: 0, head: {}, km: 0, nKm: 0, interest: 0, principal: 0 };
+        var o = { maint: 0, noKm: 0, trips: tl.length, gross: 0, gst: 0, comm: 0, net: 0, nCol: 0, noG: 0, noC: 0, energy: 0, noPrice: 0, kwh: 0, pilot: 0, pw: 0, pm: 0, nw: {}, nm: {}, toll: 0, amen: 0, noPax: 0, head: {}, km: 0, nKm: 0, interest: 0, principal: 0, intBy: {}, prinBy: {} };
         tl.forEach(function (x) {
           var n = netRev(x); if (n) { o.gross += n.gross; o.gst += n.gst; o.comm += n.comm; o.net += n.fare; o.nCol++; if (n.noG) o.noG++; if (n.noC) o.noC++; }
           (ch[x.id] || []).forEach(function (c) { var cc = chCost(c, x); o.kwh += Number(c.units) || 0; if (cc == null) o.noPrice++; else o.energy += cc; });
@@ -1865,7 +1877,8 @@
         adj.forEach(function (a) { if (a.on_date < f || a.on_date > t) return; var p = P(a.pilot_id), v = Number(a.amount) * share; if (p && cycOf(p) === 'monthly') o.pm += v; else o.pw += v; });
         o.pilot = o.pw + o.pm;
         exps.forEach(function (e) { var w = inG(e.coach_id); if (w) o.head[e.head_id] = (o.head[e.head_id] || 0) + expIn(e, f, t) * w; });
-        emis.forEach(function (m) { var l = loanOf[m.loan_id]; if (!l) return; var w = inG(l.coach_id); if (w) { o.interest += emiIn(m, f, t, 'interest') * w; o.principal += emiIn(m, f, t, 'principal') * w; } });
+        emis.forEach(function (m) { var l = loanOf[m.loan_id]; if (!l) return; var w = inG(l.coach_id); if (!w) return; var i = emiInt(m, f, t) * w, p = emiPrin(m, f, t) * w;
+          o.interest += i; o.principal += p; o.intBy[l.id] = (o.intBy[l.id] || 0) + i; o.prinBy[l.id] = (o.prinBy[l.id] || 0) + p; });
         var sumH = function (l) { return l.reduce(function (n, h) { return n + (o.head[h.id] || 0); }, 0); };
         o.opx = o.comm + o.energy + o.pilot + o.toll + o.amen + o.maint + sumH(oh); o.contrib = o.net - o.opx; o.mgmt = sumH(mh);
         o.ebitda = o.contrib - o.mgmt; o.pbdt = o.ebitda - o.interest; o.cash = o.pbdt - o.principal;
@@ -1885,6 +1898,9 @@
       var pk2 = function (v) { return tot.km ? (v < 0 ? '− ' : '') + rate2(Math.abs(v) / tot.km) : '—'; };
       var neg = function (v) { return v < 0 ? ' neg' : ''; };
       var L = function (label, v, cls, sub, minus) { return '<tr class="' + (cls || '') + '"><td>' + label + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</td><td class="r' + neg(v) + '">' + (minus && v ? '− ' + rup(v) : rupS(v)) + '</td><td class="r sub">' + pc(v) + '</td><td class="r sub">' + pt(v) + '</td><td class="r sub">' + pk2(v) + '</td></tr>'; };
+      // One line per loan (interest, and principal under cash flow), then the total.
+      var loanList = (S.loans || []).filter(function (l) { return tot.intBy[l.id] || tot.prinBy[l.id] || (l.active && loanStart(l) <= to && (!loanEnd(l) || loanEnd(l) >= from)); });
+      var loanLines = function (k, w) { return loanList.length > 1 ? loanList.map(function (l) { return L(w + ' · ' + esc(loanName(l)), tot[k][l.id] || 0, 'ind', esc(rup(l.amount) + ' at ' + pct2(l.rate_pct || 0) + ', started ' + fmt(loanStart(l), false, true)), true); }).join('') : ''; };
       var Hd = function (t) { return '<tr class="hd"><td colspan="5">' + t + '</td></tr>'; };
       var hRows = function (l, all) { return l.filter(function (h) { return all ? h.active || tot.head[h.id] : tot.head[h.id]; }).map(function (h) { return L(esc(h.name), tot.head[h.id] || 0, 'ind'); }).join(''); };
       var stm = '<table class="pl"><tr><th></th><th class="r">Amount</th><th class="r">% of net revenue</th><th class="r">Per trip</th><th class="r">Per km' + (tot.km ? '<div class="thn">' + kmS(Math.round(tot.km)) + ' km run</div>' : '') + '</th></tr>' +
@@ -1892,9 +1908,9 @@
         Hd('Operating expenses') + L('Booking commission', tot.comm, 'ind', 'Commission % of fare excluding GST') + L('Energy (charging)', tot.energy, 'ind', units(tot.kwh) + ' kWh × unit price (excl. GST)') + L('Pilot pay · weekly-paid pilots', tot.pw, 'ind', Object.keys(tot.nw).length + ' pilots at their weekly per-trip amount, with bonuses and deductions') + L('Pilot pay · monthly-paid pilots', tot.pm, 'ind', Object.keys(tot.nm).length + ' pilots at their monthly per-trip amount, with bonuses and deductions') + L('Tolls', tot.toll, 'ind', 'Daily FASTag wallet debits') + L('Amenities', tot.amen, 'ind', 'Passengers × amenity budget') + L('Vehicle Maintenance', tot.maint, 'ind', kmS(Math.round(tot.km)) + ' km run (odometer) × rate per km' + (tot.noKm ? ' · ' + tot.noKm + ' trips without readings' : '')) + hRows(oh) + L('Total operating expenses', tot.opx, 'sum') +
         L('Contribution (after operating expenses)', tot.contrib, 'sum2') +
         Hd('Management expenses') + hRows(mh, true) + L('Total management expenses', tot.mgmt, 'sum') +
-        L('EBITDA', tot.ebitda, 'big', 'Before interest, depreciation and tax') + L('Less interest on loans', tot.interest, 'ind', 'Interest part of EMIs', true) +
+        L('EBITDA', tot.ebitda, 'big', 'Before interest, depreciation and tax') + loanLines('intBy', 'Interest') + L('Less interest on loans', tot.interest, loanList.length > 1 ? 'sum' : 'ind', 'Interest builds up day by day from each loan\'s start date', true) +
         L('Profit before depreciation and tax', tot.pbdt, 'big') +
-        Hd('Cash flow (not an expense)') + L('Loan principal repaid', tot.principal, 'ind', 'Principal part of EMIs', true) + L('Cash left after full EMI', tot.cash, 'sum') + '</table>';
+        Hd('Cash flow (not an expense)') + loanLines('prinBy', 'Principal') + L('Loan principal repaid', tot.principal, loanList.length > 1 ? 'sum' : 'ind', 'Principal part of EMIs due in these dates', true) + L('Cash left after full EMI', tot.cash, 'sum') + '</table>';
       var mcols = '<th class="r">Trips</th><th class="r">Net revenue</th><th class="r">Operating expenses</th><th class="r">Management</th><th class="r">EBITDA</th><th class="r">Interest</th><th class="r">PBDT</th><th class="r">Principal</th><th class="r">Cash after EMI</th></tr>';
       var mcell = function (o) { return '<td class="r">' + o.trips + '</td><td class="r">' + rup(o.net) + '</td><td class="r">' + rup(o.opx) + '</td><td class="r">' + rup(o.mgmt) + '</td><td class="r' + neg(o.ebitda) + '"><b>' + rupS(o.ebitda) + '</b></td><td class="r">' + rup(o.interest) + '</td><td class="r' + neg(o.pbdt) + '"><b>' + rupS(o.pbdt) + '</b></td><td class="r">' + rup(o.principal) + '</td><td class="r' + neg(o.cash) + '">' + rupS(o.cash) + '</td>'; };
       var perHtml = '<table><tr><th>' + (by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month') + '</th>' + mcols + periods.map(function (o) { return '<tr><td class="nw">' + esc(o.label) + '</td>' + mcell(o) + '</tr>'; }).join('') + '<tr class="total"><td>Total</td>' + mcell(tot) + '</tr></table>';
@@ -1910,7 +1926,7 @@
       if (!(S.rrates || []).some(function (r) { return r.kind === 'maint'; })) W.push('No Vehicle Maintenance rate yet.' + (S.admin ? ' Add it in <a href="#maint">Masters &gt; Vehicle Maintenance Rate</a>.' : ''));
       if (tot.noPax) W.push(tot.noPax + ' trip' + (tot.noPax > 1 ? 's have' : ' has') + ' no seats left over entered, so amenities are not counted.');
       if (!(S.loans || []).length) W.push('No loans entered yet, so interest and principal are zero. ' + (S.admin ? 'Add them in <a href="#loans">Operations &gt; Loans &amp; EMI</a>.' : ''));
-      var note = 'Net revenue = collection less GST. Booking commission = commission % of the fare excluding GST, counted as a cost. Both rates come from Masters > GST & Commission. Per km = amount ÷ odometer km run (the same km as Vehicle Maintenance). Pilot pay uses each pilot\'s weekly or monthly per-trip amount, as set in Masters > Pilots (Usually paid). Expenses spread over months count only their share in these dates; each EMI is spread over the days of its month. ' + 'Vehicle Maintenance = odometer km run × the rate per km (Masters > Vehicle Maintenance Rate). ' + 'Depreciation and tax are not included.';
+      var note = 'Net revenue = collection less GST. Booking commission = commission % of the fare excluding GST, counted as a cost. Both rates come from Masters > GST & Commission. Per km = amount ÷ odometer km run (the same km as Vehicle Maintenance). Pilot pay uses each pilot\'s weekly or monthly per-trip amount, as set in Masters > Pilots (Usually paid). Expenses spread over months count only their share in these dates; interest on loans builds up day by day from each loan\'s start date (each EMI\'s interest covers the days since the previous EMI); principal counts on the EMI due date. ' + 'Vehicle Maintenance = odometer km run × the rate per km (Masters > Vehicle Maintenance Rate). ' + 'Depreciation and tax are not included.';
       var any = tot.trips || tot.opx || tot.mgmt || tot.interest;
       var h = '<div class="row"><h2>Profit &amp; Loss</h2><span class="sp"></span>' + rangeBar('pl', from, O.to, presetsPL()) + '</div>' +
         '<div class="row"><span class="sp"></span>' +
@@ -1927,7 +1943,11 @@
       var flt = [], r2 = function (v) { return Math.round(v * 100) / 100; };
       var lines = function (o) { var l = [['Revenue'], ['Collection (incl. commission and GST)', r2(o.gross)], ['Less GST', r2(-o.gst)], ['Net revenue (excluding GST)', r2(o.net)], [], ['Operating expenses'], ['Booking commission', r2(o.comm)], ['Energy (charging)', r2(o.energy)], ['Pilot pay - weekly-paid pilots', r2(o.pw)], ['Pilot pay - monthly-paid pilots', r2(o.pm)], ['Tolls', r2(o.toll)], ['Amenities', r2(o.amen)], ['Vehicle Maintenance (km x rate per km)', r2(o.maint)]];
         oh.forEach(function (hh) { if (o.head[hh.id]) l.push([hh.name, r2(o.head[hh.id])]); }); l.push(['Total operating expenses', r2(o.opx)], ['Contribution (after operating expenses)', r2(o.contrib)], [], ['Management expenses']);
-        mh.forEach(function (hh) { if (hh.active || o.head[hh.id]) l.push([hh.name, r2(o.head[hh.id] || 0)]); }); l.push(['Total management expenses', r2(o.mgmt)], [], ['EBITDA', r2(o.ebitda)], ['Less interest on loans', r2(-o.interest)], ['Profit before depreciation and tax', r2(o.pbdt)], [], ['Cash flow'], ['Loan principal repaid', r2(-o.principal)], ['Cash left after full EMI', r2(o.cash)]); return l; };
+        mh.forEach(function (hh) { if (hh.active || o.head[hh.id]) l.push([hh.name, r2(o.head[hh.id] || 0)]); }); l.push(['Total management expenses', r2(o.mgmt)], [], ['EBITDA', r2(o.ebitda)], ['Less interest on loans', r2(-o.interest)]);
+        (S.loans || []).forEach(function (ln) { if (o.intBy[ln.id]) l.push(['  Interest - ' + loanName(ln), r2(-o.intBy[ln.id])]); });
+        l.push(['Profit before depreciation and tax', r2(o.pbdt)], [], ['Cash flow'], ['Loan principal repaid', r2(-o.principal)]);
+        (S.loans || []).forEach(function (ln) { if (o.prinBy[ln.id]) l.push(['  Principal - ' + loanName(ln), r2(-o.prinBy[ln.id])]); });
+        l.push(['Cash left after full EMI', r2(o.cash)]); return l; };
       $('pl-dl').onclick = function () {
         var out = [['Profit & Loss (before depreciation and tax) · ' + rangeLabel(from, to) + (flt.length ? ' · ' + flt.join(' · ') : '')], ['Generated on ' + genStamp() + ' by ' + S.email], [note], [], ['Line', 'Amount (Rs)']].concat(lines(tot));
         var hd = ['Trips', 'Net revenue (Rs)', 'Operating expenses (Rs)', 'Management (Rs)', 'EBITDA (Rs)', 'Interest (Rs)', 'PBDT (Rs)', 'Principal (Rs)', 'Cash after EMI (Rs)'], ln = function (o, k) { return [k, o.trips, r2(o.net), r2(o.opx), r2(o.mgmt), r2(o.ebitda), r2(o.interest), r2(o.pbdt), r2(o.principal), r2(o.cash)]; };
