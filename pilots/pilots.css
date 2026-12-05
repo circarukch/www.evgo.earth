@@ -354,3 +354,12 @@ td.wr{white-space:normal;min-width:150px}
 table.ds td.dsd{vertical-align:top;white-space:nowrap;border-right:1px solid var(--line)}
 table.ds tr.dsf td{border-top:2px solid var(--line)}
 table.ds tr.dst td{background:var(--tint);font-weight:700;color:var(--navy)}
+/* Settings > Who can sign in?: Admin edits a name or email in place */
+.st-ed input{width:100%;min-width:180px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;font:inherit}
+.st-ed td{vertical-align:top}
+.st-ed .err{margin:6px 0 0}
+.st-nm{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.st-edb{padding:1px 7px;font-size:.75rem;opacity:.85}
+.st-ed.st-msg td{padding-top:0;border-top:0;white-space:normal}
+.st-ed.st-msg .err:empty{display:none}
+.st-ed.st-msg .sub{margin:4px 0 0;max-width:560px}
