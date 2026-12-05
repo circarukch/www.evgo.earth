@@ -2,14 +2,15 @@
 -- Safe to run again: it only adds what is missing and never deletes data.
 --
 -- Who can see anything: only emails listed in public.pilot_staff.
--- Roles: admin, executive (Command Center Executive) and shareholder (Share Holder: view only, can't add, edit or delete).
+-- Roles: admin, executive (Command Center Executive), shareholder (Share Holder) and auditor (Auditor).
+-- Share Holders and Auditors are view only: they can't add, edit or delete (they can still send Suggestions).
 -- Anyone else who signs in (for example a Download Center visitor) sees nothing.
 
 -- 0. Staff list --------------------------------------------------------------
 create table if not exists public.pilot_staff (
   email      text primary key check (email = lower(email)),
   full_name  text,
-  role       text not null default 'executive' check (role in ('admin', 'executive', 'shareholder')),
+  role       text not null default 'executive' check (role in ('admin', 'executive', 'shareholder', 'auditor')),
   active     boolean not null default true,
   created_at timestamptz not null default now()
 );
@@ -35,8 +36,10 @@ begin
            where conrelid = 'public.pilot_staff'::regclass and contype = 'c' and pg_get_constraintdef(oid) ilike '%role%' loop
     execute format('alter table public.pilot_staff drop constraint %I', c);
   end loop;
-  alter table public.pilot_staff add constraint pilot_staff_role_check check (role in ('admin', 'executive', 'shareholder'));
+  alter table public.pilot_staff add constraint pilot_staff_role_check check (role in ('admin', 'executive', 'shareholder', 'auditor'));
 end $$;
+-- 5 Dec 2026: Auditors (role 'auditor') work exactly like Share Holders: see everything, cannot add, edit or delete.
+-- (The block above already allows the name.) pilot_can_write() below leaves them out, so the database refuses their changes.
 
 -- Admins and Command Center Executives can add and change data. Share Holders can only look.
 create or replace function public.pilot_can_write() returns boolean
@@ -632,7 +635,7 @@ grant select on public.pilot_activity to authenticated;
 grant select, insert on public.pilot_activity to service_role;
 
 -- 13. Suggestions (4 Dec 2026) ---------------------------------------------------------
--- Anyone who can sign in (Admin, Command Center Executive, Share Holder) can suggest a new feature or a change.
+-- Anyone who can sign in (Admin, Command Center Executive, Share Holder, Auditor) can suggest a new feature or a change.
 -- Only the Admin can accept or reject a suggestion (with an optional reason), tick it as executed, or switch it
 -- between Pending, Accepted, Rejected and Executed at any time.
 -- Nobody can edit someone's words or delete a suggestion. Every add and status change goes to the Activity Log.

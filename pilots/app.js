@@ -202,8 +202,8 @@
       S.pilots = r[0]; S.coaches = r[1]; S.services = r[2]; S.staff = r[3]; S.settings = r[4][0] || { weekly_rate: 350, monthly_rate: 450, weekly_pay_day: 1, monthly_pay_day: 1 };
       var me = S.staff.filter(function (s) { return s.email === S.email; })[0];
       S.admin = !!(me && me.role === 'admin');
-      // Share Holders see everything but cannot add, edit or delete (the database enforces this too).
-      S.ro = !!(me && me.role === 'shareholder');
+      // Share Holders and Auditors see everything but cannot add, edit or delete (the database enforces this too).
+      S.ro = !!(me && (me.role === 'shareholder' || me.role === 'auditor'));
       document.body.classList.toggle('ro', S.ro);
       document.body.classList.toggle('noadm', !S.admin); // Settings tab is for admins only
       // Money pages (GST & Commission, Expenses, Loans & EMI, Profit & Loss): only the Admin enters; everyone else views.
@@ -212,7 +212,7 @@
       return S.money ? loadFin() : null;
     });
   }
-  function roleName(r) { return r === 'admin' ? 'Admin' : r === 'shareholder' ? 'Share Holder' : 'Command Center Executive'; }
+  function roleName(r) { return r === 'admin' ? 'Admin' : r === 'shareholder' ? 'Share Holder' : r === 'auditor' ? 'Auditor' : 'Command Center Executive'; }
   function loadTrips(from, to) {
     return qAll(function () { return sb.from('trips').select('*').gte('travel_date', from).lte('travel_date', to).order('travel_date').order('id'); });
   }
@@ -457,7 +457,7 @@
     var v = m[1] === 'slip' ? 'pay' : views[m[1]] ? m[1] : 'home';
     if (!S.admin && (v === 'settings' || v === 'activity')) v = 'home';
     // Settings and Activity Log are for admins only
-    if (S.ro && v === 'add') { v = 'trips'; m = []; } // Share Holders: view only, no adding or editing trips
+    if (S.ro && v === 'add') { v = 'trips'; m = []; } // Share Holders and Auditors: view only, no adding or editing trips
     document.querySelectorAll('#tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
     navSync(); S.dirty = false;
     main.innerHTML = '<p class="empty">Loading…</p>';
@@ -2711,7 +2711,7 @@
   }
 
   // ---------- Suggestions ----------
-  // Everyone who can sign in (Share Holders too) can suggest a new feature or a change. Only the Admin accepts or
+  // Everyone who can sign in (Share Holders and Auditors too) can suggest a new feature or a change. Only the Admin accepts or
   // rejects (with an optional reason) and ticks Executed. Nobody can edit or delete a suggestion; the database enforces this.
   var SGS = { pending: ['Pending', 't-warn'], accepted: ['Accepted', 't-info'], rejected: ['Rejected', 't-bad'], executed: ['Executed', 't-ok'] };
   var SGK = { feature: 'New feature', change: 'Change to something' };
@@ -2807,10 +2807,10 @@
       '<div class="setrow"><label for="s-md">Monthly pay day</label><select id="s-md"' + dis + '>' + mdOpts.join('') + '</select></div>' +
       (S.admin ? '<button class="btn" id="s-save" style="margin-top:14px">Save pay day</button>' : '') + '</div>' +
       '<div class="card"><h3>Who can sign in?</h3><div class="scroll"><table><tr><th>Email</th><th>Name</th><th>Role</th><th></th></tr>' +
-      S.staff.map(function (s) { return '<tr><td>' + esc(s.email) + '</td><td>' + esc(s.full_name || '') + '</td><td>' + (s.active && S.admin && s.email !== S.email ? '<select class="rolesel" data-role="' + esc(s.email) + '" aria-label="Role of ' + esc(s.email) + '">' + [['executive', 'CC Executive'], ['shareholder', 'Share Holder'], ['admin', 'Admin']].map(function (o) { return '<option value="' + o[0] + '"' + (s.role === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' : s.active ? (s.role === 'admin' ? '<span class="tag t-info">Admin</span>' : s.role === 'shareholder' ? '<span class="tag t-grey">Share Holder · view only</span>' : 'Command Center Executive') : '<span class="tag t-grey">Removed</span>') + '</td><td>' + (S.admin && s.email !== S.email ? '<button class="iconbtn" data-staff="' + esc(s.email) + '" data-on="' + (s.active ? 0 : 1) + '">' + (s.active ? 'Remove' : 'Restore') + '</button>' : '') + '</td></tr>'; }).join('') + '</table></div>' +
+      S.staff.map(function (s) { return '<tr><td>' + esc(s.email) + '</td><td>' + esc(s.full_name || '') + '</td><td>' + (s.active && S.admin && s.email !== S.email ? '<select class="rolesel" data-role="' + esc(s.email) + '" aria-label="Role of ' + esc(s.email) + '">' + [['executive', 'CC Executive'], ['shareholder', 'Share Holder'], ['auditor', 'Auditor'], ['admin', 'Admin']].map(function (o) { return '<option value="' + o[0] + '"' + (s.role === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' : s.active ? (s.role === 'admin' ? '<span class="tag t-info">Admin</span>' : s.role === 'shareholder' ? '<span class="tag t-grey">Share Holder · view only</span>' : s.role === 'auditor' ? '<span class="tag t-grey">Auditor · view only</span>' : 'Command Center Executive') : '<span class="tag t-grey">Removed</span>') + '</td><td>' + (S.admin && s.email !== S.email ? '<button class="iconbtn" data-staff="' + esc(s.email) + '" data-on="' + (s.active ? 0 : 1) + '">' + (s.active ? 'Remove' : 'Restore') + '</button>' : '') + '</td></tr>'; }).join('') + '</table></div>' +
       (S.admin ? '<form id="sf" class="form" style="margin-top:12px;grid-template-columns:1fr 1fr" novalidate><div><label for="sf-e">Email</label><input id="sf-e" type="email"></div><div><label for="sf-n">Name</label><input id="sf-n"></div>' +
-        '<div><label for="sf-r">Role</label><select id="sf-r"><option value="executive">Command Center Executive</option><option value="shareholder">Share Holder (view only)</option><option value="admin">Admin</option></select></div><div style="align-self:end"><button class="btn g">Add person</button></div><p class="err full" id="sf-err"></p></form>' +
-        '<p class="sub"><b>Command Center Executives</b> can add and edit trips, pilots, charging, bonuses and deductions, and add coaches, services and stations. <b>Share Holders</b> can see every tab and download Excel and PDF reports, but cannot add, edit or delete anything. <b>Admins</b> can do everything, including editing, stopping or deleting coaches and services, deleting trips, and changing the pay day and who can sign in.</p>' : '') + '</div></div>';
+        '<div><label for="sf-r">Role</label><select id="sf-r"><option value="executive">Command Center Executive</option><option value="shareholder">Share Holder (view only)</option><option value="auditor">Auditor (view only)</option><option value="admin">Admin</option></select></div><div style="align-self:end"><button class="btn g">Add person</button></div><p class="err full" id="sf-err"></p></form>' +
+        '<p class="sub"><b>Command Center Executives</b> can add and edit trips, pilots, charging, bonuses and deductions, and add coaches, services and stations. <b>Share Holders</b> and <b>Auditors</b> can see every tab and download Excel and PDF reports, but cannot add, edit or delete anything. <b>Admins</b> can do everything, including editing, stopping or deleting coaches and services, deleting trips, and changing the pay day and who can sign in.</p>' : '') + '</div></div>';
     main.innerHTML = h;
     if ($('s-save')) $('s-save').onclick = function () {
       after(sb.from('pay_settings').update({ weekly_pay_day: +$('s-wd').value, monthly_pay_day: +$('s-md').value, updated_by: S.email, updated_at: new Date().toISOString() }).eq('id', 1).select(), 'Pay day saved');
