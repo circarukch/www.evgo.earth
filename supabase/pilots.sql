@@ -887,11 +887,12 @@ create policy "admin delete" on public.amenity_rates for delete to authenticated
 -- Adds new tables only; existing trips, coaches and all other data are untouched.
 -- Who: only the Admin adds, corrects or removes these. Everyone else who can sign in (Command Center Executives,
 --   Share Holders) can see them (view only).
--- revenue_rates  = GST % and booking commission %, each with its own "with effect from" dates (kind 'gst' or
---                  'commission'). The trip collection includes both. GST = collection - collection / (1 + GST %);
---                  booking commission = commission % of the fare excluding GST, shown as a cost of its own.
--- expense_heads  = the list of expense types, each either 'operating' (maintenance, tyres, insurance, permits and
---                  road tax, cleaning...) or 'management' (salaries, office rent...). The Admin can add more.
+-- pl_rates       = dated rates for the Profit & Loss, each kind with its own "with effect from" dates:
+--                  'gst' = GST % included in the collection (GST = collection - collection / (1 + GST %));
+--                  'commission' = booking commission % of the fare excluding GST, shown as a cost of its own;
+--                  'maint' = Vehicle Maintenance in Rs per km: odometer km run (all coaches) x this rate.
+-- expense_heads  = the list of expense types, each either 'management' (salaries, office rent...) or 'operating'.
+--                  Vehicle running upkeep is the Vehicle Maintenance rate per km, so no operating heads to start.
 -- fleet_expenses = each bill or payment: date, head, coach (empty = whole fleet / office), amount as paid.
 --                  spread_months: 0 = counts on its date only; 1, 3, 6, 12... = spread evenly over that many months
 --                  from its date (for example a yearly insurance premium spread over 12 months).
@@ -899,16 +900,16 @@ create policy "admin delete" on public.amenity_rates for delete to authenticated
 -- loan_emis      = each month's EMI split into interest and principal (from the lender's schedule). Interest is an
 --                  expense in the Profit & Loss; principal is loan repayment, shown separately under cash flow.
 
-create table if not exists public.revenue_rates (
+create table if not exists public.pl_rates (
   id          bigint generated always as identity primary key,
-  kind        text not null check (kind in ('gst', 'commission')),
+  kind        text not null check (kind in ('gst', 'commission', 'maint')),
   from_date   date not null,
-  pct         numeric(5,2) not null check (pct >= 0 and pct <= 50),
+  value       numeric(8,2) not null check (value >= 0 and value < 10000 and (kind = 'maint' or value <= 50)),
   note        text check (note is null or length(note) <= 200),
   created_by  text default lower(auth.jwt() ->> 'email'),
   created_at  timestamptz not null default now()
 );
-create unique index if not exists revenue_rates_uq on public.revenue_rates (kind, from_date);
+create unique index if not exists pl_rates_uq on public.pl_rates (kind, from_date);
 
 create table if not exists public.expense_heads (
   id          bigint generated always as identity primary key,
@@ -987,7 +988,7 @@ create trigger a_loan_emis_stamp before insert or update on public.loan_emis for
 do $$
 declare t text;
 begin
-  foreach t in array array['revenue_rates', 'expense_heads', 'fleet_expenses', 'coach_loans', 'loan_emis'] loop
+  foreach t in array array['pl_rates', 'expense_heads', 'fleet_expenses', 'coach_loans', 'loan_emis'] loop
     execute format('drop trigger if exists z_activity on public.%I', t);
     execute format('create trigger z_activity after insert or update or delete on public.%I for each row execute function public.pilot_activity_track()', t);
     execute format('alter table public.%I enable row level security', t);
@@ -1007,14 +1008,17 @@ end $$;
 -- Expense heads are never deleted from the portal (only switched off), so old expenses keep their head.
 drop policy if exists "admin delete" on public.expense_heads;
 
--- Starting list of expense heads (added only if missing; the Admin can add, rename or switch off heads later).
+-- Starting list of management expense heads (added only if missing; the Admin can add or switch off heads later).
 insert into public.expense_heads (name, kind, sort) values
-  ('Maintenance & repairs', 'operating', 10), ('Tyres', 'operating', 20), ('Insurance', 'operating', 30),
-  ('Permits & road tax', 'operating', 40), ('Cleaning', 'operating', 50), ('Other operating', 'operating', 90),
   ('Salaries (office & management)', 'management', 110), ('Office rent', 'management', 120),
   ('Office electricity, phone & internet', 'management', 130), ('Travel & conveyance', 'management', 140),
   ('Professional & bank charges', 'management', 150), ('Other management', 'management', 190)
 on conflict do nothing;
+-- Starting Vehicle Maintenance rate: Rs 5 per km from 1 Nov 2026, added only the first time (when there is no
+-- maintenance rate at all). The Admin changes it later by adding a new rate with its own "with effect from" date.
+insert into public.pl_rates (kind, from_date, value, note)
+select 'maint', date '2026-11-01', 5, 'Starting rate'
+where not exists (select 1 from public.pl_rates where kind = 'maint');
 
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
