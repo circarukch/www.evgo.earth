@@ -1598,9 +1598,11 @@
   function expIn(e, f, t) { var e2 = expEnd(e); return Number(e.amount) * overlap(e.on_date, e2, f, t) / nDays(e.on_date, e2); }
   // Interest is an expense as it builds up day by day: each EMI's interest covers the days after the previous EMI (or the
   // loan start date) up to its due date, so a loan started on 20 Nov already carries interest for 20-30 Nov.
-  // Principal is loan repayment (cash flow), counted on the EMI's due date.
-  function emiInt(m, f, t) { var a = addDays(m.acc_from || addDays(plusMonths(m.due_date, -1), 0), 1), b = m.due_date; if (a > b) a = b; return Number(m.interest) * overlap(a, b, f, t) / nDays(a, b); }
-  function emiPrin(m, f, t) { return m.due_date >= f && m.due_date <= t ? Number(m.principal) : 0; }
+  // Principal is loan repayment (cash flow, not an expense).
+  // Principal is spread the same way, so every day carries its share and each month adds up to its EMIs.
+  function emiPart(m, f, t, k) { var a = addDays(m.acc_from || plusMonths(m.due_date, -1), 1), b = m.due_date; if (a > b) a = b; return Number(m[k]) * overlap(a, b, f, t) / nDays(a, b); }
+  function emiInt(m, f, t) { return emiPart(m, f, t, 'interest'); }
+  function emiPrin(m, f, t) { return emiPart(m, f, t, 'principal'); }
   function emiIn(m, f, t, k) { return k === 'interest' ? emiInt(m, f, t) : emiPrin(m, f, t); }
   // Each EMI's interest period starts the day after the previous EMI of the same loan (the first one: the loan start date).
   function emiPeriods(emis) {
@@ -1910,7 +1912,7 @@
         Hd('Management expenses') + hRows(mh, true) + L('Total management expenses', tot.mgmt, 'sum') +
         L('EBITDA', tot.ebitda, 'big', 'Before interest, depreciation and tax') + loanLines('intBy', 'Interest') + L('Less interest on loans', tot.interest, loanList.length > 1 ? 'sum' : 'ind', 'Interest builds up day by day from each loan\'s start date', true) +
         L('Profit before depreciation and tax', tot.pbdt, 'big') +
-        Hd('Cash flow (not an expense)') + loanLines('prinBy', 'Principal') + L('Loan principal repaid', tot.principal, loanList.length > 1 ? 'sum' : 'ind', 'Principal part of EMIs due in these dates', true) + L('Cash left after full EMI', tot.cash, 'sum') + '</table>';
+        Hd('Cash flow (not an expense)') + loanLines('prinBy', 'Principal') + L('Loan principal repaid', tot.principal, loanList.length > 1 ? 'sum' : 'ind', 'Principal builds up day by day, like interest', true) + L('Cash left after full EMI', tot.cash, 'sum') + '</table>';
       var mcols = '<th class="r">Trips</th><th class="r">Net revenue</th><th class="r">Operating expenses</th><th class="r">Management</th><th class="r">EBITDA</th><th class="r">Interest</th><th class="r">PBDT</th><th class="r">Principal</th><th class="r">Cash after EMI</th></tr>';
       var mcell = function (o) { return '<td class="r">' + o.trips + '</td><td class="r">' + rup(o.net) + '</td><td class="r">' + rup(o.opx) + '</td><td class="r">' + rup(o.mgmt) + '</td><td class="r' + neg(o.ebitda) + '"><b>' + rupS(o.ebitda) + '</b></td><td class="r">' + rup(o.interest) + '</td><td class="r' + neg(o.pbdt) + '"><b>' + rupS(o.pbdt) + '</b></td><td class="r">' + rup(o.principal) + '</td><td class="r' + neg(o.cash) + '">' + rupS(o.cash) + '</td>'; };
       var perHtml = '<table><tr><th>' + (by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month') + '</th>' + mcols + periods.map(function (o) { return '<tr><td class="nw">' + esc(o.label) + '</td>' + mcell(o) + '</tr>'; }).join('') + '<tr class="total"><td>Total</td>' + mcell(tot) + '</tr></table>';
@@ -1926,7 +1928,7 @@
       if (!(S.rrates || []).some(function (r) { return r.kind === 'maint'; })) W.push('No Vehicle Maintenance rate yet.' + (S.admin ? ' Add it in <a href="#maint">Masters &gt; Vehicle Maintenance Rate</a>.' : ''));
       if (tot.noPax) W.push(tot.noPax + ' trip' + (tot.noPax > 1 ? 's have' : ' has') + ' no seats left over entered, so amenities are not counted.');
       if (!(S.loans || []).length) W.push('No loans entered yet, so interest and principal are zero. ' + (S.admin ? 'Add them in <a href="#loans">Operations &gt; Loans &amp; EMI</a>.' : ''));
-      var note = 'Net revenue = collection less GST. Booking commission = commission % of the fare excluding GST, counted as a cost. Both rates come from Masters > GST & Commission. Per km = amount ÷ odometer km run (the same km as Vehicle Maintenance). Pilot pay uses each pilot\'s weekly or monthly per-trip amount, as set in Masters > Pilots (Usually paid). Expenses spread over months count only their share in these dates; interest on loans builds up day by day from each loan\'s start date (each EMI\'s interest covers the days since the previous EMI); principal counts on the EMI due date. ' + 'Vehicle Maintenance = odometer km run × the rate per km (Masters > Vehicle Maintenance Rate). ' + 'Depreciation and tax are not included.';
+      var note = 'Net revenue = collection less GST. Booking commission = commission % of the fare excluding GST, counted as a cost. Both rates come from Masters > GST & Commission. Per km = amount ÷ odometer km run (the same km as Vehicle Maintenance). Pilot pay uses each pilot\'s weekly or monthly per-trip amount, as set in Masters > Pilots (Usually paid). Expenses spread over months count only their share in these dates; interest on loans builds up day by day from each loan\'s start date (each EMI\'s interest covers the days since the previous EMI); principal is spread the same way. ' + 'Vehicle Maintenance = odometer km run × the rate per km (Masters > Vehicle Maintenance Rate). ' + 'Depreciation and tax are not included.';
       var any = tot.trips || tot.opx || tot.mgmt || tot.interest;
       var h = '<div class="row"><h2>Profit &amp; Loss</h2><span class="sp"></span>' + rangeBar('pl', from, O.to, presetsPL()) + '</div>' +
         '<div class="row"><span class="sp"></span>' +
