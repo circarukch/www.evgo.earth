@@ -348,3 +348,4 @@ table.pl td.sub{max-width:none}
 tr.off td{color:var(--muted)}
 @media(max-width:640px){table.pl td:first-child{min-width:150px}table.pl th:nth-child(4),table.pl td:nth-child(4),table.pl th:nth-child(5),table.pl td:nth-child(5){display:none}}
 td.wr{white-space:normal;min-width:150px}
+.lncalc{display:flex;flex-wrap:wrap;gap:8px 22px;margin:12px 0 0;padding:10px 12px;background:#f4f7fb;border-radius:10px;font-size:.9rem}.lncalc b{color:var(--navy)}tr.fut td{color:var(--muted)}
