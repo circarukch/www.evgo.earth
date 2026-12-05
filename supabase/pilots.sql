@@ -883,6 +883,144 @@ create policy "admin update" on public.amenity_rates for update to authenticated
 drop policy if exists "admin delete" on public.amenity_rates;
 create policy "admin delete" on public.amenity_rates for delete to authenticated using (public.pilot_is_admin());
 
+-- 18. Profit & Loss: expenses, coach loans (EMI) and GST / commission (5 Dec 2026) ----------------------------
+-- Adds new tables only; existing trips, coaches and all other data are untouched.
+-- Who: only the Admin adds, corrects or removes these. Share Holders can see them (view only).
+--   Command Center Executives do not see money pages (salaries and loans), and the database blocks them too.
+-- revenue_rates  = GST % and booking commission %, with effect from a date. The trip collection includes both, so
+--                  Net revenue = collection / (1 + GST %) - commission % of that fare excluding GST.
+-- expense_heads  = the list of expense types, each either 'operating' (maintenance, tyres, insurance, permits and
+--                  road tax, cleaning...) or 'management' (salaries, office rent...). The Admin can add more.
+-- fleet_expenses = each bill or payment: date, head, coach (empty = whole fleet / office), amount as paid.
+--                  spread_months: 0 = counts on its date only; 1, 3, 6, 12... = spread evenly over that many months
+--                  from its date (for example a yearly insurance premium spread over 12 months).
+-- coach_loans    = one line per loan (usually one per coach): lender, loan amount, interest rate, EMI, first EMI date.
+-- loan_emis      = each month's EMI split into interest and principal (from the lender's schedule). Interest is an
+--                  expense in the Profit & Loss; principal is loan repayment, shown separately under cash flow.
+create or replace function public.pilot_sees_money() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.pilot_staff s
+                 where s.active and s.role in ('admin', 'shareholder') and s.email = lower(coalesce(auth.jwt() ->> 'email', '')));
+$$;
+grant execute on function public.pilot_sees_money() to authenticated;
+
+create table if not exists public.revenue_rates (
+  id              bigint generated always as identity primary key,
+  from_date       date not null,
+  gst_pct         numeric(5,2) not null check (gst_pct >= 0 and gst_pct <= 50),
+  commission_pct  numeric(5,2) not null check (commission_pct >= 0 and commission_pct <= 50),
+  note            text check (note is null or length(note) <= 200),
+  created_by      text default lower(auth.jwt() ->> 'email'),
+  created_at      timestamptz not null default now()
+);
+create unique index if not exists revenue_rates_date_uq on public.revenue_rates (from_date);
+
+create table if not exists public.expense_heads (
+  id          bigint generated always as identity primary key,
+  name        text not null check (length(btrim(name)) between 1 and 60),
+  kind        text not null check (kind in ('operating', 'management')),
+  active      boolean not null default true,
+  sort        smallint not null default 100,
+  created_at  timestamptz not null default now()
+);
+create unique index if not exists expense_heads_name_uq on public.expense_heads (lower(name));
+
+create table if not exists public.fleet_expenses (
+  id             bigint generated always as identity primary key,
+  on_date        date not null,
+  head_id        bigint not null references public.expense_heads (id),
+  coach_id       bigint references public.coaches (id),
+  amount         numeric(12,2) not null check (amount > 0 and amount < 100000000),
+  spread_months  smallint not null default 0 check (spread_months between 0 and 60),
+  description    text check (description is null or length(description) <= 300),
+  bill_no        text check (bill_no is null or length(bill_no) <= 60),
+  created_by     text default lower(auth.jwt() ->> 'email'),
+  created_at     timestamptz not null default now(),
+  updated_by     text,
+  updated_at     timestamptz
+);
+create index if not exists fleet_expenses_date_ix on public.fleet_expenses (on_date);
+
+create table if not exists public.coach_loans (
+  id           bigint generated always as identity primary key,
+  coach_id     bigint references public.coaches (id),
+  lender       text not null check (length(btrim(lender)) between 1 and 80),
+  loan_no      text check (loan_no is null or length(loan_no) <= 60),
+  amount       numeric(14,2) not null check (amount > 0),
+  rate_pct     numeric(6,3) check (rate_pct is null or (rate_pct >= 0 and rate_pct < 60)),
+  months       smallint check (months is null or months between 1 and 360),
+  emi          numeric(12,2) check (emi is null or emi > 0),
+  first_emi    date not null,
+  active       boolean not null default true,
+  note         text check (note is null or length(note) <= 200),
+  created_by   text default lower(auth.jwt() ->> 'email'),
+  created_at   timestamptz not null default now()
+);
+
+create table if not exists public.loan_emis (
+  id          bigint generated always as identity primary key,
+  loan_id     bigint not null references public.coach_loans (id),   -- no cascade: a loan with EMIs cannot be deleted
+  due_date    date not null,
+  interest    numeric(12,2) not null check (interest >= 0),
+  principal   numeric(12,2) not null check (principal >= 0),
+  paid_on     date,
+  note        text check (note is null or length(note) <= 200),
+  created_by  text default lower(auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now(),
+  updated_by  text,
+  updated_at  timestamptz
+);
+create unique index if not exists loan_emis_uq on public.loan_emis (loan_id, due_date);
+
+-- Who entered or corrected an expense or EMI comes from the sign-in.
+create or replace function public.pilot_fin_stamp() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare me text := lower(auth.jwt() ->> 'email');
+begin
+  if tg_op = 'INSERT' then
+    new.created_at := now(); new.created_by := coalesce(me, 'system (SQL Editor)'); new.updated_by := null; new.updated_at := null;
+  else
+    new.created_at := old.created_at; new.created_by := old.created_by; new.updated_by := coalesce(me, 'system (SQL Editor)'); new.updated_at := now();
+  end if;
+  return new;
+end $$;
+drop trigger if exists a_fleet_expenses_stamp on public.fleet_expenses;
+create trigger a_fleet_expenses_stamp before insert or update on public.fleet_expenses for each row execute function public.pilot_fin_stamp();
+drop trigger if exists a_loan_emis_stamp on public.loan_emis;
+create trigger a_loan_emis_stamp before insert or update on public.loan_emis for each row execute function public.pilot_fin_stamp();
+
+do $$
+declare t text;
+begin
+  foreach t in array array['revenue_rates', 'expense_heads', 'fleet_expenses', 'coach_loans', 'loan_emis'] loop
+    execute format('drop trigger if exists z_activity on public.%I', t);
+    execute format('create trigger z_activity after insert or update or delete on public.%I for each row execute function public.pilot_activity_track()', t);
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists "money read" on public.%I', t);
+    execute format('create policy "money read" on public.%I for select to authenticated using (public.pilot_sees_money())', t);
+    execute format('drop policy if exists "admin insert" on public.%I', t);
+    execute format('create policy "admin insert" on public.%I for insert to authenticated with check (public.pilot_is_admin())', t);
+    execute format('drop policy if exists "admin update" on public.%I', t);
+    execute format('create policy "admin update" on public.%I for update to authenticated using (public.pilot_is_admin()) with check (public.pilot_is_admin())', t);
+    execute format('drop policy if exists "admin delete" on public.%I', t);
+    execute format('create policy "admin delete" on public.%I for delete to authenticated using (public.pilot_is_admin())', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
+    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+    execute format('grant all on public.%I to service_role', t);
+  end loop;
+end $$;
+-- Expense heads are never deleted from the portal (only switched off), so old expenses keep their head.
+drop policy if exists "admin delete" on public.expense_heads;
+
+-- Starting list of expense heads (added only if missing; the Admin can add, rename or switch off heads later).
+insert into public.expense_heads (name, kind, sort) values
+  ('Maintenance & repairs', 'operating', 10), ('Tyres', 'operating', 20), ('Insurance', 'operating', 30),
+  ('Permits & road tax', 'operating', 40), ('Cleaning', 'operating', 50), ('Other operating', 'operating', 90),
+  ('Salaries (office & management)', 'management', 110), ('Office rent', 'management', 120),
+  ('Office electricity, phone & internet', 'management', 130), ('Travel & conveyance', 'management', 140),
+  ('Professional & bank charges', 'management', 150), ('Other management', 'management', 190)
+on conflict do nothing;
+
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
   ('ukch@evgo.earth', 'Uday Circar', 'admin')
