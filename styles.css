@@ -506,7 +506,7 @@ a.pillar p { flex: 1; }
 
 /* EVGO Cares */
 .cares-heart { width: 15px; height: 15px; fill: var(--green); flex: none; }
-.site-nav .nav-cares { display: inline-flex; align-items: center; gap: 6px; }
+.site-nav .nav-cares, .site-footer .footer-cares { display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 1100px) and (min-width: 901px) { .site-nav { gap: 18px; } .site-nav a:not(.btn) { font-size: 0.9rem; } }
 .cares-hero { background: linear-gradient(135deg, var(--navy) 0%, var(--navy-2) 60%, #0d4a6b 100%); color: var(--white); padding: clamp(56px, 8vw, 104px) 0; }
 .cares-hero .eyebrow { color: #9be27a; }
