@@ -512,6 +512,8 @@ a.pillar p { flex: 1; }
 .cares-hero .eyebrow { color: #9be27a; }
 .cares-hero .grad-text { background: linear-gradient(90deg, #3fb6ff, #3fd3a8 50%, #8fe06a); -webkit-background-clip: text; background-clip: text; }
 .cares-hero .lead { max-width: 52ch; }
+.cares-sub { font-size: 1.05rem; color: var(--navy); margin: 8px 0 18px; }
+.cares-foot { margin-top: 20px; }
 .cares-areas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
 .cares-area { padding: 26px; }
 .cares-area .pillar-icon { margin-bottom: 16px; }
@@ -528,3 +530,6 @@ a.pillar p { flex: 1; }
 .cares-strip a:not(.btn) { color: var(--blue); font-weight: 600; }
 @media (max-width: 1000px) { .cares-areas { grid-template-columns: 1fr 1fr; } .cares-activities { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 600px) { .cares-areas, .cares-activities { grid-template-columns: 1fr; } }
+/* Country code picker on the enquiry and EVGO Cares forms: the native select sits invisibly over the flag + code */
+span.phone-cc { position: relative; }
+.field span.phone-cc select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; font-size: 16px; }
