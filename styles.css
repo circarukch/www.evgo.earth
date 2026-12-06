@@ -503,3 +503,33 @@ a.pillar p { flex: 1; }
 .enq-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .enq-done a { color: var(--blue); font-weight: 600; }
 .field .is-invalid, .field input.is-invalid { border-color: #d14343; }
+
+/* EVGO Cares */
+.cares-heart { width: 15px; height: 15px; fill: var(--green); flex: none; }
+.site-nav .nav-cares { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 1100px) and (min-width: 901px) { .site-nav { gap: 18px; } .site-nav a:not(.btn) { font-size: 0.9rem; } }
+.cares-hero { background: linear-gradient(135deg, var(--navy) 0%, var(--navy-2) 60%, #0d4a6b 100%); color: var(--white); padding: clamp(56px, 8vw, 104px) 0; }
+.cares-hero .eyebrow { color: #9be27a; }
+.cares-hero .grad-text { background: linear-gradient(90deg, #3fb6ff, #3fd3a8 50%, #8fe06a); -webkit-background-clip: text; background-clip: text; }
+.cares-hero .lead { max-width: 52ch; }
+.cares-sub { font-size: 1.05rem; color: var(--navy); margin: 8px 0 18px; }
+.cares-foot { margin-top: 20px; }
+.cares-areas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+.cares-area { padding: 26px; }
+.cares-area .pillar-icon { margin-bottom: 16px; }
+.cares-area p { margin: 0; }
+.badge-soon { margin: 0 0 10px; color: var(--teal); background: rgba(18, 160, 138, 0.1); }
+.cares-activities { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+.cares-activity { padding: 0; overflow: hidden; }
+.cares-photo { aspect-ratio: 4 / 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: linear-gradient(135deg, rgba(10, 111, 181, 0.12), rgba(108, 194, 74, 0.18)); color: var(--muted); font-weight: 600; font-size: 0.9rem; }
+.cares-photo .cares-heart { width: 40px; height: 40px; opacity: 0.7; }
+.cares-activity-body { padding: 22px 24px 26px; }
+.cares-activity-body p { margin: 0; }
+.cares-meta { display: block; font-size: 0.8rem; font-weight: 600; color: var(--teal); margin-bottom: 6px; }
+.cares-strip { margin-top: 0; }
+.cares-strip a:not(.btn) { color: var(--blue); font-weight: 600; }
+@media (max-width: 1000px) { .cares-areas { grid-template-columns: 1fr 1fr; } .cares-activities { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 600px) { .cares-areas, .cares-activities { grid-template-columns: 1fr; } }
+/* Country code picker on the enquiry and EVGO Cares forms: the native select sits invisibly over the flag + code */
+span.phone-cc { position: relative; }
+.field span.phone-cc select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; font-size: 16px; }

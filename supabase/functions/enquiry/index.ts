@@ -7,6 +7,7 @@ import nodemailer from "npm:nodemailer@6.9.16";
 
 const DIVISIONS: Record<string, string> = {
   mobility: "Mobility", energy: "Energy", hospitality: "Hospitality", manufacturing: "Manufacturing",
+  cares: "EVGO Cares (CSR idea)",
 };
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -61,16 +62,16 @@ Deno.serve(async (req) => {
   if (ins.error) { console.error(ins.error); return json({ ok: false, error: "Could not save the enquiry." }, 500); }
 
   const div = DIVISIONS[division];
-  const subject = `EVGO enquiry: ${div}${row.topic ? " | " + row.topic : ""} | ${name}`;
+  const subject = `${division === "cares" ? "EVGO Cares idea" : "EVGO enquiry: " + div}${row.topic ? " | " + row.topic : ""} | ${name}`;
   const lines: [string, string][] = [
-    ["Division", div], ...(row.topic ? [["Enquiry", row.topic] as [string, string]] : []),
+    ["Division", div], ...(row.topic ? [[division === "cares" ? "Idea" : "Enquiry", row.topic] as [string, string]] : []),
     ...(details as [string, string][]),
     ["Name", name], ["Email", email], ["Mobile", phone],
     ...(row.company ? [["Company", row.company] as [string, string]] : []),
     ...(row.message ? [["Message", row.message] as [string, string]] : []),
   ];
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a">
-<h2 style="color:#0b1f4d;margin:0 0 12px">New ${esc(div)} enquiry from www.evgo.earth</h2>
+<h2 style="color:#0b1f4d;margin:0 0 12px">New ${division === "cares" ? "EVGO Cares idea" : esc(div) + " enquiry"} from www.evgo.earth</h2>
 <table cellpadding="8" style="border-collapse:collapse;max-width:640px">${lines.map(([k, v]) =>
     `<tr><td style="border-bottom:1px solid #e3e8f0;color:#4b5875;white-space:nowrap;vertical-align:top"><b>${esc(k)}</b></td><td style="border-bottom:1px solid #e3e8f0;white-space:pre-wrap">${esc(v)}</td></tr>`).join("")}</table>
 <p style="color:#4b5875">Reply to this email to answer ${esc(name)} directly. WhatsApp: <a href="https://wa.me/${phone.slice(1)}">${esc(phone)}</a></p>
