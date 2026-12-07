@@ -507,7 +507,7 @@
           }).join('') + '</div>';
         }).join('');
         main.innerHTML = '<section class="hero"><div class="htext"><p class="hdate" id="h-date"></p><h1 id="h-hi" data-first="' + esc(first) + '"></h1>' +
-          '<p class="muted">Welcome to the EVGO Pilots portal. ' + (S.ro ? 'You can view every report and download Excel and PDF files.' : 'Add today\'s trips, check the register and download reports.') + '</p>' +
+          '<p class="muted">Welcome to the EVGO Pilots portal. ' + (S.ro ? 'You can view every report, download Excel and PDF files, and add tasks to the calendar below.' : 'Add today\'s trips, check the register and download reports.') + '</p>' +
           (S.ro ? '<a class="btn" href="#trips">Open Trip Register</a>' : '<div class="hcta"><a class="btn" href="#add">+ Add trip</a><a class="btn ghost" href="#trips">Trip Register</a></div>') + '</div>' +
           '<div class="hpic"><picture><source srcset="../assets/evgo-ebus-800.webp" type="image/webp"><img src="../assets/evgo-ebus.jpg" alt="EVGO electric bus"></picture></div></section>' +
           '<div class="hmon"><h3>' + esc(monthName(m0)) + ' so far · entire fleet</h3><span class="muted small">' + esc(rangeLabel(m0, d)) + ' · ' + tm.length + ' trip' + (tm.length === 1 ? '' : 's') + '</span></div>' +
@@ -517,9 +517,129 @@
           kpi(un ? units(un) : '—', 'Energy consumed (kWh)', 'Units charged') +
           kpi(nk ? kmS(km) : '—', 'Odometer (km)', nk ? 'Km run on ' + nk + ' of ' + tm.length + ' trips' : 'No ending readings yet') +
           '</div>' +
+          '<section class="card hcal" id="h-cal"><div class="ev-top"><h3>Calendar</h3></div><p class="empty">Loading…</p></section>' +
           '<div class="hgrps">' + groups + '</div>';
-        homeClock();
+        homeClock(); homeCal();
       });
+    });
+  }
+  // ---------- Home calendar: tasks ----------
+  // Everyone who can sign in (Share Holders and Auditors too) can add, edit and delete any task. This is the one place
+  // where view-only roles can change something. Dates and times are India time (IST); time is optional (all day).
+  function evTime(t) { if (!t) return 'All day'; var h = +String(t).slice(0, 2), m = String(t).slice(3, 5); return (h % 12 || 12) + ':' + m + ' ' + (h < 12 ? 'AM' : 'PM'); }
+  function evSort(a, b) { return a.on_date < b.on_date ? -1 : a.on_date > b.on_date ? 1 : (a.at_time || '') < (b.at_time || '') ? -1 : (a.at_time || '') > (b.at_time || '') ? 1 : a.id - b.id; }
+  var calGen = 0;
+  function homeCal() {
+    var box = $('h-cal'); if (!box) return;
+    var td = istNow().d, H = S.hc || (S.hc = { view: monthStart(td), sel: null, form: null });
+    var from = H.view < td ? H.view : td, to = addDays(td, 365) > monthEnd(H.view) ? addDays(td, 365) : monthEnd(H.view), g = ++calGen;
+    var ppl = S.hcPeople ? Promise.resolve(S.hcPeople) : q(sb.rpc('pilot_people')).then(function (r) { return (S.hcPeople = Array.isArray(r) ? r : []); }, function () { return []; });
+    return Promise.all([qAll(function () { return sb.from('pilot_events').select('*').gte('on_date', from).lte('on_date', to).order('on_date').order('id'); }), ppl]).then(function (rr) {
+      var all = rr[0];
+      if (g !== calGen || !$('h-cal')) return;
+      all.sort(evSort); S.hcEv = all;
+      var byDay = {}; all.forEach(function (e) { (byDay[e.on_date] = byDay[e.on_date] || []).push(e); });
+      // month grid (Monday first)
+      var first = parse(H.view), wd = (first.getUTCDay() + 6) % 7, last = monthEnd(H.view);
+      var grid = '<div class="ev-hd"><button type="button" class="rstep" data-evm="-1" aria-label="Previous month">‹</button><b>' + monthName(H.view) + '</b><button type="button" class="rstep" data-evm="1" aria-label="Next month">›</button>' +
+        (H.view !== monthStart(td) ? '<button type="button" class="linkbtn ev-today" data-evm="0">Today</button>' : '') + '</div><div class="ev-grid">' +
+        ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (x) { return '<span class="dow">' + x + '</span>'; }).join('');
+      for (var i = 0; i < wd; i++) grid += '<span class="ev-pad"></span>';
+      for (var d = H.view; d <= last; d = addDays(d, 1)) {
+        var l = byDay[d] || [], c = 'ev-day' + (d === td ? ' now' : '') + (d === H.sel ? ' sel' : '') + (d < td ? ' past' : '') + (l.length ? ' has' : '');
+        grid += '<button type="button" class="' + c + '" data-evd="' + d + '" aria-label="' + esc(fmt(d, true, true) + (l.length ? ', ' + l.length + ' task' + (l.length > 1 ? 's' : '') : '')) + '"><span class="dn">' + +d.slice(8) + '</span>' +
+          (l.length ? '<span class="ev-dots">' + l.slice(0, 3).map(function () { return '<i></i>'; }).join('') + (l.length > 3 ? '<em>+' + (l.length - 3) + '</em>' : '') + '</span>' +
+            '<span class="ev-mini">' + l.slice(0, 2).map(function (e) { return '<span>' + esc(e.title) + '</span>'; }).join('') + (l.length > 2 ? '<span class="more">+' + (l.length - 2) + ' more</span>' : '') + '</span>' : '') + '</button>';
+      }
+      grid += '</div><p class="ev-key"><span class="muted">Tap a day to see its tasks or add one</span></p>';
+      // right side: one day, or everything upcoming
+      var list, head;
+      if (H.sel) {
+        list = byDay[H.sel] || [];
+        head = '<div class="ev-lh"><div><h3>' + esc(fmt(H.sel, true, true)) + (H.sel === td ? ' · Today' : '') + '</h3><span class="sub">' + (list.length ? list.length + ' task' + (list.length > 1 ? 's' : '') : 'No tasks') + '</span></div>' +
+          '<button type="button" class="linkbtn" data-evup>Show upcoming</button></div>';
+      } else {
+        list = all.filter(function (e) { return e.on_date >= td; }).slice(0, 8);
+        head = '<div class="ev-lh"><div><h3>Upcoming tasks</h3><span class="sub">' + (list.length ? 'From today' + (list.length === 8 ? ' · next 8 shown, tap a day for more' : '') : 'No tasks yet') + '</span></div></div>';
+      }
+      var form = H.form ? evForm(H.form, td) : '<button type="button" class="btn ev-add" data-evadd>+ Add a task' + (H.sel ? ' on ' + esc(fmt(H.sel, false, false)) : '') + '</button>';
+      var lastDay = '';
+      var items = list.map(function (e) {
+        var dh = '';
+        if (!H.sel && e.on_date !== lastDay) { lastDay = e.on_date; dh = '<p class="ev-date">' + esc(fmt(e.on_date, true, e.on_date.slice(0, 4) !== td.slice(0, 4))) + (e.on_date === td ? ' · Today' : e.on_date === addDays(td, 1) ? ' · Tomorrow' : '') + '</p>'; }
+        if (H.form && H.form.id === e.id) return dh;
+        var who = e.visible_to && e.visible_to.length ? '<p class="ev-vis">🔒 Only ' + esc(evWho(e)) + '</p>' : '';
+        var by = 'Added by ' + sgWho(e.created_name, e.created_by) + (e.updated_at ? ' · edited by ' + sgWho(e.updated_name, e.updated_by) + ', ' + sgWhen(e.updated_at) : '');
+        return dh + '<div class="ev-item" data-id="' + e.id + '"><div class="ev-t">' + esc(evTime(e.at_time)) + '</div><div class="ev-b"><div class="ev-ti"><b>' + esc(e.title) + '</b></div>' +
+          (e.details ? '<p class="ev-de">' + esc(e.details) + '</p>' : '') + who + '<div class="ev-ft"><p class="sub">' + esc(by) + '</p>' +
+          '<div class="ev-act" data-act="' + e.id + '"><button type="button" class="iconbtn" data-eved>Edit</button><button type="button" class="iconbtn ev-del" data-evdel>Delete</button></div></div></div></div>';
+      }).join('');
+      box.innerHTML = '<div class="ev-top"><h3>Calendar</h3><span class="sub">Tasks for everyone, or only the people picked · anyone can add, edit and delete · times in IST</span></div>' +
+        '<div class="ev-wrap"><div class="ev-cal">' + grid + '</div><div class="ev-list">' + head + form + (items || (H.form ? '' : '<p class="empty ev-none">' + (H.sel ? 'No tasks on this day.' : 'No upcoming tasks. Add the first one.') + '</p>')) + '</div></div>';
+      bindCal(td);
+    }, function (e) {
+      if (g !== calGen || !$('h-cal')) return;
+      if (/pilot_events|schema cache|does not exist/i.test(String(e && e.message || e))) { box.innerHTML = '<div class="ev-top"><h3>Calendar</h3></div><div class="warn">⚠ The calendar needs one setup step: the Admin runs section 20 of the latest pilots.sql in Supabase, then refreshes this page.</div>'; return; }
+      box.innerHTML = '<div class="ev-top"><h3>Calendar</h3></div><p class="err">' + esc(friendly(e)) + '</p>';
+    });
+  }
+  function evForm(f, td) {
+    var e = f.id ? (S.hcEv || []).filter(function (x) { return x.id === f.id; })[0] || {} : {};
+    var d = e.on_date || f.date || td, t = e.at_time ? hhmm(e.at_time) : '';
+    return '<form class="ev-form" id="ev-f" novalidate><h4>' + (f.id ? 'Edit task' : 'Add a task') + '</h4>' +
+      '<label for="ev-ti">Task</label><input id="ev-ti" maxlength="200" value="' + esc(e.title || '') + '" placeholder="e.g. Coach 1137 insurance renewal">' +
+      '<div class="ev-2"><div><label for="ev-d">Date</label><input id="ev-d" type="date" value="' + d + '"></div><div><label for="ev-tm">Time (IST, optional)</label><input id="ev-tm" type="time" value="' + t + '"></div></div>' +
+      '<label for="ev-de">Notes (optional)</label><textarea id="ev-de" rows="2" maxlength="2000" placeholder="Details, who will do it">' + esc(e.details || '') + '</textarea>' +
+      evVisH(e) +
+      '<div class="row" style="margin:10px 0 0"><button class="btn" id="ev-save">' + (f.id ? 'Save changes' : 'Add task') + '</button><button type="button" class="iconbtn" data-evx>Cancel</button></div><p class="err" id="ev-err" role="alert"></p></form>';
+  }
+  // "Who can see this task?": everyone (default) or only the people ticked. Whoever added a task and the Admin always see it.
+  function evName(em) { var p = (S.hcPeople || []).filter(function (x) { return x.email === em; })[0]; return em === S.email ? 'you' : p && (p.full_name || '').trim() ? p.full_name.trim() : String(em || '').split('@')[0]; }
+  function evWho(e) { var l = [e.created_by].concat(e.visible_to || []).filter(function (x, i, a) { return x && a.indexOf(x) === i; }); l.sort(function (a, b) { return a === S.email ? -1 : b === S.email ? 1 : 0; }); return l.map(evName).join(', ').replace(/^you\b/, 'you'); }
+  function evVisH(e) {
+    var some = !!(e.visible_to && e.visible_to.length), owner = e.created_by || S.email, ppl = (S.hcPeople || []).filter(function (p) { return p.email !== owner; });
+    return '<fieldset class="ev-vf"><legend>Who can see this task?</legend><div class="ev-kind">' +
+      '<label><input type="radio" name="ev-v" value="all"' + (some ? '' : ' checked') + '> Everyone</label><label><input type="radio" name="ev-v" value="some"' + (some ? ' checked' : '') + '> Only people I pick</label></div>' +
+      '<div class="ev-ppl" id="ev-ppl"' + (some ? '' : ' hidden') + '>' + (ppl.length ? ppl.map(function (p) {
+        return '<label><input type="checkbox" data-evp value="' + esc(p.email) + '"' + (some && e.visible_to.indexOf(p.email) >= 0 ? ' checked' : '') + '> <span>' + esc((p.full_name || '').trim() || p.email) + (p.email === S.email ? ' (you)' : '') + '<small>' + esc(roleName(p.role)) + '</small></span></label>';
+      }).join('') : '<p class="sub">No one else can sign in yet.</p>') +
+      '</div><p class="sub ev-vn" id="ev-vn"' + (some ? '' : ' hidden') + '>' + (owner === S.email ? 'You' : esc(evName(owner)) + ' (who added it)') + ' and the Admin always see it.</p></fieldset>';
+  }
+  function bindCal(td) {
+    var box = $('h-cal'), H = S.hc;
+    function redraw() { S.dirty = false; homeCal(); }
+    box.querySelectorAll('[data-evm]').forEach(function (b) { b.onclick = function () { H.view = +b.dataset.evm ? addMonths(H.view, +b.dataset.evm) : monthStart(td); if (!+b.dataset.evm) H.sel = td; redraw(); }; });
+    box.querySelectorAll('[data-evd]').forEach(function (b) { b.onclick = function () { H.sel = H.sel === b.dataset.evd ? null : b.dataset.evd; if (H.form && !H.form.id) H.form.date = H.sel; redraw(); }; });
+    var up = box.querySelector('[data-evup]'); if (up) up.onclick = function () { H.sel = null; H.form = null; redraw(); };
+    var add = box.querySelector('[data-evadd]'); if (add) add.onclick = function () { H.form = { date: H.sel && H.sel >= td ? H.sel : H.sel || td }; homeCal(); };
+    box.querySelectorAll('[data-eved]').forEach(function (b) { b.onclick = function () { H.form = { id: +b.closest('[data-act]').dataset.act }; homeCal(); }; });
+    box.querySelectorAll('[data-evdel]').forEach(function (b) { b.onclick = function () {
+      var act = b.closest('[data-act]'), id = +act.dataset.act;
+      act.innerHTML = '<span class="ev-q">Delete this task for everyone?</span><button type="button" class="btn sm red" data-yes>Yes, delete</button><button type="button" class="iconbtn" data-no>Cancel</button>';
+      act.querySelector('[data-no]').onclick = function () { homeCal(); };
+      act.querySelector('[data-yes]').onclick = function () { var me = this; me.disabled = true;
+        q(sb.from('pilot_events').delete().eq('id', id).select()).then(function (r) { if (!r || !r.length) throw new Error('permission denied'); toast('Task deleted'); if (H.form && H.form.id === id) H.form = null; redraw(); })
+          .catch(function (er) { me.disabled = false; toast(friendly(er), true); }); };
+    }; });
+    var f = $('ev-f'); if (!f) return;
+    if (!H.form.id) $('ev-ti').focus();
+    f.querySelectorAll('input[name="ev-v"]').forEach(function (r) { r.onchange = function () { $('ev-ppl').hidden = $('ev-vn').hidden = f.querySelector('input[name="ev-v"]:checked').value !== 'some'; }; });
+    box.querySelector('[data-evx]').onclick = function () { H.form = null; redraw(); };
+    f.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var ti = $('ev-ti').value.trim().replace(/\s+/g, ' '), d = $('ev-d').value, tm = $('ev-tm').value, err = $('ev-err'), b = $('ev-save');
+      if (ti.length < 2) { err.textContent = 'Write what the task is.'; $('ev-ti').focus(); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { err.textContent = 'Pick a date.'; $('ev-d').focus(); return; }
+      var only = (f.querySelector('input[name="ev-v"]:checked') || {}).value === 'some', picked = [].map.call(f.querySelectorAll('[data-evp]:checked'), function (c) { return c.value; });
+      if (only && !picked.length) { err.textContent = 'Tick at least one person, or choose Everyone.'; return; }
+      var row = { on_date: d, at_time: tm || null, title: ti, details: $('ev-de').value.trim() || null, visible_to: only ? picked : null }, id = H.form.id;
+      var cur = id ? (S.hcEv || []).filter(function (x) { return x.id === id; })[0] || {} : {}, stillMine = !only || S.admin || cur.created_by === S.email || picked.indexOf(S.email) >= 0;
+      b.disabled = true; err.textContent = '';
+      q(id ? sb.from('pilot_events').update(row).eq('id', id).select() : sb.from('pilot_events').insert(row).select()).then(function (r) {
+        if ((!r || !r.length) && !(id && !stillMine)) throw new Error('permission denied');
+        toast(id ? 'Task updated' : 'Task added for ' + fmt(d, true, false));
+        H.form = null; H.sel = d; H.view = monthStart(d); redraw();
+      }).catch(function (er) { b.disabled = false; err.textContent = friendly(er); });
     });
   }
   // ---------- menu: grouped dropdowns on desktop, ☰ menu on phones ----------
@@ -2883,9 +3003,9 @@
   var AK = { signin: ['Signed in', 't-ok'], signout: ['Signed out', 't-grey'], auto_signout: ['Auto signed out', 't-grey'], denied: ['Sign-in refused', 't-bad'],
     download: ['Download', 't-info'], view: ['Viewed document', 't-info'], add: ['Added', 't-ok'], edit: ['Edited', 't-warn'], delete: ['Deleted', 't-bad'] };
   var AREA = { auth: 'Sign in / out', signin: 'Sign in / out', trips: 'Trips', trip_charges: 'Charging', pilots: 'Pilots', pilot_documents: 'Pilot documents', pilot_doc_types: 'Document types',
-    coaches: 'Coaches', services: 'Services', charging_stations: 'Charging stations', station_prices: 'Unit prices', pilot_staff: 'People & roles', pay_settings: 'Pay day', pilot_adjustments: 'Bonuses & deductions', pilot_suggestions: 'Suggestions', toll_daily: 'Daily tolls', amenity_rates: 'Amenity budget', pl_rates: 'P&L rates (GST, commission, maintenance)', expense_heads: 'Expense heads', fleet_expenses: 'Expenses', coach_loans: 'Loans', loan_emis: 'EMIs' };
+    coaches: 'Coaches', services: 'Services', charging_stations: 'Charging stations', station_prices: 'Unit prices', pilot_staff: 'People & roles', pay_settings: 'Pay day', pilot_adjustments: 'Bonuses & deductions', pilot_suggestions: 'Suggestions', toll_daily: 'Daily tolls', amenity_rates: 'Amenity budget', pl_rates: 'P&L rates (GST, commission, maintenance)', expense_heads: 'Expense heads', fleet_expenses: 'Expenses', coach_loans: 'Loans', loan_emis: 'EMIs', pilot_events: 'Calendar' };
   var AFIELD = { role: 'Role', email: 'Email', weekly_pay_day: 'Weekly pay day', monthly_pay_day: 'Monthly pay day', units: 'Units (kWh)', station_id: 'Station', name: 'Name', place: 'Place',
-    amount: 'Amount', reason: 'Reason', on_date: 'Date', doc_no: 'Number', expires_on: 'Expires on', trip_id: 'Trip', pilot_id: 'Pilot', has_number: 'Has a number', has_expiry: 'Has an expiry date', price: 'Unit price (₹ per kWh, excl. GST)', from_date: 'With effect from', note: 'Note', pay_cycle: 'Usually paid', status: 'Status', rate: 'Budget (₹ per passenger)' };
+    amount: 'Amount', reason: 'Reason', on_date: 'Date', doc_no: 'Number', expires_on: 'Expires on', trip_id: 'Trip', pilot_id: 'Pilot', has_number: 'Has a number', has_expiry: 'Has an expiry date', price: 'Unit price (₹ per kWh, excl. GST)', from_date: 'With effect from', note: 'Note', pay_cycle: 'Usually paid', status: 'Status', rate: 'Budget (₹ per passenger)', title: 'Task', at_time: 'Time (IST)', details: 'Notes', visible_to: 'Who can see' };
   function areaName(a) { return AREA[a] || a || '—'; }
   function istParts(ts) {
     var d = new Date(ts), o = { timeZone: 'Asia/Kolkata' };
@@ -2896,6 +3016,7 @@
   }
   function istIso(day, end) { return new Date(day + (end ? 'T23:59:59.999' : 'T00:00:00.000') + '+05:30').toISOString(); }
   function aval(k, v) {
+    if (k === 'visible_to') return Array.isArray(v) && v.length ? v.join(', ') : 'Everyone';
     if (v == null || v === '') return '(blank)';
     if (k === 'station_id') return (ST(+v) || {}).name || '#' + v;
     if (k === 'pilot_id') return pname(+v);
@@ -2904,6 +3025,7 @@
     if (k === 'amount') return inr(v);
     if (k === 'price') return rate2(v);
     if (k === 'rate') return rate2(v);
+    if (k === 'at_time') return evTime(v);
     if (k === 'on_date' || k === 'expires_on' || k === 'from_date') return fmt(v, false, true);
     if (k === 'has_number' || k === 'has_expiry') return v ? 'Yes' : 'No';
     return fval(k, v);
@@ -2945,9 +3067,10 @@
       what = 'Suggestion #' + (a.row_ref || '') + ' "' + (r.title || '') + '"';
       if (k === 'edit') { var so = (d.old || {}).status, sn = r.status; return what + ' — ' + (so && so !== sn ? ((SGS[so] || [so])[0] + ' → ' + (SGS[sn] || [sn])[0]) : 'updated') + (r.reason && sn !== 'pending' && (so !== sn || 'reason' in (d.old || {})) && sn !== 'executed' ? ' · Reason: ' + r.reason : ''); }
     }
+    else if (a.area === 'pilot_events') what = 'Calendar task "' + (r.title || '') + '" · ' + (r.on_date ? fmt(r.on_date, true, true) : '') + ' · ' + evTime(r.at_time);
     else what = areaName(a.area) + ' #' + (a.row_ref || '');
     if (k === 'edit') {
-      var ch = Object.keys(d.old || {}).filter(function (x) { return x !== 'id'; }).map(function (x) { return (FIELD[x] || AFIELD[x] || x) + ': ' + aval(x, d.old[x]) + ' → ' + aval(x, r[x]); });
+      var ch = Object.keys(d.old || {}).filter(function (x) { return x !== 'id' && x !== 'updated_name'; }).map(function (x) { return (FIELD[x] || AFIELD[x] || x) + ': ' + aval(x, d.old[x]) + ' → ' + aval(x, r[x]); });
       if (a.area === 'pilot_staff' && ch.length === 1 && 'active' in (d.old || {})) return (r.active ? 'Restored ' : 'Removed ') + 'sign-in access for ' + r.email;
       return what + (ch.length ? ' — ' + ch.join('; ') : '');
     }
