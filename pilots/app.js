@@ -507,7 +507,7 @@
           }).join('') + '</div>';
         }).join('');
         main.innerHTML = '<section class="hero"><div class="htext"><p class="hdate" id="h-date"></p><h1 id="h-hi" data-first="' + esc(first) + '"></h1>' +
-          '<p class="muted">Welcome to the EVGO Pilots portal. ' + (S.ro ? 'You can view every report and download Excel and PDF files.' : 'Add today\'s trips, check the register and download reports.') + '</p>' +
+          '<p class="muted">Welcome to the EVGO Pilots portal. ' + (S.ro ? 'You can view every report, download Excel and PDF files, and add events to the calendar below.' : 'Add today\'s trips, check the register and download reports.') + '</p>' +
           (S.ro ? '<a class="btn" href="#trips">Open Trip Register</a>' : '<div class="hcta"><a class="btn" href="#add">+ Add trip</a><a class="btn ghost" href="#trips">Trip Register</a></div>') + '</div>' +
           '<div class="hpic"><picture><source srcset="../assets/evgo-ebus-800.webp" type="image/webp"><img src="../assets/evgo-ebus.jpg" alt="EVGO electric bus"></picture></div></section>' +
           '<div class="hmon"><h3>' + esc(monthName(m0)) + ' so far · entire fleet</h3><span class="muted small">' + esc(rangeLabel(m0, d)) + ' · ' + tm.length + ' trip' + (tm.length === 1 ? '' : 's') + '</span></div>' +
@@ -517,9 +517,112 @@
           kpi(un ? units(un) : '—', 'Energy consumed (kWh)', 'Units charged') +
           kpi(nk ? kmS(km) : '—', 'Odometer (km)', nk ? 'Km run on ' + nk + ' of ' + tm.length + ' trips' : 'No ending readings yet') +
           '</div>' +
+          '<section class="card hcal" id="h-cal"><div class="ev-top"><h3>Calendar</h3></div><p class="empty">Loading…</p></section>' +
           '<div class="hgrps">' + groups + '</div>';
-        homeClock();
+        homeClock(); homeCal();
       });
+    });
+  }
+  // ---------- Home calendar: upcoming events and reminders ----------
+  // Everyone who can sign in (Share Holders and Auditors too) can add, edit and delete any event. This is the one place
+  // where view-only roles can change something. Dates and times are India time (IST); time is optional (all day).
+  var EVK = { event: ['Event', 't-info'], reminder: ['Reminder', 't-warn'] };
+  function evTime(t) { if (!t) return 'All day'; var h = +String(t).slice(0, 2), m = String(t).slice(3, 5); return (h % 12 || 12) + ':' + m + ' ' + (h < 12 ? 'AM' : 'PM'); }
+  function evSort(a, b) { return a.on_date < b.on_date ? -1 : a.on_date > b.on_date ? 1 : (a.at_time || '') < (b.at_time || '') ? -1 : (a.at_time || '') > (b.at_time || '') ? 1 : a.id - b.id; }
+  var calGen = 0;
+  function homeCal() {
+    var box = $('h-cal'); if (!box) return;
+    var td = istNow().d, H = S.hc || (S.hc = { view: monthStart(td), sel: null, form: null });
+    var from = H.view < td ? H.view : td, to = addDays(td, 365) > monthEnd(H.view) ? addDays(td, 365) : monthEnd(H.view), g = ++calGen;
+    return qAll(function () { return sb.from('pilot_events').select('*').gte('on_date', from).lte('on_date', to).order('on_date').order('id'); }).then(function (all) {
+      if (g !== calGen || !$('h-cal')) return;
+      all.sort(evSort); S.hcEv = all;
+      var byDay = {}; all.forEach(function (e) { (byDay[e.on_date] = byDay[e.on_date] || []).push(e); });
+      // month grid (Monday first)
+      var first = parse(H.view), wd = (first.getUTCDay() + 6) % 7, last = monthEnd(H.view);
+      var grid = '<div class="ev-hd"><button type="button" class="rstep" data-evm="-1" aria-label="Previous month">‹</button><b>' + monthName(H.view) + '</b><button type="button" class="rstep" data-evm="1" aria-label="Next month">›</button>' +
+        (H.view !== monthStart(td) ? '<button type="button" class="linkbtn ev-today" data-evm="0">Today</button>' : '') + '</div><div class="ev-grid">' +
+        ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (x) { return '<span class="dow">' + x + '</span>'; }).join('');
+      for (var i = 0; i < wd; i++) grid += '<span class="ev-pad"></span>';
+      for (var d = H.view; d <= last; d = addDays(d, 1)) {
+        var l = byDay[d] || [], c = 'ev-day' + (d === td ? ' now' : '') + (d === H.sel ? ' sel' : '') + (d < td ? ' past' : '') + (l.length ? ' has' : '');
+        grid += '<button type="button" class="' + c + '" data-evd="' + d + '" aria-label="' + esc(fmt(d, true, true) + (l.length ? ', ' + l.length + ' event' + (l.length > 1 ? 's' : '') : '')) + '"><span class="dn">' + +d.slice(8) + '</span>' +
+          (l.length ? '<span class="ev-dots">' + l.slice(0, 3).map(function (e) { return '<i class="' + e.kind + '"></i>'; }).join('') + (l.length > 3 ? '<em>+' + (l.length - 3) + '</em>' : '') + '</span>' +
+            '<span class="ev-mini">' + l.slice(0, 2).map(function (e) { return '<span class="' + e.kind + '">' + esc(e.title) + '</span>'; }).join('') + (l.length > 2 ? '<span class="more">+' + (l.length - 2) + ' more</span>' : '') + '</span>' : '') + '</button>';
+      }
+      grid += '</div><p class="ev-key"><span><i class="event"></i>Event</span><span><i class="reminder"></i>Reminder</span><span class="muted">Tap a day to see or add events</span></p>';
+      // right side: one day, or everything upcoming
+      var list, head;
+      if (H.sel) {
+        list = byDay[H.sel] || [];
+        head = '<div class="ev-lh"><div><h3>' + esc(fmt(H.sel, true, true)) + (H.sel === td ? ' · Today' : '') + '</h3><span class="sub">' + (list.length ? list.length + ' event' + (list.length > 1 ? 's' : '') : 'Nothing planned') + '</span></div>' +
+          '<button type="button" class="linkbtn" data-evup>Show upcoming</button></div>';
+      } else {
+        list = all.filter(function (e) { return e.on_date >= td; }).slice(0, 8);
+        head = '<div class="ev-lh"><div><h3>Upcoming</h3><span class="sub">' + (list.length ? 'From today' + (list.length === 8 ? ' · next 8 shown, tap a day for more' : '') : 'Nothing planned yet') + '</span></div></div>';
+      }
+      var form = H.form ? evForm(H.form, td) : '<button type="button" class="btn ev-add" data-evadd>+ Add event or reminder' + (H.sel ? ' on ' + esc(fmt(H.sel, false, false)) : '') + '</button>';
+      var lastDay = '';
+      var items = list.map(function (e) {
+        var k = EVK[e.kind] || EVK.event, dh = '';
+        if (!H.sel && e.on_date !== lastDay) { lastDay = e.on_date; dh = '<p class="ev-date">' + esc(fmt(e.on_date, true, e.on_date.slice(0, 4) !== td.slice(0, 4))) + (e.on_date === td ? ' · Today' : e.on_date === addDays(td, 1) ? ' · Tomorrow' : '') + '</p>'; }
+        if (H.form && H.form.id === e.id) return dh;
+        var by = 'Added by ' + sgWho(e.created_name, e.created_by) + (e.updated_at ? ' · edited by ' + sgWho(e.updated_name, e.updated_by) + ', ' + sgWhen(e.updated_at) : '');
+        return dh + '<div class="ev-item ' + e.kind + '" data-id="' + e.id + '"><div class="ev-t">' + esc(evTime(e.at_time)) + '</div><div class="ev-b"><div class="ev-ti"><b>' + esc(e.title) + '</b><span class="tag ' + k[1] + '">' + k[0] + '</span></div>' +
+          (e.details ? '<p class="ev-de">' + esc(e.details) + '</p>' : '') + '<div class="ev-ft"><p class="sub">' + esc(by) + '</p>' +
+          '<div class="ev-act" data-act="' + e.id + '"><button type="button" class="iconbtn" data-eved>Edit</button><button type="button" class="iconbtn ev-del" data-evdel>Delete</button></div></div></div></div>';
+      }).join('');
+      box.innerHTML = '<div class="ev-top"><h3>Calendar</h3><span class="sub">Upcoming events and reminders · everyone can add, edit and delete · times in IST</span></div>' +
+        '<div class="ev-wrap"><div class="ev-cal">' + grid + '</div><div class="ev-list">' + head + form + (items || (H.form ? '' : '<p class="empty ev-none">' + (H.sel ? 'No events on this day.' : 'No upcoming events. Add the first one.') + '</p>')) + '</div></div>';
+      bindCal(td);
+    }, function (e) {
+      if (g !== calGen || !$('h-cal')) return;
+      if (/pilot_events|schema cache|does not exist/i.test(String(e && e.message || e))) { box.innerHTML = '<div class="ev-top"><h3>Calendar</h3></div><div class="warn">⚠ The calendar needs one setup step: the Admin runs section 20 of the latest pilots.sql in Supabase, then refreshes this page.</div>'; return; }
+      box.innerHTML = '<div class="ev-top"><h3>Calendar</h3></div><p class="err">' + esc(friendly(e)) + '</p>';
+    });
+  }
+  function evForm(f, td) {
+    var e = f.id ? (S.hcEv || []).filter(function (x) { return x.id === f.id; })[0] || {} : {};
+    var d = e.on_date || f.date || td, t = e.at_time ? hhmm(e.at_time) : '', k = e.kind || 'event';
+    return '<form class="ev-form" id="ev-f" novalidate><h4>' + (f.id ? 'Edit' : 'Add') + ' event or reminder</h4>' +
+      '<div class="ev-kind" role="radiogroup">' + ['event', 'reminder'].map(function (x) { return '<label><input type="radio" name="ev-k" value="' + x + '"' + (k === x ? ' checked' : '') + '> ' + EVK[x][0] + '</label>'; }).join('') + '</div>' +
+      '<label for="ev-ti">What</label><input id="ev-ti" maxlength="200" value="' + esc(e.title || '') + '" placeholder="e.g. Coach 1137 insurance renewal">' +
+      '<div class="ev-2"><div><label for="ev-d">Date</label><input id="ev-d" type="date" value="' + d + '"></div><div><label for="ev-tm">Time (IST, optional)</label><input id="ev-tm" type="time" value="' + t + '"></div></div>' +
+      '<label for="ev-de">Notes (optional)</label><textarea id="ev-de" rows="2" maxlength="2000" placeholder="Where, who, what to bring">' + esc(e.details || '') + '</textarea>' +
+      '<div class="row" style="margin:10px 0 0"><button class="btn" id="ev-save">' + (f.id ? 'Save changes' : 'Add to calendar') + '</button><button type="button" class="iconbtn" data-evx>Cancel</button></div><p class="err" id="ev-err" role="alert"></p></form>';
+  }
+  function bindCal(td) {
+    var box = $('h-cal'), H = S.hc;
+    function redraw() { S.dirty = false; homeCal(); }
+    box.querySelectorAll('[data-evm]').forEach(function (b) { b.onclick = function () { H.view = +b.dataset.evm ? addMonths(H.view, +b.dataset.evm) : monthStart(td); if (!+b.dataset.evm) H.sel = td; redraw(); }; });
+    box.querySelectorAll('[data-evd]').forEach(function (b) { b.onclick = function () { H.sel = H.sel === b.dataset.evd ? null : b.dataset.evd; if (H.form && !H.form.id) H.form.date = H.sel; redraw(); }; });
+    var up = box.querySelector('[data-evup]'); if (up) up.onclick = function () { H.sel = null; H.form = null; redraw(); };
+    var add = box.querySelector('[data-evadd]'); if (add) add.onclick = function () { H.form = { date: H.sel && H.sel >= td ? H.sel : H.sel || td }; homeCal(); };
+    box.querySelectorAll('[data-eved]').forEach(function (b) { b.onclick = function () { H.form = { id: +b.closest('[data-act]').dataset.act }; homeCal(); }; });
+    box.querySelectorAll('[data-evdel]').forEach(function (b) { b.onclick = function () {
+      var act = b.closest('[data-act]'), id = +act.dataset.act;
+      act.innerHTML = '<span class="ev-q">Delete this for everyone?</span><button type="button" class="btn sm red" data-yes>Yes, delete</button><button type="button" class="iconbtn" data-no>Cancel</button>';
+      act.querySelector('[data-no]').onclick = function () { homeCal(); };
+      act.querySelector('[data-yes]').onclick = function () { var me = this; me.disabled = true;
+        q(sb.from('pilot_events').delete().eq('id', id).select()).then(function (r) { if (!r || !r.length) throw new Error('permission denied'); toast('Event deleted'); if (H.form && H.form.id === id) H.form = null; redraw(); })
+          .catch(function (er) { me.disabled = false; toast(friendly(er), true); }); };
+    }; });
+    var f = $('ev-f'); if (!f) return;
+    if (!H.form.id) $('ev-ti').focus();
+    box.querySelector('[data-evx]').onclick = function () { H.form = null; redraw(); };
+    f.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var ti = $('ev-ti').value.trim().replace(/\s+/g, ' '), d = $('ev-d').value, tm = $('ev-tm').value, err = $('ev-err'), b = $('ev-save');
+      if (ti.length < 2) { err.textContent = 'Write what the event or reminder is.'; $('ev-ti').focus(); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { err.textContent = 'Pick a date.'; $('ev-d').focus(); return; }
+      var k = (f.querySelector('input[name="ev-k"]:checked') || {}).value || 'event';
+      var row = { on_date: d, at_time: tm || null, kind: k, title: ti, details: $('ev-de').value.trim() || null }, id = H.form.id;
+      b.disabled = true; err.textContent = '';
+      q(id ? sb.from('pilot_events').update(row).eq('id', id).select() : sb.from('pilot_events').insert(row).select()).then(function (r) {
+        if (!r || !r.length) throw new Error('permission denied');
+        toast(id ? 'Event updated' : (k === 'reminder' ? 'Reminder' : 'Event') + ' added for ' + fmt(d, true, false));
+        H.form = null; H.sel = d; H.view = monthStart(d); redraw();
+      }).catch(function (er) { b.disabled = false; err.textContent = friendly(er); });
     });
   }
   // ---------- menu: grouped dropdowns on desktop, ☰ menu on phones ----------
@@ -2883,9 +2986,9 @@
   var AK = { signin: ['Signed in', 't-ok'], signout: ['Signed out', 't-grey'], auto_signout: ['Auto signed out', 't-grey'], denied: ['Sign-in refused', 't-bad'],
     download: ['Download', 't-info'], view: ['Viewed document', 't-info'], add: ['Added', 't-ok'], edit: ['Edited', 't-warn'], delete: ['Deleted', 't-bad'] };
   var AREA = { auth: 'Sign in / out', signin: 'Sign in / out', trips: 'Trips', trip_charges: 'Charging', pilots: 'Pilots', pilot_documents: 'Pilot documents', pilot_doc_types: 'Document types',
-    coaches: 'Coaches', services: 'Services', charging_stations: 'Charging stations', station_prices: 'Unit prices', pilot_staff: 'People & roles', pay_settings: 'Pay day', pilot_adjustments: 'Bonuses & deductions', pilot_suggestions: 'Suggestions', toll_daily: 'Daily tolls', amenity_rates: 'Amenity budget', pl_rates: 'P&L rates (GST, commission, maintenance)', expense_heads: 'Expense heads', fleet_expenses: 'Expenses', coach_loans: 'Loans', loan_emis: 'EMIs' };
+    coaches: 'Coaches', services: 'Services', charging_stations: 'Charging stations', station_prices: 'Unit prices', pilot_staff: 'People & roles', pay_settings: 'Pay day', pilot_adjustments: 'Bonuses & deductions', pilot_suggestions: 'Suggestions', toll_daily: 'Daily tolls', amenity_rates: 'Amenity budget', pl_rates: 'P&L rates (GST, commission, maintenance)', expense_heads: 'Expense heads', fleet_expenses: 'Expenses', coach_loans: 'Loans', loan_emis: 'EMIs', pilot_events: 'Calendar' };
   var AFIELD = { role: 'Role', email: 'Email', weekly_pay_day: 'Weekly pay day', monthly_pay_day: 'Monthly pay day', units: 'Units (kWh)', station_id: 'Station', name: 'Name', place: 'Place',
-    amount: 'Amount', reason: 'Reason', on_date: 'Date', doc_no: 'Number', expires_on: 'Expires on', trip_id: 'Trip', pilot_id: 'Pilot', has_number: 'Has a number', has_expiry: 'Has an expiry date', price: 'Unit price (₹ per kWh, excl. GST)', from_date: 'With effect from', note: 'Note', pay_cycle: 'Usually paid', status: 'Status', rate: 'Budget (₹ per passenger)' };
+    amount: 'Amount', reason: 'Reason', on_date: 'Date', doc_no: 'Number', expires_on: 'Expires on', trip_id: 'Trip', pilot_id: 'Pilot', has_number: 'Has a number', has_expiry: 'Has an expiry date', price: 'Unit price (₹ per kWh, excl. GST)', from_date: 'With effect from', note: 'Note', pay_cycle: 'Usually paid', status: 'Status', rate: 'Budget (₹ per passenger)', title: 'What', at_time: 'Time (IST)', details: 'Notes', kind: 'Type' };
   function areaName(a) { return AREA[a] || a || '—'; }
   function istParts(ts) {
     var d = new Date(ts), o = { timeZone: 'Asia/Kolkata' };
@@ -2904,6 +3007,8 @@
     if (k === 'amount') return inr(v);
     if (k === 'price') return rate2(v);
     if (k === 'rate') return rate2(v);
+    if (k === 'at_time') return evTime(v);
+    if (k === 'kind' && EVK[v]) return EVK[v][0];
     if (k === 'on_date' || k === 'expires_on' || k === 'from_date') return fmt(v, false, true);
     if (k === 'has_number' || k === 'has_expiry') return v ? 'Yes' : 'No';
     return fval(k, v);
@@ -2945,9 +3050,10 @@
       what = 'Suggestion #' + (a.row_ref || '') + ' "' + (r.title || '') + '"';
       if (k === 'edit') { var so = (d.old || {}).status, sn = r.status; return what + ' — ' + (so && so !== sn ? ((SGS[so] || [so])[0] + ' → ' + (SGS[sn] || [sn])[0]) : 'updated') + (r.reason && sn !== 'pending' && (so !== sn || 'reason' in (d.old || {})) && sn !== 'executed' ? ' · Reason: ' + r.reason : ''); }
     }
+    else if (a.area === 'pilot_events') what = 'Calendar ' + (r.kind === 'reminder' ? 'reminder' : 'event') + ' "' + (r.title || '') + '" · ' + (r.on_date ? fmt(r.on_date, true, true) : '') + ' · ' + evTime(r.at_time);
     else what = areaName(a.area) + ' #' + (a.row_ref || '');
     if (k === 'edit') {
-      var ch = Object.keys(d.old || {}).filter(function (x) { return x !== 'id'; }).map(function (x) { return (FIELD[x] || AFIELD[x] || x) + ': ' + aval(x, d.old[x]) + ' → ' + aval(x, r[x]); });
+      var ch = Object.keys(d.old || {}).filter(function (x) { return x !== 'id' && x !== 'updated_name'; }).map(function (x) { return (FIELD[x] || AFIELD[x] || x) + ': ' + aval(x, d.old[x]) + ' → ' + aval(x, r[x]); });
       if (a.area === 'pilot_staff' && ch.length === 1 && 'active' in (d.old || {})) return (r.active ? 'Restored ' : 'Removed ') + 'sign-in access for ' + r.email;
       return what + (ch.length ? ' — ' + ch.join('; ') : '');
     }

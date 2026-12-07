@@ -1023,6 +1023,64 @@ insert into public.pl_rates (kind, from_date, value, note)
 select 'maint', date '2026-11-01', 5, 'Starting rate'
 where not exists (select 1 from public.pl_rates where kind = 'maint');
 
+-- 20. Calendar on Home: upcoming events and reminders (7 Dec 2026) ------------------------------
+-- Everyone who can sign in (Admin, Command Center Executive, Share Holder, Auditor) can add, edit and delete
+-- calendar events. This is the ONLY place where Share Holders and Auditors can change something (Admin's choice).
+-- Dates and times are India time (IST). Time is optional (empty = all day).
+-- Who added or last changed an event comes from the sign-in, never from what is typed.
+-- Every add, edit and delete goes to the Activity Log. Adds a new table only; existing data is untouched.
+create table if not exists public.pilot_events (
+  id           bigint generated always as identity primary key,
+  on_date      date not null,
+  at_time      time,
+  kind         text not null default 'event' check (kind in ('event', 'reminder')),
+  title        text not null check (length(btrim(title)) between 2 and 200),
+  details      text check (details is null or length(details) <= 2000),
+  created_at   timestamptz not null default now(),
+  created_by   text,
+  created_name text,
+  updated_at   timestamptz,
+  updated_by   text,
+  updated_name text
+);
+create index if not exists pilot_events_date_idx on public.pilot_events (on_date, at_time);
+
+create or replace function public.pilot_events_stamp() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare me text := coalesce(lower(auth.jwt() ->> 'email'), 'system (SQL Editor)');
+        nm text := (select nullif(btrim(s.full_name), '') from pilot_staff s where s.email = lower(auth.jwt() ->> 'email'));
+begin
+  new.title := btrim(new.title);
+  new.details := nullif(btrim(coalesce(new.details, '')), '');
+  if tg_op = 'INSERT' then
+    new.created_at := now(); new.created_by := me; new.created_name := nm;
+    new.updated_at := null; new.updated_by := null; new.updated_name := null;
+  else
+    new.id := old.id; new.created_at := old.created_at; new.created_by := old.created_by; new.created_name := old.created_name;
+    new.updated_at := now(); new.updated_by := me; new.updated_name := nm;
+  end if;
+  return new;
+end $$;
+drop trigger if exists a_events_stamp on public.pilot_events;
+create trigger a_events_stamp before insert or update on public.pilot_events for each row execute function public.pilot_events_stamp();
+
+drop trigger if exists z_activity on public.pilot_events;
+create trigger z_activity after insert or update or delete on public.pilot_events for each row execute function public.pilot_activity_track();
+
+alter table public.pilot_events enable row level security;
+drop policy if exists "staff read" on public.pilot_events;
+create policy "staff read" on public.pilot_events for select to authenticated using (public.pilot_is_staff());
+drop policy if exists "staff insert" on public.pilot_events;
+create policy "staff insert" on public.pilot_events for insert to authenticated with check (public.pilot_is_staff());
+drop policy if exists "staff update" on public.pilot_events;
+create policy "staff update" on public.pilot_events for update to authenticated using (public.pilot_is_staff()) with check (public.pilot_is_staff());
+drop policy if exists "staff delete" on public.pilot_events;
+create policy "staff delete" on public.pilot_events for delete to authenticated using (public.pilot_is_staff());
+revoke all on public.pilot_events from anon, authenticated;
+grant select, insert, update, delete on public.pilot_events to authenticated;
+grant all on public.pilot_events to service_role;
+notify pgrst, 'reload schema';
+
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
   ('ukch@evgo.earth', 'Uday Circar', 'admin')
