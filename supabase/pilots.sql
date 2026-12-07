@@ -1106,6 +1106,18 @@ grant select, insert, update, delete on public.pilot_events to authenticated;
 grant all on public.pilot_events to service_role;
 notify pgrst, 'reload schema';
 
+-- 21. Expenses that repeat every month, with effect from a date (7 Dec 2026) ----------------
+-- repeat_monthly = the amount is per month from on_date ("with effect from") onward, until until_date (empty = ongoing)
+-- or until a newer monthly entry for the same head and coach takes over. Old rows default to false, so nothing changes.
+alter table public.fleet_expenses add column if not exists repeat_monthly boolean not null default false;
+alter table public.fleet_expenses add column if not exists until_date date;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'fleet_expenses_until_ck') then
+    alter table public.fleet_expenses add constraint fleet_expenses_until_ck check (until_date is null or until_date >= on_date);
+  end if;
+end $$;
+notify pgrst, 'reload schema';
+
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
   ('ukch@evgo.earth', 'Uday Circar', 'admin')
