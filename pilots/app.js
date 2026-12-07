@@ -533,7 +533,9 @@
     var box = $('h-cal'); if (!box) return;
     var td = istNow().d, H = S.hc || (S.hc = { view: monthStart(td), sel: null, form: null });
     var from = H.view < td ? H.view : td, to = addDays(td, 365) > monthEnd(H.view) ? addDays(td, 365) : monthEnd(H.view), g = ++calGen;
-    return qAll(function () { return sb.from('pilot_events').select('*').gte('on_date', from).lte('on_date', to).order('on_date').order('id'); }).then(function (all) {
+    var ppl = S.hcPeople ? Promise.resolve(S.hcPeople) : q(sb.rpc('pilot_people')).then(function (r) { return (S.hcPeople = Array.isArray(r) ? r : []); }, function () { return []; });
+    return Promise.all([qAll(function () { return sb.from('pilot_events').select('*').gte('on_date', from).lte('on_date', to).order('on_date').order('id'); }), ppl]).then(function (rr) {
+      var all = rr[0];
       if (g !== calGen || !$('h-cal')) return;
       all.sort(evSort); S.hcEv = all;
       var byDay = {}; all.forEach(function (e) { (byDay[e.on_date] = byDay[e.on_date] || []).push(e); });
@@ -566,12 +568,13 @@
         var dh = '';
         if (!H.sel && e.on_date !== lastDay) { lastDay = e.on_date; dh = '<p class="ev-date">' + esc(fmt(e.on_date, true, e.on_date.slice(0, 4) !== td.slice(0, 4))) + (e.on_date === td ? ' · Today' : e.on_date === addDays(td, 1) ? ' · Tomorrow' : '') + '</p>'; }
         if (H.form && H.form.id === e.id) return dh;
+        var who = e.visible_to && e.visible_to.length ? '<p class="ev-vis">🔒 Only ' + esc(evWho(e)) + '</p>' : '';
         var by = 'Added by ' + sgWho(e.created_name, e.created_by) + (e.updated_at ? ' · edited by ' + sgWho(e.updated_name, e.updated_by) + ', ' + sgWhen(e.updated_at) : '');
         return dh + '<div class="ev-item" data-id="' + e.id + '"><div class="ev-t">' + esc(evTime(e.at_time)) + '</div><div class="ev-b"><div class="ev-ti"><b>' + esc(e.title) + '</b></div>' +
-          (e.details ? '<p class="ev-de">' + esc(e.details) + '</p>' : '') + '<div class="ev-ft"><p class="sub">' + esc(by) + '</p>' +
+          (e.details ? '<p class="ev-de">' + esc(e.details) + '</p>' : '') + who + '<div class="ev-ft"><p class="sub">' + esc(by) + '</p>' +
           '<div class="ev-act" data-act="' + e.id + '"><button type="button" class="iconbtn" data-eved>Edit</button><button type="button" class="iconbtn ev-del" data-evdel>Delete</button></div></div></div></div>';
       }).join('');
-      box.innerHTML = '<div class="ev-top"><h3>Calendar</h3><span class="sub">Tasks · everyone can add, edit and delete · times in IST</span></div>' +
+      box.innerHTML = '<div class="ev-top"><h3>Calendar</h3><span class="sub">Tasks for everyone, or only the people picked · anyone can add, edit and delete · times in IST</span></div>' +
         '<div class="ev-wrap"><div class="ev-cal">' + grid + '</div><div class="ev-list">' + head + form + (items || (H.form ? '' : '<p class="empty ev-none">' + (H.sel ? 'No tasks on this day.' : 'No upcoming tasks. Add the first one.') + '</p>')) + '</div></div>';
       bindCal(td);
     }, function (e) {
@@ -587,7 +590,20 @@
       '<label for="ev-ti">Task</label><input id="ev-ti" maxlength="200" value="' + esc(e.title || '') + '" placeholder="e.g. Coach 1137 insurance renewal">' +
       '<div class="ev-2"><div><label for="ev-d">Date</label><input id="ev-d" type="date" value="' + d + '"></div><div><label for="ev-tm">Time (IST, optional)</label><input id="ev-tm" type="time" value="' + t + '"></div></div>' +
       '<label for="ev-de">Notes (optional)</label><textarea id="ev-de" rows="2" maxlength="2000" placeholder="Details, who will do it">' + esc(e.details || '') + '</textarea>' +
+      evVisH(e) +
       '<div class="row" style="margin:10px 0 0"><button class="btn" id="ev-save">' + (f.id ? 'Save changes' : 'Add task') + '</button><button type="button" class="iconbtn" data-evx>Cancel</button></div><p class="err" id="ev-err" role="alert"></p></form>';
+  }
+  // "Who can see this task?": everyone (default) or only the people ticked. Whoever added a task and the Admin always see it.
+  function evName(em) { var p = (S.hcPeople || []).filter(function (x) { return x.email === em; })[0]; return em === S.email ? 'you' : p && (p.full_name || '').trim() ? p.full_name.trim() : String(em || '').split('@')[0]; }
+  function evWho(e) { var l = [e.created_by].concat(e.visible_to || []).filter(function (x, i, a) { return x && a.indexOf(x) === i; }); l.sort(function (a, b) { return a === S.email ? -1 : b === S.email ? 1 : 0; }); return l.map(evName).join(', ').replace(/^you\b/, 'you'); }
+  function evVisH(e) {
+    var some = !!(e.visible_to && e.visible_to.length), owner = e.created_by || S.email, ppl = (S.hcPeople || []).filter(function (p) { return p.email !== owner; });
+    return '<fieldset class="ev-vf"><legend>Who can see this task?</legend><div class="ev-kind">' +
+      '<label><input type="radio" name="ev-v" value="all"' + (some ? '' : ' checked') + '> Everyone</label><label><input type="radio" name="ev-v" value="some"' + (some ? ' checked' : '') + '> Only people I pick</label></div>' +
+      '<div class="ev-ppl" id="ev-ppl"' + (some ? '' : ' hidden') + '>' + (ppl.length ? ppl.map(function (p) {
+        return '<label><input type="checkbox" data-evp value="' + esc(p.email) + '"' + (some && e.visible_to.indexOf(p.email) >= 0 ? ' checked' : '') + '> <span>' + esc((p.full_name || '').trim() || p.email) + (p.email === S.email ? ' (you)' : '') + '<small>' + esc(roleName(p.role)) + '</small></span></label>';
+      }).join('') : '<p class="sub">No one else can sign in yet.</p>') +
+      '</div><p class="sub ev-vn" id="ev-vn"' + (some ? '' : ' hidden') + '>' + (owner === S.email ? 'You' : esc(evName(owner)) + ' (who added it)') + ' and the Admin always see it.</p></fieldset>';
   }
   function bindCal(td) {
     var box = $('h-cal'), H = S.hc;
@@ -607,16 +623,20 @@
     }; });
     var f = $('ev-f'); if (!f) return;
     if (!H.form.id) $('ev-ti').focus();
+    f.querySelectorAll('input[name="ev-v"]').forEach(function (r) { r.onchange = function () { $('ev-ppl').hidden = $('ev-vn').hidden = f.querySelector('input[name="ev-v"]:checked').value !== 'some'; }; });
     box.querySelector('[data-evx]').onclick = function () { H.form = null; redraw(); };
     f.addEventListener('submit', function (ev) {
       ev.preventDefault();
       var ti = $('ev-ti').value.trim().replace(/\s+/g, ' '), d = $('ev-d').value, tm = $('ev-tm').value, err = $('ev-err'), b = $('ev-save');
       if (ti.length < 2) { err.textContent = 'Write what the task is.'; $('ev-ti').focus(); return; }
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { err.textContent = 'Pick a date.'; $('ev-d').focus(); return; }
-      var row = { on_date: d, at_time: tm || null, title: ti, details: $('ev-de').value.trim() || null }, id = H.form.id;
+      var only = (f.querySelector('input[name="ev-v"]:checked') || {}).value === 'some', picked = [].map.call(f.querySelectorAll('[data-evp]:checked'), function (c) { return c.value; });
+      if (only && !picked.length) { err.textContent = 'Tick at least one person, or choose Everyone.'; return; }
+      var row = { on_date: d, at_time: tm || null, title: ti, details: $('ev-de').value.trim() || null, visible_to: only ? picked : null }, id = H.form.id;
+      var cur = id ? (S.hcEv || []).filter(function (x) { return x.id === id; })[0] || {} : {}, stillMine = !only || S.admin || cur.created_by === S.email || picked.indexOf(S.email) >= 0;
       b.disabled = true; err.textContent = '';
       q(id ? sb.from('pilot_events').update(row).eq('id', id).select() : sb.from('pilot_events').insert(row).select()).then(function (r) {
-        if (!r || !r.length) throw new Error('permission denied');
+        if ((!r || !r.length) && !(id && !stillMine)) throw new Error('permission denied');
         toast(id ? 'Task updated' : 'Task added for ' + fmt(d, true, false));
         H.form = null; H.sel = d; H.view = monthStart(d); redraw();
       }).catch(function (er) { b.disabled = false; err.textContent = friendly(er); });
@@ -2985,7 +3005,7 @@
   var AREA = { auth: 'Sign in / out', signin: 'Sign in / out', trips: 'Trips', trip_charges: 'Charging', pilots: 'Pilots', pilot_documents: 'Pilot documents', pilot_doc_types: 'Document types',
     coaches: 'Coaches', services: 'Services', charging_stations: 'Charging stations', station_prices: 'Unit prices', pilot_staff: 'People & roles', pay_settings: 'Pay day', pilot_adjustments: 'Bonuses & deductions', pilot_suggestions: 'Suggestions', toll_daily: 'Daily tolls', amenity_rates: 'Amenity budget', pl_rates: 'P&L rates (GST, commission, maintenance)', expense_heads: 'Expense heads', fleet_expenses: 'Expenses', coach_loans: 'Loans', loan_emis: 'EMIs', pilot_events: 'Calendar' };
   var AFIELD = { role: 'Role', email: 'Email', weekly_pay_day: 'Weekly pay day', monthly_pay_day: 'Monthly pay day', units: 'Units (kWh)', station_id: 'Station', name: 'Name', place: 'Place',
-    amount: 'Amount', reason: 'Reason', on_date: 'Date', doc_no: 'Number', expires_on: 'Expires on', trip_id: 'Trip', pilot_id: 'Pilot', has_number: 'Has a number', has_expiry: 'Has an expiry date', price: 'Unit price (₹ per kWh, excl. GST)', from_date: 'With effect from', note: 'Note', pay_cycle: 'Usually paid', status: 'Status', rate: 'Budget (₹ per passenger)', title: 'Task', at_time: 'Time (IST)', details: 'Notes' };
+    amount: 'Amount', reason: 'Reason', on_date: 'Date', doc_no: 'Number', expires_on: 'Expires on', trip_id: 'Trip', pilot_id: 'Pilot', has_number: 'Has a number', has_expiry: 'Has an expiry date', price: 'Unit price (₹ per kWh, excl. GST)', from_date: 'With effect from', note: 'Note', pay_cycle: 'Usually paid', status: 'Status', rate: 'Budget (₹ per passenger)', title: 'Task', at_time: 'Time (IST)', details: 'Notes', visible_to: 'Who can see' };
   function areaName(a) { return AREA[a] || a || '—'; }
   function istParts(ts) {
     var d = new Date(ts), o = { timeZone: 'Asia/Kolkata' };
@@ -2996,6 +3016,7 @@
   }
   function istIso(day, end) { return new Date(day + (end ? 'T23:59:59.999' : 'T00:00:00.000') + '+05:30').toISOString(); }
   function aval(k, v) {
+    if (k === 'visible_to') return Array.isArray(v) && v.length ? v.join(', ') : 'Everyone';
     if (v == null || v === '') return '(blank)';
     if (k === 'station_id') return (ST(+v) || {}).name || '#' + v;
     if (k === 'pilot_id') return pname(+v);

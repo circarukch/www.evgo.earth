@@ -1027,6 +1027,8 @@ where not exists (select 1 from public.pl_rates where kind = 'maint');
 -- Everyone who can sign in (Admin, Command Center Executive, Share Holder, Auditor) can add, edit and delete
 -- calendar tasks. This is the ONLY place where Share Holders and Auditors can change something (Admin's choice).
 -- Dates and times are India time (IST). Time is optional (empty = all day).
+-- Each task is seen by everyone, or only by the people picked (plus whoever added it, and the Admin).
+-- People can edit and delete the tasks they can see.
 -- Who added or last changed a task comes from the sign-in, never from what is typed.
 -- Every add, edit and delete goes to the Activity Log. Adds a new table only; existing data is untouched.
 create table if not exists public.pilot_events (
@@ -1035,6 +1037,7 @@ create table if not exists public.pilot_events (
   at_time      time,
   title        text not null check (length(btrim(title)) between 2 and 200),
   details      text check (details is null or length(details) <= 2000),
+  visible_to   text[],
   created_at   timestamptz not null default now(),
   created_by   text,
   created_name text,
@@ -1044,6 +1047,25 @@ create table if not exists public.pilot_events (
 );
 create index if not exists pilot_events_date_idx on public.pilot_events (on_date, at_time);
 
+-- Who can see a task: empty (null) = everyone who can sign in. Otherwise only the emails listed, plus the person
+-- who added it and the Admin. The database enforces this, so a hidden task never reaches anyone else's screen.
+create or replace function public.pilot_event_visible(p_to text[], p_by text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.pilot_is_staff() and (
+    p_to is null or public.pilot_is_admin()
+    or lower(coalesce(auth.jwt() ->> 'email', '')) = p_by
+    or lower(coalesce(auth.jwt() ->> 'email', '')) = any (p_to));
+$$;
+
+-- Names of the people who can sign in, for the "Who can see this task?" list (anyone signed in to the portal).
+create or replace function public.pilot_people() returns table (email text, full_name text, role text)
+language sql stable security definer set search_path = public as $$
+  select s.email, s.full_name, s.role from public.pilot_staff s
+  where s.active and public.pilot_is_staff() order by coalesce(nullif(btrim(s.full_name), ''), s.email);
+$$;
+revoke execute on function public.pilot_people() from public, anon;
+grant execute on function public.pilot_people() to authenticated;
+
 create or replace function public.pilot_events_stamp() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare me text := coalesce(lower(auth.jwt() ->> 'email'), 'system (SQL Editor)');
@@ -1051,6 +1073,10 @@ declare me text := coalesce(lower(auth.jwt() ->> 'email'), 'system (SQL Editor)'
 begin
   new.title := btrim(new.title);
   new.details := nullif(btrim(coalesce(new.details, '')), '');
+  -- picked people: lower case, no repeats; an empty pick means everyone
+  if new.visible_to is not null then
+    new.visible_to := (select array_agg(distinct lower(btrim(x)) order by lower(btrim(x))) from unnest(new.visible_to) x where btrim(coalesce(x, '')) <> '');
+  end if;
   if tg_op = 'INSERT' then
     new.created_at := now(); new.created_by := me; new.created_name := nm;
     new.updated_at := null; new.updated_by := null; new.updated_name := null;
@@ -1068,13 +1094,13 @@ create trigger z_activity after insert or update or delete on public.pilot_event
 
 alter table public.pilot_events enable row level security;
 drop policy if exists "staff read" on public.pilot_events;
-create policy "staff read" on public.pilot_events for select to authenticated using (public.pilot_is_staff());
+create policy "staff read" on public.pilot_events for select to authenticated using (public.pilot_event_visible(visible_to, created_by));
 drop policy if exists "staff insert" on public.pilot_events;
 create policy "staff insert" on public.pilot_events for insert to authenticated with check (public.pilot_is_staff());
 drop policy if exists "staff update" on public.pilot_events;
-create policy "staff update" on public.pilot_events for update to authenticated using (public.pilot_is_staff()) with check (public.pilot_is_staff());
+create policy "staff update" on public.pilot_events for update to authenticated using (public.pilot_event_visible(visible_to, created_by)) with check (public.pilot_is_staff());
 drop policy if exists "staff delete" on public.pilot_events;
-create policy "staff delete" on public.pilot_events for delete to authenticated using (public.pilot_is_staff());
+create policy "staff delete" on public.pilot_events for delete to authenticated using (public.pilot_event_visible(visible_to, created_by));
 revoke all on public.pilot_events from anon, authenticated;
 grant select, insert, update, delete on public.pilot_events to authenticated;
 grant all on public.pilot_events to service_role;
