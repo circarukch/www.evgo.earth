@@ -1721,7 +1721,20 @@
   // Same day N months later (31 Jan + 1 month = 28/29 Feb).
   function plusMonths(s, n) { var y = +s.slice(0, 4), m = +s.slice(5, 7) - 1 + n, d = +s.slice(8); y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; var last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return y + '-' + pad(m + 1) + '-' + pad(Math.min(d, last)); }
   function expEnd(e) { return Number(e.spread_months) ? addDays(plusMonths(e.on_date, Number(e.spread_months)), -1) : e.on_date; }
-  function expIn(e, f, t) { var e2 = expEnd(e); return Number(e.amount) * overlap(e.on_date, e2, f, t) / nDays(e.on_date, e2); }
+  // Monthly expenses (repeat_monthly): the amount is per month from on_date ("with effect from") until until_date, or until the
+  // day before a newer monthly entry for the same head and coach (e._next, set in loadExp). Each month is counted on the same
+  // day of the month (spread_months 0) or spread over that month's days (spread_months 1).
+  function expStop(e) { var s = e.until_date || null; if (e._next) { var n = addDays(e._next, -1); if (!s || n < s) s = n; } return s; }
+  function expIn(e, f, t) {
+    if (!e.repeat_monthly) { var e2 = expEnd(e); return Number(e.amount) * overlap(e.on_date, e2, f, t) / nDays(e.on_date, e2); }
+    var stop = expStop(e), tt = stop && stop < t ? stop : t, sum = 0, a = Number(e.amount);
+    for (var k = 0; k < 1200; k++) {
+      var d = plusMonths(e.on_date, k); if (d > tt) break;
+      var pe = addDays(plusMonths(e.on_date, k + 1), -1); if (pe < f) continue;
+      if (Number(e.spread_months)) sum += a * overlap(d, pe < tt ? pe : tt, f, t) / nDays(d, pe); else if (d >= f) sum += a;
+    }
+    return sum;
+  }
   // Interest is an expense as it builds up day by day: each EMI's interest covers the days after the previous EMI (or the
   // loan start date) up to its due date, so a loan started on 20 Nov already carries interest for 20-30 Nov.
   // Principal is loan repayment (cash flow, not an expense).
@@ -1747,7 +1760,8 @@
       q(sb.from('coach_loans').select('*').order('id'))
     ]).then(function (r) { S.rrates = r[0]; S.heads = r[1]; S.loans = r[2]; }, function () { S.noFin = true; S.rrates = []; S.heads = []; S.loans = []; });
   }
-  function loadExp(to) { return qAll(function () { return sb.from('fleet_expenses').select('*').lte('on_date', to).order('on_date').order('id'); }); }
+  function loadExp(to) { return qAll(function () { return sb.from('fleet_expenses').select('*').lte('on_date', to).order('on_date').order('id'); }).then(function (l) {
+    var last = {}; l.forEach(function (e) { e._next = null; if (!e.repeat_monthly) return; var k = e.head_id + '/' + (e.coach_id || ''), p = last[k]; if (p && p.on_date < e.on_date) p._next = e.on_date; last[k] = e; }); return l; }); }
   function loadEmis() { return qAll(function () { return sb.from('loan_emis').select('*').order('due_date').order('id'); }).then(emiPeriods); }
   function finGate(title) {
     if (!S.money) { location.hash = '#home'; return true; }
@@ -1819,22 +1833,25 @@
       var form = function (e) {
         e = e || {}; var id = e.id ? 'ex-ef' : 'ex-nf';
         return '<form class="exf" id="' + id + '" novalidate><div class="exg">' +
-          '<label class="fl">Date<input type="date" name="d" value="' + (e.on_date || today()) + '"></label>' +
+          '<label class="fl">Repeats<select name="r"><option value="0">One time</option><option value="1"' + (e.repeat_monthly ? ' selected' : '') + '>Every month</option></select></label>' +
+          '<label class="fl"><span class="exdl">Date</span><input type="date" name="d" value="' + (e.on_date || today()) + '"></label>' +
+          '<label class="fl exrp" hidden>Till (optional)<input type="date" name="u" value="' + (e.until_date || '') + '"></label>' +
           '<label class="fl">Expense head<select name="h">' + headOpts(e.head_id) + '</select></label>' +
           '<label class="fl exnh" hidden>New head name<input name="hn" maxlength="60" placeholder="e.g. Battery service"></label>' +
           '<label class="fl exnh" hidden>Type<select name="hk"><option value="operating">Operating (bus running)</option><option value="management">Management (office)</option></select></label>' +
           '<label class="fl">Coach<select name="c">' + coachOpts(e.coach_id) + '</select></label>' +
-          '<label class="fl">Amount paid (₹)<input type="number" name="a" inputmode="decimal" min="0" step="0.01" value="' + (e.amount != null ? Number(e.amount) : '') + '" placeholder="Including GST paid"></label>' +
+          '<label class="fl"><span class="exal">Amount paid (₹)</span><input type="number" name="a" inputmode="decimal" min="0" step="0.01" value="' + (e.amount != null ? Number(e.amount) : '') + '" placeholder="Including GST paid"></label>' +
           '<label class="fl">Count it<select name="s">' + spOpts(e.spread_months) + '</select></label>' +
           '<label class="fl">Bill / receipt no.<input name="b" maxlength="60" value="' + esc(e.bill_no || '') + '" placeholder="Optional"></label>' +
           '<label class="fl exw">Description<input name="n" maxlength="300" value="' + esc(e.description || '') + '" placeholder="e.g. Front tyres replaced, 2 nos."></label>' +
-          '</div><div class="row" style="margin:10px 0 0"><button class="btn ' + (e.id ? '' : 'g ') + 'sm">' + (e.id ? 'Save' : 'Add expense') + '</button>' + (e.id ? '<button type="button" class="linkbtn" id="ex-x">Cancel</button>' : '') + '<span class="sub">Spread a yearly or quarterly payment (insurance, road tax) so each month carries its share.</span></div><p class="err" id="' + id + '-err"></p></form>';
+          '</div><div class="row" style="margin:10px 0 0"><button class="btn ' + (e.id ? '' : 'g ') + 'sm">' + (e.id ? 'Save' : 'Add expense') + '</button>' + (e.id ? '<button type="button" class="linkbtn" id="ex-x">Cancel</button>' : '') + '<span class="sub exhint"></span></div><p class="err" id="' + id + '-err"></p></form>';
       };
       var row = function (e) {
         var h = HD(e.head_id) || {}, inR = expIn(e, from, to), sp = Number(e.spread_months);
         if (S.admin && X.edit === e.id) return '<tr><td colspan="8">' + form(e) + '</td></tr>';
-        return '<tr><td class="nw"><b>' + esc(fmt(e.on_date, true, true)) + '</b></td><td class="wr"><b>' + esc(h.name || '?') + '</b><div class="sub">' + (h.kind === 'management' ? 'Management' : 'Operating') + '</div></td><td class="nw">' + esc(e.coach_id ? (C(e.coach_id) || {}).reg_no || '?' : 'Whole fleet') + '</td>' +
-          '<td class="wr">' + esc(e.description || '—') + (e.bill_no ? '<div class="sub">Bill ' + esc(e.bill_no) + '</div>' : '') + '</td><td class="r nw">' + rate2(e.amount) + (sp ? '<div class="sub">spread ' + spreadLabel(sp) + '<br>till ' + esc(fmt(expEnd(e), false, true)) + '</div>' : '') + '</td>' +
+        var rp = e.repeat_monthly, st = rp && expStop(e);
+        return '<tr><td class="nw">' + (rp ? '<span class="sub">From</span> ' : '') + '<b>' + esc(fmt(e.on_date, true, true)) + '</b>' + (rp ? '<div class="sub">Every month' + (Number(e.spread_months) ? ', spread over the month' : ', on day ' + (+e.on_date.slice(8))) + '<br>' + (st ? 'till ' + esc(fmt(st, false, true)) : 'ongoing') + '</div>' : '') + '</td><td class="wr"><b>' + esc(h.name || '?') + '</b><div class="sub">' + (h.kind === 'management' ? 'Management' : 'Operating') + '</div></td><td class="nw">' + esc(e.coach_id ? (C(e.coach_id) || {}).reg_no || '?' : 'Whole fleet') + '</td>' +
+          '<td class="wr">' + esc(e.description || '—') + (e.bill_no ? '<div class="sub">Bill ' + esc(e.bill_no) + '</div>' : '') + '</td><td class="r nw">' + rate2(e.amount) + (rp ? '<div class="sub">a month</div>' : sp ? '<div class="sub">spread ' + spreadLabel(sp) + '<br>till ' + esc(fmt(expEnd(e), false, true)) + '</div>' : '') + '</td>' +
           '<td class="r nw"><b>' + rup(inR) + '</b></td><td class="sub">' + esc(sgWho(null, e.updated_by || e.created_by)) + '</td>' +
           '<td class="r nw">' + (S.admin ? '<button type="button" class="iconbtn" data-exe="' + e.id + '">Correct</button> <button type="button" class="iconbtn del" data-exd="' + e.id + '">Remove</button>' : '') + '</td></tr>';
       };
@@ -1851,15 +1868,27 @@
       bindRange('ex', function (f, t) { X.from = f; X.to = t; X.edit = 0; });
       $('ex-kind').onchange = function () { X.kind = this.value; route_(); };
       if (!S.admin) return;
+      var exMode = function (f) {
+        var m = f.r.value === '1', sv = Number(f.s.value);
+        f.querySelector('.exdl').textContent = m ? 'With effect from' : 'Date';
+        f.querySelector('.exal').textContent = m ? 'Amount per month (₹)' : 'Amount paid (₹)';
+        f.querySelectorAll('.exrp').forEach(function (x) { x.hidden = !m; });
+        f.s.innerHTML = m ? '<option value="0">On this day each month</option><option value="1">Spread over each month</option>' : spOpts(sv);
+        f.s.value = String(m ? Math.min(1, sv) : sv); if (f.s.selectedIndex < 0) f.s.selectedIndex = 0;
+        f.querySelector('.exhint').textContent = m ? 'Counts every month from this date until Till, or until you add a newer monthly amount for the same head and coach (that one takes over from its date).' : 'Spread a yearly or quarterly payment (insurance, road tax) so each month carries its share.';
+      };
+      main.querySelectorAll('.exf').forEach(function (f) { exMode(f); f.r.onchange = function () { exMode(f); }; });
       main.querySelectorAll('.exf select[name=h]').forEach(function (s) { s.onchange = function () { var nw = s.value === 'new'; s.form.querySelectorAll('.exnh').forEach(function (x) { x.hidden = !nw; }); if (nw) s.form.hn.focus(); }; });
       var save = function (f, id) {
         var err = $(f.id + '-err'), a = numIn(f.a.value), d = f.d.value;
-        err.textContent = !/^\d{4}-\d{2}-\d{2}$/.test(d) ? 'Choose the date.' : f.a.value === '' || !(a > 0) ? 'Enter the amount paid in ₹.' : f.h.value === 'new' && !f.hn.value.trim() ? 'Type the new head name.' : '';
+        var rpt = f.r.value === '1', u = rpt ? f.u.value : '';
+        err.textContent = !/^\d{4}-\d{2}-\d{2}$/.test(d) ? 'Choose the date.' : u && u < d ? 'Till must be on or after the with effect from date.' : f.a.value === '' || !(a > 0) ? 'Enter the amount paid in ₹.' : f.h.value === 'new' && !f.hn.value.trim() ? 'Type the new head name.' : '';
         if (err.textContent) return;
         var btn = f.querySelector('button'); btn.disabled = true;
         var head = f.h.value === 'new' ? q(sb.from('expense_heads').insert({ name: f.hn.value.trim(), kind: f.hk.value, sort: 100 }).select()).then(function (x) { return loadFin().then(function () { return x[0].id; }); }) : Promise.resolve(+f.h.value);
         head.then(function (hid) {
-          var r = { on_date: d, head_id: hid, coach_id: f.c.value ? +f.c.value : null, amount: a, spread_months: +f.s.value, bill_no: f.b.value.trim() || null, description: f.n.value.trim() || null };
+          var r = { on_date: d, head_id: hid, coach_id: f.c.value ? +f.c.value : null, amount: a, spread_months: rpt ? Math.min(1, +f.s.value) : +f.s.value, bill_no: f.b.value.trim() || null, description: f.n.value.trim() || null };
+          if (rpt || (id && ((all.filter(function (x) { return x.id === id; })[0] || {}).repeat_monthly))) { r.repeat_monthly = rpt; r.until_date = u || null; }
           return q(id ? sb.from('fleet_expenses').update(r).eq('id', id).select() : sb.from('fleet_expenses').insert(r).select());
         }).then(function (x) { if (!x || !x.length) throw new Error('permission denied'); toast((id ? 'Expense corrected · ' : 'Expense added · ') + rate2(a)); X.edit = 0; S.dirty = false; route_(); })
           .catch(function (e) { btn.disabled = false; err.textContent = /expense_heads_name_uq|duplicate/i.test(e.message || '') ? 'A head with that name already exists. Pick it from the list.' : friendly(e); });
