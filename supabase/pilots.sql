@@ -1023,17 +1023,16 @@ insert into public.pl_rates (kind, from_date, value, note)
 select 'maint', date '2026-11-01', 5, 'Starting rate'
 where not exists (select 1 from public.pl_rates where kind = 'maint');
 
--- 20. Calendar on Home: upcoming events and reminders (7 Dec 2026) ------------------------------
+-- 20. Calendar on Home: tasks (7 Dec 2026) ------------------------------
 -- Everyone who can sign in (Admin, Command Center Executive, Share Holder, Auditor) can add, edit and delete
--- calendar events. This is the ONLY place where Share Holders and Auditors can change something (Admin's choice).
+-- calendar tasks. This is the ONLY place where Share Holders and Auditors can change something (Admin's choice).
 -- Dates and times are India time (IST). Time is optional (empty = all day).
--- Who added or last changed an event comes from the sign-in, never from what is typed.
+-- Who added or last changed a task comes from the sign-in, never from what is typed.
 -- Every add, edit and delete goes to the Activity Log. Adds a new table only; existing data is untouched.
 create table if not exists public.pilot_events (
   id           bigint generated always as identity primary key,
   on_date      date not null,
   at_time      time,
-  kind         text not null default 'event' check (kind in ('event', 'reminder')),
   title        text not null check (length(btrim(title)) between 2 and 200),
   details      text check (details is null or length(details) <= 2000),
   created_at   timestamptz not null default now(),

@@ -400,3 +400,4 @@ table.ds tr.dst td{background:var(--tint);font-weight:700;color:var(--navy)}
 @media(max-width:620px){.ev-day{min-height:46px;align-items:center;padding:4px 2px}.ev-day.sel{padding:3px 1px}.ev-mini{display:none}.ev-dots{display:flex}.ev-day.now .dn{margin:0}.ev-grid{gap:3px}.ev-key .muted{margin-left:0;width:100%}.ev-item{grid-template-columns:62px minmax(0,1fr);gap:8px}.ev-2{grid-template-columns:1fr}}
 .ev-ft{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:2px}.ev-ft .ev-act{margin-top:4px;margin-left:auto}.ev-item{padding:8px 10px}
 @media(min-width:1001px){.ev-list{max-height:660px;overflow-y:auto;padding-right:4px}}
+.ev-key{justify-content:flex-start}.ev-key .muted{margin-left:0}
