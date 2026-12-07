@@ -1760,7 +1760,7 @@
       q(sb.from('coach_loans').select('*').order('id'))
     ]).then(function (r) { S.rrates = r[0]; S.heads = r[1]; S.loans = r[2]; }, function () { S.noFin = true; S.rrates = []; S.heads = []; S.loans = []; });
   }
-  function loadExp(to) { return qAll(function () { return sb.from('fleet_expenses').select('*').lte('on_date', to).order('on_date').order('id'); }).then(function (l) {
+  function loadExp(to) { return qAll(function () { return sb.from('fleet_expenses').select('*').order('on_date')  /* all rows: a later monthly entry ends the earlier one */.order('id'); }).then(function (l) {
     var last = {}; l.forEach(function (e) { e._next = null; if (!e.repeat_monthly) return; var k = e.head_id + '/' + (e.coach_id || ''), p = last[k]; if (p && p.on_date < e.on_date) p._next = e.on_date; last[k] = e; }); return l; }); }
   function loadEmis() { return qAll(function () { return sb.from('loan_emis').select('*').order('due_date').order('id'); }).then(emiPeriods); }
   function finGate(title) {
