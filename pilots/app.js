@@ -2931,7 +2931,7 @@
       var key = function (x) { return x.status === 'executed' ? x.executed_at : x.status === 'pending' ? x.created_at : x.decided_at || x.created_at; };
       list.sort(function (a, b) { return key(a) < key(b) ? 1 : -1; });
       var h = '<div class="row"><h2>Suggestions</h2></div><p class="muted small" style="margin-top:-6px">Ideas for a new feature or a change to this portal. Everyone can add one and see them all. ' +
-        (S.admin ? 'As Admin, you accept or reject each one, tick Executed when it is done, and can use Edit to change the words or the status at any time.' : 'You can edit your own suggestions. The Admin accepts or rejects each one and ticks Executed when it is done.') + '</p>' +
+        (S.admin ? 'As Admin, you accept or reject each one, tick Executed when it is done, and can use Edit to change the status at any time (the words only while Pending).' : 'You can edit your own suggestion while it is Pending. The Admin accepts or rejects each one and ticks Executed when it is done.') + '</p>' +
         '<div class="card"><h3>Make a suggestion</h3><form id="sg-f" novalidate>' +
           '<div class="sg-grid"><div><label for="sg-k">Type</label><select id="sg-k"><option value="feature">New feature</option><option value="change">Change to something</option></select></div></div>' +
           '<label for="sg-t">Your suggestion in one line</label><input id="sg-t" maxlength="200" placeholder="e.g. Show coach mobile number in Trip Register">' +
@@ -2947,7 +2947,7 @@
             if (x.status === 'pending') acts = '<div class="sg-act" data-id="' + x.id + '"><button class="btn sm" data-sga="accepted">Accept</button><button class="btn sm g sg-rej" data-sga="rejected">Reject</button>' + edit + '</div>';
             else if (x.status === 'accepted' || x.status === 'executed') acts = '<div class="sg-act" data-id="' + x.id + '"><label class="sg-ex"><input type="checkbox" data-sgx' + (x.status === 'executed' ? ' checked' : '') + '> Executed</label>' + edit + '</div>';
             else acts = '<div class="sg-act" data-id="' + x.id + '">' + edit + '</div>';
-          } else if (x.created_by === S.email) acts = '<div class="sg-act" data-id="' + x.id + '"><button class="iconbtn" data-sge>Edit</button></div>';
+          } else if (x.created_by === S.email && x.status === 'pending') acts = '<div class="sg-act" data-id="' + x.id + '"><button class="iconbtn" data-sge>Edit</button></div>';
           var dec = x.status !== 'pending' && x.decided_at ? '<p class="sg-dec ' + (x.status === 'rejected' ? 'no' : 'yes') + '"><b>' + (x.status === 'rejected' ? 'Rejected' : 'Accepted') + '</b> by ' + esc(sgWho(x.decided_name, x.decided_by)) + ' · ' + esc(sgWhen(x.decided_at)) +
             (x.reason ? '<br><span>Reason: ' + esc(x.reason) + '</span>' : '') + (x.status === 'executed' && x.executed_at ? '<br><b>Executed</b> · ' + esc(sgWhen(x.executed_at)) : '') + '</p>' : '';
           return '<div class="card sg"><div class="sg-h"><span class="tag ' + st[1] + '">' + st[0] + '</span><span class="tag t-grey">' + esc(SGK[x.kind] || x.kind) + '</span>' + '<span class="sp"></span><span class="sub">#' + x.id + '</span></div>' +
@@ -2993,20 +2993,22 @@
         var x = box.querySelector('[data-sgx]'); if (x) x.onchange = function () { setStatus(id, x.checked ? 'executed' : 'accepted', undefined, x); };
         var ed = box.querySelector('[data-sge]'); if (ed) ed.onclick = function () {
           // Edit: the author and the Admin can change the words (type, title, details); only the Admin also sees Status and Reason.
-          var cur = byId[id] || {};
-          box.innerHTML = '<div class="sg-edit sg-edw"><div><label for="sg-ek' + id + '">Type</label><select id="sg-ek' + id + '">' + Object.keys(SGK).map(function (k) { return '<option value="' + k + '"' + (cur.kind === k ? ' selected' : '') + '>' + SGK[k] + '</option>'; }).join('') + '</select></div>' +
+          var cur = byId[id] || {}, pend = cur.status === 'pending';
+          box.innerHTML = (!pend ? '' : '<div class="sg-edit sg-edw"><div><label for="sg-ek' + id + '">Type</label><select id="sg-ek' + id + '">' + Object.keys(SGK).map(function (k) { return '<option value="' + k + '"' + (cur.kind === k ? ' selected' : '') + '>' + SGK[k] + '</option>'; }).join('') + '</select></div>' +
             '<div><label for="sg-et' + id + '">Suggestion in one line</label><input id="sg-et' + id + '" maxlength="200" value="' + esc(cur.title || '') + '"></div></div>' +
-            '<div class="sg-edit sg-edd"><div><label for="sg-ed' + id + '">More details (optional)</label><textarea id="sg-ed' + id + '" rows="4" maxlength="3000">' + esc(cur.details || '') + '</textarea></div></div>' +
+            '<div class="sg-edit sg-edd"><div><label for="sg-ed' + id + '">More details (optional)</label><textarea id="sg-ed' + id + '" rows="4" maxlength="3000">' + esc(cur.details || '') + '</textarea></div></div>') +
             (S.admin ? '<div class="sg-edit"><div><label for="sg-s' + id + '">Status</label><select id="sg-s' + id + '">' + ['pending', 'accepted', 'rejected', 'executed'].map(function (k) { return '<option value="' + k + '"' + (cur.status === k ? ' selected' : '') + '>' + SGS[k][0] + '</option>'; }).join('') + '</select></div>' +
               '<div><label for="sg-r' + id + '">Reason or note (optional)</label><input id="sg-r' + id + '" maxlength="1000" value="' + esc(cur.reason || '') + '"></div></div>' +
               '<p class="sub" style="margin:6px 0 0">Pending clears the decision and reason.</p>' : '') +
             '<p class="err" id="sg-ee' + id + '" role="alert"></p><div class="row" style="margin:8px 0 0"><button class="btn sm" data-ok>Save</button><button class="iconbtn" data-cancel>Cancel</button></div>';
-          $('sg-et' + id).focus();
+          if (pend) $('sg-et' + id).focus();
           box.querySelector('[data-cancel]').onclick = function () { S.dirty = false; route_(); };
           box.querySelector('[data-ok]').onclick = function () {
-            var row = {}, t = $('sg-et' + id).value.trim().replace(/\s+/g, ' '), d = $('sg-ed' + id).value.trim(), k = $('sg-ek' + id).value, me = this;
-            if (t.length < 3) { $('sg-ee' + id).textContent = 'Write the suggestion in one line.'; $('sg-et' + id).focus(); return; }
-            if (t !== cur.title) row.title = t; if (d !== (cur.details || '')) row.details = d || null; if (k !== cur.kind) row.kind = k;
+            var row = {}, me = this;
+            // the words can be changed only while the suggestion is Pending (the database enforces this too)
+            if (pend) { var t = $('sg-et' + id).value.trim().replace(/\s+/g, ' '), d = $('sg-ed' + id).value.trim(), k = $('sg-ek' + id).value;
+              if (t.length < 3) { $('sg-ee' + id).textContent = 'Write the suggestion in one line.'; $('sg-et' + id).focus(); return; }
+              if (t !== cur.title) row.title = t; if (d !== (cur.details || '')) row.details = d || null; if (k !== cur.kind) row.kind = k; }
             var stChanged = false;
             if (S.admin) { var st = $('sg-s' + id).value, r = $('sg-r' + id).value.trim();
               if (st !== cur.status) { row.status = st; stChanged = true; if (st !== 'pending') row.reason = r || null; }

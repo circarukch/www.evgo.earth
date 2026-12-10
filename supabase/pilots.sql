@@ -1177,7 +1177,7 @@ grant all on public.pilot_suggestion_votes to service_role;
 notify pgrst, 'reload schema';
 
 -- 23. Edit a suggestion's words (10 Dec 2026) ----------------------------------------------
--- The person who made a suggestion, and the Admin, can change its type, one-line title and details at any time.
+-- The person who made a suggestion, and the Admin, can change its type, one-line title and details, only while it is Pending.
 -- Only the Admin can still accept, reject, mark executed or change the status. Votes stay as they are.
 -- Who last changed the words, and when, is stamped from the sign-in. The old words stay in the Activity Log.
 -- Adds two columns and replaces the stamp rule; existing suggestions are untouched.
@@ -1206,6 +1206,7 @@ begin
   new.title := btrim(new.title);
   new.details := nullif(btrim(coalesce(new.details, '')), '');
   if new.title is distinct from old.title or new.details is distinct from old.details or new.kind is distinct from old.kind then
+    if old.status <> 'pending' and me is not null then raise exception 'A suggestion can be edited only while it is Pending.'; end if;
     new.edited_at := now(); new.edited_by := coalesce(me, 'system (SQL Editor)');
   else
     new.edited_at := old.edited_at; new.edited_by := old.edited_by;
