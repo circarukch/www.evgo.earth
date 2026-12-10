@@ -258,6 +258,7 @@ td.oc{white-space:nowrap}td.oc b{display:inline-block;width:40px}
 .btn.g.sg-rej{color:var(--red);border-color:#f3c7b5}
 @media(max-width:600px){.sg-grid{grid-template-columns:1fr}}
 .sg .sg-edit{display:grid;grid-template-columns:200px 1fr;gap:10px 12px;width:100%}.sg .sg-edit label{display:block;font-size:.8rem;font-weight:700;color:var(--muted);margin:0 0 4px}.sg .sg-edit select,.sg .sg-edit input{width:100%}
+.sg .sg-edit+.sg-edit{margin-top:10px}.sg .sg-edd{grid-template-columns:1fr}.sg .sg-edit textarea{width:100%}.sg .sg-act .err{width:100%;margin:6px 0 0}.sg .sg-act .err:empty{display:none}
 @media(max-width:600px){.sg .sg-edit{grid-template-columns:1fr}}
 /* Footer with tagline */
 #app:not([hidden]){min-height:100vh;display:flex;flex-direction:column}#app main{flex:1 0 auto;width:100%;padding-bottom:32px}

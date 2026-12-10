@@ -2931,7 +2931,7 @@
       var key = function (x) { return x.status === 'executed' ? x.executed_at : x.status === 'pending' ? x.created_at : x.decided_at || x.created_at; };
       list.sort(function (a, b) { return key(a) < key(b) ? 1 : -1; });
       var h = '<div class="row"><h2>Suggestions</h2></div><p class="muted small" style="margin-top:-6px">Ideas for a new feature or a change to this portal. Everyone can add one and see them all. ' +
-        (S.admin ? 'As Admin, you accept or reject each one, tick Executed when it is done, and can use Edit to change the status at any time.' : 'The Admin accepts or rejects each one and ticks Executed when it is done.') + '</p>' +
+        (S.admin ? 'As Admin, you accept or reject each one, tick Executed when it is done, and can use Edit to change the words or the status at any time.' : 'You can edit your own suggestions. The Admin accepts or rejects each one and ticks Executed when it is done.') + '</p>' +
         '<div class="card"><h3>Make a suggestion</h3><form id="sg-f" novalidate>' +
           '<div class="sg-grid"><div><label for="sg-k">Type</label><select id="sg-k"><option value="feature">New feature</option><option value="change">Change to something</option></select></div></div>' +
           '<label for="sg-t">Your suggestion in one line</label><input id="sg-t" maxlength="200" placeholder="e.g. Show coach mobile number in Trip Register">' +
@@ -2947,7 +2947,7 @@
             if (x.status === 'pending') acts = '<div class="sg-act" data-id="' + x.id + '"><button class="btn sm" data-sga="accepted">Accept</button><button class="btn sm g sg-rej" data-sga="rejected">Reject</button>' + edit + '</div>';
             else if (x.status === 'accepted' || x.status === 'executed') acts = '<div class="sg-act" data-id="' + x.id + '"><label class="sg-ex"><input type="checkbox" data-sgx' + (x.status === 'executed' ? ' checked' : '') + '> Executed</label>' + edit + '</div>';
             else acts = '<div class="sg-act" data-id="' + x.id + '">' + edit + '</div>';
-          }
+          } else if (x.created_by === S.email) acts = '<div class="sg-act" data-id="' + x.id + '"><button class="iconbtn" data-sge>Edit</button></div>';
           var dec = x.status !== 'pending' && x.decided_at ? '<p class="sg-dec ' + (x.status === 'rejected' ? 'no' : 'yes') + '"><b>' + (x.status === 'rejected' ? 'Rejected' : 'Accepted') + '</b> by ' + esc(sgWho(x.decided_name, x.decided_by)) + ' · ' + esc(sgWhen(x.decided_at)) +
             (x.reason ? '<br><span>Reason: ' + esc(x.reason) + '</span>' : '') + (x.status === 'executed' && x.executed_at ? '<br><b>Executed</b> · ' + esc(sgWhen(x.executed_at)) : '') + '</p>' : '';
           return '<div class="card sg"><div class="sg-h"><span class="tag ' + st[1] + '">' + st[0] + '</span><span class="tag t-grey">' + esc(SGK[x.kind] || x.kind) + '</span>' + '<span class="sp"></span><span class="sub">#' + x.id + '</span></div>' +
@@ -2992,15 +2992,31 @@
         }; });
         var x = box.querySelector('[data-sgx]'); if (x) x.onchange = function () { setStatus(id, x.checked ? 'executed' : 'accepted', undefined, x); };
         var ed = box.querySelector('[data-sge]'); if (ed) ed.onclick = function () {
+          // Edit: the author and the Admin can change the words (type, title, details); only the Admin also sees Status and Reason.
           var cur = byId[id] || {};
-          box.innerHTML = '<div class="sg-edit"><div><label for="sg-s' + id + '">Status</label><select id="sg-s' + id + '">' + ['pending', 'accepted', 'rejected', 'executed'].map(function (k) { return '<option value="' + k + '"' + (cur.status === k ? ' selected' : '') + '>' + SGS[k][0] + '</option>'; }).join('') + '</select></div>' +
-            '<div><label for="sg-r' + id + '">Reason or note (optional)</label><input id="sg-r' + id + '" maxlength="1000" value="' + esc(cur.reason || '') + '"></div></div>' +
-            '<p class="sub" style="margin:6px 0 0">Pending clears the decision and reason.</p><div class="row" style="margin:8px 0 0"><button class="btn sm" data-ok>Save</button><button class="iconbtn" data-cancel>Cancel</button></div>';
+          box.innerHTML = '<div class="sg-edit sg-edw"><div><label for="sg-ek' + id + '">Type</label><select id="sg-ek' + id + '">' + Object.keys(SGK).map(function (k) { return '<option value="' + k + '"' + (cur.kind === k ? ' selected' : '') + '>' + SGK[k] + '</option>'; }).join('') + '</select></div>' +
+            '<div><label for="sg-et' + id + '">Suggestion in one line</label><input id="sg-et' + id + '" maxlength="200" value="' + esc(cur.title || '') + '"></div></div>' +
+            '<div class="sg-edit sg-edd"><div><label for="sg-ed' + id + '">More details (optional)</label><textarea id="sg-ed' + id + '" rows="4" maxlength="3000">' + esc(cur.details || '') + '</textarea></div></div>' +
+            (S.admin ? '<div class="sg-edit"><div><label for="sg-s' + id + '">Status</label><select id="sg-s' + id + '">' + ['pending', 'accepted', 'rejected', 'executed'].map(function (k) { return '<option value="' + k + '"' + (cur.status === k ? ' selected' : '') + '>' + SGS[k][0] + '</option>'; }).join('') + '</select></div>' +
+              '<div><label for="sg-r' + id + '">Reason or note (optional)</label><input id="sg-r' + id + '" maxlength="1000" value="' + esc(cur.reason || '') + '"></div></div>' +
+              '<p class="sub" style="margin:6px 0 0">Pending clears the decision and reason.</p>' : '') +
+            '<p class="err" id="sg-ee' + id + '" role="alert"></p><div class="row" style="margin:8px 0 0"><button class="btn sm" data-ok>Save</button><button class="iconbtn" data-cancel>Cancel</button></div>';
+          $('sg-et' + id).focus();
           box.querySelector('[data-cancel]').onclick = function () { S.dirty = false; route_(); };
-          box.querySelector('[data-ok]').onclick = function () { var st = $('sg-s' + id).value, r = $('sg-r' + id).value.trim();
-            if (st === cur.status && r === (cur.reason || '')) { S.dirty = false; route_(); return; }
-            if (st === cur.status) { this.disabled = true; var me = this; q(sb.from('pilot_suggestions').update({ reason: r || null }).eq('id', id).select()).then(function (rr) { if (!rr || !rr.length) throw new Error('permission denied'); toast('Reason saved'); S.dirty = false; route_(); }).catch(function (er) { me.disabled = false; toast(friendly(er), true); }); return; }
-            setStatus(id, st, st === 'pending' ? undefined : r, this); };
+          box.querySelector('[data-ok]').onclick = function () {
+            var row = {}, t = $('sg-et' + id).value.trim().replace(/\s+/g, ' '), d = $('sg-ed' + id).value.trim(), k = $('sg-ek' + id).value, me = this;
+            if (t.length < 3) { $('sg-ee' + id).textContent = 'Write the suggestion in one line.'; $('sg-et' + id).focus(); return; }
+            if (t !== cur.title) row.title = t; if (d !== (cur.details || '')) row.details = d || null; if (k !== cur.kind) row.kind = k;
+            var stChanged = false;
+            if (S.admin) { var st = $('sg-s' + id).value, r = $('sg-r' + id).value.trim();
+              if (st !== cur.status) { row.status = st; stChanged = true; if (st !== 'pending') row.reason = r || null; }
+              else if (r !== (cur.reason || '')) row.reason = r || null; }
+            if (!Object.keys(row).length) { S.dirty = false; route_(); return; }
+            me.disabled = true;
+            q(sb.from('pilot_suggestions').update(row).eq('id', id).select()).then(function (rr) { if (!rr || !rr.length) throw new Error('permission denied');
+              toast(stChanged ? (row.status === 'accepted' ? 'Suggestion accepted' : row.status === 'rejected' ? 'Suggestion rejected' : row.status === 'executed' ? 'Marked as executed' : 'Moved to Pending') : 'Suggestion saved'); S.dirty = false; route_(); })
+              .catch(function (er) { me.disabled = false; $('sg-ee' + id).textContent = friendly(er); });
+          };
         };
       });
     }).catch(function (e) {
@@ -3125,7 +3141,10 @@
     else if (a.area === 'pilot_doc_types') what = 'Document type ' + (r.name || '');
     else if (a.area === 'pilot_suggestions') {
       what = 'Suggestion #' + (a.row_ref || '') + ' "' + (r.title || '') + '"';
-      if (k === 'edit') { var so = (d.old || {}).status, sn = r.status; return what + ' — ' + (so && so !== sn ? ((SGS[so] || [so])[0] + ' → ' + (SGS[sn] || [sn])[0]) : 'updated') + (r.reason && sn !== 'pending' && (so !== sn || 'reason' in (d.old || {})) && sn !== 'executed' ? ' · Reason: ' + r.reason : ''); }
+      if (k === 'edit') { var so = (d.old || {}).status, sn = r.status, dw = d.old || {};
+        var words = ['title', 'details', 'kind'].filter(function (f) { return f in dw; }).map(function (f) { return f === 'kind' ? 'Type: ' + (SGK[dw.kind] || dw.kind) + ' → ' + (SGK[r.kind] || r.kind) : (f === 'title' ? 'Title' : 'Details') + ' was "' + (dw[f] || '—') + '"'; });
+        if (words.length && !(so && so !== sn)) return what + ' — words edited · ' + words.join('; ');
+        return what + ' — ' + (so && so !== sn ? ((SGS[so] || [so])[0] + ' → ' + (SGS[sn] || [sn])[0]) : 'updated') + (r.reason && sn !== 'pending' && (so !== sn || 'reason' in (d.old || {})) && sn !== 'executed' ? ' · Reason: ' + r.reason : ''); }
     }
     else if (a.area === 'pilot_suggestion_votes') { var sv = (Number(r.vote) > 0 ? 'Thumbs up' : 'Thumbs down') + ' on suggestion #' + (r.suggestion_id || '');
       return k === 'add' ? sv : k === 'delete' ? 'Took back ' + sv.charAt(0).toLowerCase() + sv.slice(1) : 'Changed vote to ' + sv.charAt(0).toLowerCase() + sv.slice(1); }
