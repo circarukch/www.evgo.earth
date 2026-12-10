@@ -1118,6 +1118,63 @@ do $$ begin
 end $$;
 notify pgrst, 'reload schema';
 
+-- 22. Thumbs up / thumbs down on suggestions (10 Dec 2026) ------------------------
+-- Everyone who can sign in (Admin, Command Center Executive, Share Holder, Auditor) can give each suggestion
+-- a thumbs up or a thumbs down, once per person. Tapping again takes the vote back; tapping the other one switches it.
+-- Nobody can vote on their own suggestion. Who voted comes from the sign-in, never from what is typed.
+-- Everyone can see the counts and who voted. Adds a new table only; existing data is untouched.
+create table if not exists public.pilot_suggestion_votes (
+  id            bigint generated always as identity primary key,
+  suggestion_id bigint not null references public.pilot_suggestions (id),
+  voter         text not null,
+  voter_name    text,
+  vote          smallint not null check (vote in (1, -1)),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz,
+  unique (suggestion_id, voter)
+);
+create index if not exists pilot_suggestion_votes_sugg_idx on public.pilot_suggestion_votes (suggestion_id);
+
+create or replace function public.pilot_suggestion_votes_stamp() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare me text := lower(auth.jwt() ->> 'email');
+begin
+  if me is null then raise exception 'Votes are given from the portal after signing in.'; end if;
+  if tg_op = 'INSERT' then
+    if exists (select 1 from pilot_suggestions s where s.id = new.suggestion_id and s.created_by = me) then
+      raise exception 'You cannot vote on your own suggestion.';
+    end if;
+    new.voter := me; new.created_at := now(); new.updated_at := null;
+  else
+    new.id := old.id; new.suggestion_id := old.suggestion_id; new.voter := old.voter; new.created_at := old.created_at;
+    new.updated_at := now();
+  end if;
+  new.voter_name := (select nullif(btrim(s.full_name), '') from pilot_staff s where s.email = me);
+  return new;
+end $$;
+drop trigger if exists a_suggestion_votes_stamp on public.pilot_suggestion_votes;
+create trigger a_suggestion_votes_stamp before insert or update on public.pilot_suggestion_votes for each row execute function public.pilot_suggestion_votes_stamp();
+
+drop trigger if exists z_activity on public.pilot_suggestion_votes;
+create trigger z_activity after insert or update or delete on public.pilot_suggestion_votes for each row execute function public.pilot_activity_track();
+
+alter table public.pilot_suggestion_votes enable row level security;
+drop policy if exists "staff read" on public.pilot_suggestion_votes;
+create policy "staff read" on public.pilot_suggestion_votes for select to authenticated using (public.pilot_is_staff());
+drop policy if exists "own insert" on public.pilot_suggestion_votes;
+create policy "own insert" on public.pilot_suggestion_votes for insert to authenticated
+  with check (public.pilot_is_staff() and voter = lower(auth.jwt() ->> 'email'));
+drop policy if exists "own update" on public.pilot_suggestion_votes;
+create policy "own update" on public.pilot_suggestion_votes for update to authenticated
+  using (public.pilot_is_staff() and voter = lower(auth.jwt() ->> 'email')) with check (voter = lower(auth.jwt() ->> 'email'));
+drop policy if exists "own delete" on public.pilot_suggestion_votes;
+create policy "own delete" on public.pilot_suggestion_votes for delete to authenticated
+  using (public.pilot_is_staff() and voter = lower(auth.jwt() ->> 'email'));
+revoke all on public.pilot_suggestion_votes from anon, authenticated;
+grant select, insert, update, delete on public.pilot_suggestion_votes to authenticated;
+grant all on public.pilot_suggestion_votes to service_role;
+notify pgrst, 'reload schema';
+
 -- 8. Starting data -----------------------------------------------------------
 insert into public.pilot_staff (email, full_name, role) values
   ('ukch@evgo.earth', 'Uday Circar', 'admin')
