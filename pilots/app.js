@@ -2905,9 +2905,26 @@
   var SGK = { feature: 'New feature', change: 'Change to something' };
   function sgWhen(ts) { var p = istParts(ts); return p.day + ', ' + p.time; }
   function sgWho(name, email) { return name || (email ? String(email).split('@')[0] : '—'); }
+  // Thumbs up / down bar on a suggestion card: counts, who voted, and the signed-in person's own vote highlighted.
+  // Everyone can vote on other people's suggestions (one vote each; tap again to take it back). Not on your own.
+  function sgVotes(x, l) {
+    var own = x.created_by === S.email, mine = l.filter(function (v) { return v.voter === S.email; })[0], my = mine ? mine.vote : 0;
+    var nm = function (v) { return v.voter === S.email ? 'You' : sgWho(v.voter_name, v.voter); };
+    var up = l.filter(function (v) { return v.vote === 1; }), dn = l.filter(function (v) { return v.vote === -1; });
+    var btn = function (val, ic, arr, lab) { var on = my === val;
+      return '<button type="button" class="sg-vb' + (val > 0 ? ' up' : ' dn') + (on ? ' on' : '') + '" data-v="' + val + '" aria-pressed="' + on + '"' + (own ? ' disabled' : '') +
+        ' title="' + (own ? 'You cannot vote on your own suggestion' : on ? 'Tap again to take back your ' + lab : lab) + '" aria-label="' + lab + ', ' + arr.length + '"><span aria-hidden="true">' + ic + '</span><b>' + arr.length + '</b></button>'; };
+    var who = (up.length ? '👍 ' + up.map(nm).map(esc).join(', ') : '') + (up.length && dn.length ? ' · ' : '') + (dn.length ? '👎 ' + dn.map(nm).map(esc).join(', ') : '');
+    return '<div class="sg-vote" data-id="' + x.id + '">' + btn(1, '👍', up, 'Thumbs up') + btn(-1, '👎', dn, 'Thumbs down') +
+      '<span class="sub sg-vw">' + (own ? 'Your suggestion: others vote' + (who ? ' · ' : '') : !l.length ? 'Be the first to give your view' : '') + who + '</span></div>';
+  }
   function vSugg() {
     var G = S.sg || (S.sg = { tab: 'pending' });
-    return fresh(q(sb.from('pilot_suggestions').select('*').order('created_at', { ascending: false }).limit(2000))).then(function (all) {
+    // Thumbs up / down: if the votes table is not there yet (SQL section 22 not run), the page still works without votes.
+    var votesP = qAll(function () { return sb.from('pilot_suggestion_votes').select('id,suggestion_id,voter,voter_name,vote').order('id'); }).catch(function () { return null; });
+    return fresh(Promise.all([q(sb.from('pilot_suggestions').select('*').order('created_at', { ascending: false }).limit(2000)), votesP])).then(function (res) {
+      var all = res[0], V = res[1], vs = {};
+      if (V) V.forEach(function (v) { (vs[v.suggestion_id] = vs[v.suggestion_id] || []).push(v); });
       var byId = {}; all.forEach(function (x) { byId[x.id] = x; });
       var n = { pending: 0, accepted: 0, rejected: 0, executed: 0 }; all.forEach(function (x) { n[x.status]++; });
       var list = all.filter(function (x) { return G.tab === 'all' || x.status === G.tab; });
@@ -2935,9 +2952,17 @@
             (x.reason ? '<br><span>Reason: ' + esc(x.reason) + '</span>' : '') + (x.status === 'executed' && x.executed_at ? '<br><b>Executed</b> · ' + esc(sgWhen(x.executed_at)) : '') + '</p>' : '';
           return '<div class="card sg"><div class="sg-h"><span class="tag ' + st[1] + '">' + st[0] + '</span><span class="tag t-grey">' + esc(SGK[x.kind] || x.kind) + '</span>' + '<span class="sp"></span><span class="sub">#' + x.id + '</span></div>' +
             '<h3>' + esc(x.title) + '</h3>' + (x.details ? '<p class="sg-d">' + esc(x.details) + '</p>' : '') +
-            '<p class="sub sg-by">Suggested by ' + esc(sgWho(x.created_name, x.created_by)) + ' · ' + esc(sgWhen(x.created_at)) + '</p>' + dec + acts + '</div>';
+            '<p class="sub sg-by">Suggested by ' + esc(sgWho(x.created_name, x.created_by)) + ' · ' + esc(sgWhen(x.created_at)) + '</p>' + (V ? sgVotes(x, vs[x.id] || []) : '') + dec + acts + '</div>';
         }).join('') : '<div class="card"><p class="empty">' + (G.tab === 'all' ? 'No suggestions yet. Be the first!' : 'No ' + SGS[G.tab][0].toLowerCase() + ' suggestions.') + '</p></div>');
       main.innerHTML = h;
+      main.querySelectorAll('.sg-vote [data-v]').forEach(function (b) { b.onclick = function () {
+        var id = +b.closest('.sg-vote').dataset.id, v = +b.dataset.v, mine = (vs[id] || []).filter(function (x) { return x.voter === S.email; })[0], p;
+        main.querySelectorAll('.sg-vote[data-id="' + id + '"] [data-v]').forEach(function (x) { x.disabled = true; });
+        if (mine && mine.vote === v) p = q(sb.from('pilot_suggestion_votes').delete().eq('id', mine.id).select());
+        else if (mine) p = q(sb.from('pilot_suggestion_votes').update({ vote: v }).eq('id', mine.id).select());
+        else p = q(sb.from('pilot_suggestion_votes').insert({ suggestion_id: id, vote: v }).select());
+        p.then(function () { route_(); }).catch(function (er) { toast(friendly(er), true); route_(); });
+      }; });
       main.querySelectorAll('[data-sgt]').forEach(function (b) { b.onclick = function () { G.tab = b.dataset.sgt; route_(); }; });
       $('sg-f').addEventListener('submit', function (e) {
         e.preventDefault(); var t = $('sg-t').value.trim().replace(/\s+/g, ' '), b = $('sg-b');
@@ -3038,7 +3063,7 @@
   var AK = { signin: ['Signed in', 't-ok'], signout: ['Signed out', 't-grey'], auto_signout: ['Auto signed out', 't-grey'], denied: ['Sign-in refused', 't-bad'],
     download: ['Download', 't-info'], view: ['Viewed document', 't-info'], add: ['Added', 't-ok'], edit: ['Edited', 't-warn'], delete: ['Deleted', 't-bad'] };
   var AREA = { auth: 'Sign in / out', signin: 'Sign in / out', trips: 'Trips', trip_charges: 'Charging', pilots: 'Pilots', pilot_documents: 'Pilot documents', pilot_doc_types: 'Document types',
-    coaches: 'Coaches', services: 'Services', charging_stations: 'Charging stations', station_prices: 'Unit prices', pilot_staff: 'People & roles', pay_settings: 'Pay day', pilot_adjustments: 'Bonuses & deductions', pilot_suggestions: 'Suggestions', toll_daily: 'Daily tolls', amenity_rates: 'Amenity budget', pl_rates: 'P&L rates (GST, commission, maintenance)', expense_heads: 'Expense heads', fleet_expenses: 'Expenses', coach_loans: 'Loans', loan_emis: 'EMIs', pilot_events: 'Calendar' };
+    coaches: 'Coaches', services: 'Services', charging_stations: 'Charging stations', station_prices: 'Unit prices', pilot_staff: 'People & roles', pay_settings: 'Pay day', pilot_adjustments: 'Bonuses & deductions', pilot_suggestions: 'Suggestions', toll_daily: 'Daily tolls', amenity_rates: 'Amenity budget', pl_rates: 'P&L rates (GST, commission, maintenance)', expense_heads: 'Expense heads', fleet_expenses: 'Expenses', coach_loans: 'Loans', loan_emis: 'EMIs', pilot_events: 'Calendar', pilot_suggestion_votes: 'Suggestion votes' };
   var AFIELD = { role: 'Role', email: 'Email', weekly_pay_day: 'Weekly pay day', monthly_pay_day: 'Monthly pay day', units: 'Units (kWh)', station_id: 'Station', name: 'Name', place: 'Place',
     amount: 'Amount', reason: 'Reason', on_date: 'Date', doc_no: 'Number', expires_on: 'Expires on', trip_id: 'Trip', pilot_id: 'Pilot', has_number: 'Has a number', has_expiry: 'Has an expiry date', price: 'Unit price (₹ per kWh, excl. GST)', from_date: 'With effect from', note: 'Note', pay_cycle: 'Usually paid', status: 'Status', rate: 'Budget (₹ per passenger)', title: 'Task', at_time: 'Time (IST)', details: 'Notes', visible_to: 'Who can see' };
   function areaName(a) { return AREA[a] || a || '—'; }
@@ -3102,6 +3127,8 @@
       what = 'Suggestion #' + (a.row_ref || '') + ' "' + (r.title || '') + '"';
       if (k === 'edit') { var so = (d.old || {}).status, sn = r.status; return what + ' — ' + (so && so !== sn ? ((SGS[so] || [so])[0] + ' → ' + (SGS[sn] || [sn])[0]) : 'updated') + (r.reason && sn !== 'pending' && (so !== sn || 'reason' in (d.old || {})) && sn !== 'executed' ? ' · Reason: ' + r.reason : ''); }
     }
+    else if (a.area === 'pilot_suggestion_votes') { var sv = (Number(r.vote) > 0 ? 'Thumbs up' : 'Thumbs down') + ' on suggestion #' + (r.suggestion_id || '');
+      return k === 'add' ? sv : k === 'delete' ? 'Took back ' + sv.charAt(0).toLowerCase() + sv.slice(1) : 'Changed vote to ' + sv.charAt(0).toLowerCase() + sv.slice(1); }
     else if (a.area === 'pilot_events') what = 'Calendar task "' + (r.title || '') + '" · ' + (r.on_date ? fmt(r.on_date, true, true) : '');
     else what = areaName(a.area) + ' #' + (a.row_ref || '');
     if (k === 'edit') {
