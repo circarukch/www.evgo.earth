@@ -661,6 +661,7 @@ alter table public.pilot_suggestions add column if not exists created_name text;
 alter table public.pilot_suggestions add column if not exists decided_name text;
 create index if not exists pilot_suggestions_status_idx on public.pilot_suggestions (status, created_at desc);
 
+-- (This stamp rule is replaced in section 23, which also lets the author edit the words.)
 -- Who suggested it and when come from the sign-in, never from what is typed. New suggestions always start as Pending.
 -- Status changes are stamped with who decided and when; the suggestion's own words can never be changed.
 create or replace function public.pilot_suggestions_stamp() returns trigger
@@ -1173,6 +1174,73 @@ create policy "own delete" on public.pilot_suggestion_votes for delete to authen
 revoke all on public.pilot_suggestion_votes from anon, authenticated;
 grant select, insert, update, delete on public.pilot_suggestion_votes to authenticated;
 grant all on public.pilot_suggestion_votes to service_role;
+notify pgrst, 'reload schema';
+
+-- 23. Edit a suggestion's words (10 Dec 2026) ----------------------------------------------
+-- The person who made a suggestion, and the Admin, can change its type, one-line title and details, only while it is Pending.
+-- Only the Admin can still accept, reject, mark executed or change the status. Votes stay as they are.
+-- Who last changed the words, and when, is stamped from the sign-in. The old words stay in the Activity Log.
+-- Adds two columns and replaces the stamp rule; existing suggestions are untouched.
+alter table public.pilot_suggestions add column if not exists edited_at timestamptz;
+alter table public.pilot_suggestions add column if not exists edited_by text;
+
+create or replace function public.pilot_suggestions_stamp() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare me text := lower(auth.jwt() ->> 'email'); adm boolean := me is null or pilot_is_admin();
+begin
+  if tg_op = 'INSERT' then
+    new.created_at := now();
+    new.created_by := coalesce(me, 'system (SQL Editor)');
+    new.created_name := (select nullif(btrim(s.full_name), '') from pilot_staff s where s.email = new.created_by);
+    new.title := btrim(new.title);
+    new.details := nullif(btrim(coalesce(new.details, '')), '');
+    new.status := 'pending';
+    new.reason := null; new.decided_by := null; new.decided_name := null; new.decided_at := null; new.executed_by := null; new.executed_at := null;
+    new.edited_at := null; new.edited_by := null;
+    return new;
+  end if;
+  -- UPDATE: the Admin (and the SQL Editor, which has no sign-in), or the person who made the suggestion (words only)
+  if not adm and me is distinct from old.created_by then raise exception 'Only the Admin or the person who made this suggestion can change it.'; end if;
+  new.id := old.id; new.created_at := old.created_at; new.created_by := old.created_by; new.created_name := old.created_name;
+  new.page := old.page;
+  new.title := btrim(new.title);
+  new.details := nullif(btrim(coalesce(new.details, '')), '');
+  if new.title is distinct from old.title or new.details is distinct from old.details or new.kind is distinct from old.kind then
+    if old.status <> 'pending' and me is not null then raise exception 'A suggestion can be edited only while it is Pending.'; end if;
+    new.edited_at := now(); new.edited_by := coalesce(me, 'system (SQL Editor)');
+  else
+    new.edited_at := old.edited_at; new.edited_by := old.edited_by;
+  end if;
+  if not adm then
+    -- the author can change the words only; the decision stays exactly as the Admin left it
+    new.status := old.status; new.reason := old.reason; new.decided_by := old.decided_by; new.decided_name := old.decided_name;
+    new.decided_at := old.decided_at; new.executed_by := old.executed_by; new.executed_at := old.executed_at;
+    return new;
+  end if;
+  new.reason := nullif(btrim(coalesce(new.reason, '')), '');
+  if new.status = 'pending' then
+    new.reason := null; new.decided_by := null; new.decided_name := null; new.decided_at := null;
+  elsif (new.status in ('accepted', 'rejected') and new.status <> old.status and not (new.status = 'accepted' and old.status = 'executed'))
+     or (new.status = 'executed' and old.status in ('pending', 'rejected')) then
+    new.decided_by := coalesce(me, 'system (SQL Editor)'); new.decided_at := now();
+    new.decided_name := (select nullif(btrim(s.full_name), '') from pilot_staff s where s.email = new.decided_by);
+  else
+    new.decided_by := old.decided_by; new.decided_name := old.decided_name; new.decided_at := old.decided_at;
+  end if;
+  if new.status = 'executed' and old.status <> 'executed' then
+    new.executed_by := coalesce(me, 'system (SQL Editor)'); new.executed_at := now();
+  elsif new.status = 'executed' then
+    new.executed_by := old.executed_by; new.executed_at := old.executed_at;
+  else
+    new.executed_by := null; new.executed_at := null;
+  end if;
+  return new;
+end $$;
+
+drop policy if exists "author update" on public.pilot_suggestions;
+create policy "author update" on public.pilot_suggestions for update to authenticated
+  using (public.pilot_is_staff() and created_by = lower(auth.jwt() ->> 'email'))
+  with check (public.pilot_is_staff() and created_by = lower(auth.jwt() ->> 'email'));
 notify pgrst, 'reload schema';
 
 -- 8. Starting data -----------------------------------------------------------
