@@ -533,3 +533,24 @@ a.pillar p { flex: 1; }
 /* Country code picker on the enquiry and EVGO Cares forms: the native select sits invisibly over the flag + code */
 span.phone-cc { position: relative; }
 .field span.phone-cc select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; font-size: 16px; }
+
+/* Hire page (staff buses, school buses, trucks) */
+.btn-hire { background: var(--grad); color: var(--white); border: 0; }
+.hire-hero-inner { display: grid; grid-template-columns: 1.1fr 1fr; gap: 48px; align-items: center; }
+.hire-hero-img img { width: 100%; height: auto; display: block; border-radius: var(--radius); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35); }
+.hire-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+.hire-type { padding: 28px; display: flex; flex-direction: column; }
+.hire-type .pillar-icon { margin-bottom: 16px; }
+.hire-for { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--teal); margin: 0 0 4px; }
+.hire-type h3 { margin: 0 0 8px; }
+.hire-type > p:not(.hire-for) { margin: 0 0 14px; }
+.hire-list { margin: 0 0 22px; padding: 0; list-style: none; flex: 1; }
+.hire-list li { position: relative; padding-left: 24px; margin: 6px 0; color: var(--muted); font-size: 0.95rem; }
+.hire-list li::before { content: "✓"; position: absolute; left: 0; color: var(--green); font-weight: 800; }
+.hire-type .btn { margin-top: auto; }
+#hire-type { font-weight: 600; border-color: var(--teal); }
+@media (max-width: 1000px) { .hire-types { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 900px) { .hire-hero-inner { grid-template-columns: 1fr; gap: 28px; } }
+@media (max-width: 600px) { .hire-types { grid-template-columns: 1fr; } }
+.site-nav a { white-space: nowrap; }
+@media (min-width: 901px) and (max-width: 1120px) { .site-nav { gap: 16px; } .site-nav a:not(.btn) { font-size: 0.9rem; } .site-nav .btn-small { padding: 0.5em 0.9em; } }

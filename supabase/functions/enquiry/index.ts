@@ -7,7 +7,7 @@ import nodemailer from "npm:nodemailer@6.9.16";
 
 const DIVISIONS: Record<string, string> = {
   mobility: "Mobility", energy: "Energy", hospitality: "Hospitality", manufacturing: "Manufacturing",
-  cares: "EVGO Cares (CSR idea)",
+  cares: "EVGO Cares (CSR idea)", hire: "Hire (buses and trucks)",
 };
 const cors = {
   "Access-Control-Allow-Origin": "*",

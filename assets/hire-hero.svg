@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 130 800 470" role="img" aria-label="Illustration of an electric staff bus, a yellow electric school bus and an electric truck on the highway">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfe9f8"/><stop offset="1" stop-color="#eef8f1"/></linearGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0A6FB5"/><stop offset=".55" stop-color="#12A08A"/><stop offset="1" stop-color="#6CC24A"/></linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#25467f"/><stop offset="1" stop-color="#0b1f4d"/></linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e3eaf3"/></linearGradient>
+    <linearGradient id="road" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a5568"/><stop offset="1" stop-color="#2f3846"/></linearGradient>
+  </defs>
+  <rect y="130" width="800" height="470" fill="url(#sky)"/>
+  <circle cx="690" cy="200" r="38" fill="#fff4cc"/>
+  <g fill="#fff" opacity=".9"><ellipse cx="160" cy="196" rx="62" ry="18"/><ellipse cx="205" cy="184" rx="38" ry="16"/><ellipse cx="480" cy="225" rx="52" ry="14"/></g>
+  <path d="M0 330 C120 280 220 305 330 290 C440 274 530 306 630 286 C710 270 760 280 800 276 V410 H0Z" fill="#b5dfab"/>
+  <path d="M0 365 C140 335 260 352 400 340 C540 328 660 350 800 336 V410 H0Z" fill="#82c773"/>
+  <rect x="0" y="392" width="800" height="208" fill="url(#road)"/>
+  <rect x="0" y="392" width="800" height="6" fill="#64738a"/>
+  <g fill="#eef2f7"><rect x="10" y="458" width="80" height="6" rx="3"/><rect x="170" y="458" width="80" height="6" rx="3"/><rect x="330" y="458" width="80" height="6" rx="3"/><rect x="490" y="458" width="80" height="6" rx="3"/><rect x="650" y="458" width="80" height="6" rx="3"/></g>
+
+  <!-- Electric truck (back lane) -->
+  <g transform="translate(588 314) scale(.64)">
+    <ellipse cx="150" cy="178" rx="160" ry="9" fill="#000" opacity=".2"/>
+    <rect x="0" y="0" width="200" height="150" rx="8" fill="url(#body)" stroke="#c7d3e2" stroke-width="2"/>
+    <rect x="0" y="122" width="200" height="14" fill="url(#brand)"/>
+    <circle cx="100" cy="62" r="38" fill="url(#brand)"/>
+    <path d="M106 36 l-22 32 h14 l-8 24 26-36 h-14 l8-20z" fill="#fff"/>
+    <path d="M206 46 H262 Q278 46 284 64 L298 112 V158 Q298 170 286 170 H206Z" fill="url(#body)" stroke="#c7d3e2" stroke-width="2"/>
+    <path d="M226 56 H260 Q270 56 274 68 L284 104 H226Z" fill="url(#glass)"/>
+    <rect x="206" y="122" width="92" height="14" fill="url(#brand)"/>
+    <rect x="282" y="142" width="14" height="10" rx="3" fill="#ffd34d"/>
+    <g><circle cx="48" cy="170" r="24" fill="#1b2330"/><circle cx="48" cy="170" r="10" fill="#9aa7b8"/><circle cx="130" cy="170" r="24" fill="#1b2330"/><circle cx="130" cy="170" r="10" fill="#9aa7b8"/><circle cx="256" cy="170" r="24" fill="#1b2330"/><circle cx="256" cy="170" r="10" fill="#9aa7b8"/></g>
+  </g>
+
+  <!-- Electric coach (front lane) -->
+  <g transform="translate(16 298) scale(.64)">
+    <ellipse cx="270" cy="200" rx="285" ry="11" fill="#000" opacity=".22"/>
+    <rect x="40" y="-14" width="150" height="16" rx="6" fill="#12A08A"/>
+    <rect x="210" y="-14" width="150" height="16" rx="6" fill="#12A08A"/>
+    <path d="M118 -12 l-7 8 h5 l-4 8 10-10 h-5 l3-6z" fill="#fff"/>
+    <path d="M0 30 Q0 0 30 0 H478 Q510 0 520 34 L530 118 V168 Q530 180 518 180 H12 Q0 180 0 168Z" fill="url(#body)" stroke="#c7d3e2" stroke-width="2"/>
+    <path d="M462 12 H482 Q504 12 510 36 L520 100 H462Z" fill="url(#glass)"/>
+    <rect x="16" y="16" width="430" height="70" rx="8" fill="url(#glass)"/>
+    <g fill="#e3eaf3"><rect x="84" y="16" width="5" height="70"/><rect x="156" y="16" width="5" height="70"/><rect x="228" y="16" width="5" height="70"/><rect x="300" y="16" width="5" height="70"/><rect x="372" y="16" width="5" height="70"/></g>
+    <rect x="0" y="104" width="530" height="18" fill="url(#brand)"/>
+    <path d="M30 140 H200" stroke="#c7d3e2" stroke-width="2"/>
+    <rect x="512" y="140" width="16" height="12" rx="3" fill="#ffd34d"/>
+    <g><circle cx="105" cy="180" r="32" fill="#1b2330"/><circle cx="105" cy="180" r="14" fill="#9aa7b8"/><circle cx="420" cy="180" r="32" fill="#1b2330"/><circle cx="420" cy="180" r="14" fill="#9aa7b8"/></g>
+  </g>
+
+  <!-- Yellow electric school bus (front lane) -->
+  <g transform="translate(176 340)">
+    <ellipse cx="215" cy="190" rx="230" ry="11" fill="#000" opacity=".22"/>
+    <path d="M0 26 Q0 0 26 0 H372 Q402 0 410 30 L418 110 V158 Q418 170 406 170 H12 Q0 170 0 158Z" fill="#f7b801" stroke="#d99a00" stroke-width="2"/>
+    <path d="M352 12 H374 Q394 12 398 34 L406 92 H352Z" fill="url(#glass)"/>
+    <rect x="14" y="14" width="326" height="62" rx="7" fill="url(#glass)"/>
+    <g fill="#f7b801"><rect x="66" y="14" width="5" height="62"/><rect x="120" y="14" width="5" height="62"/><rect x="174" y="14" width="5" height="62"/><rect x="228" y="14" width="5" height="62"/><rect x="282" y="14" width="5" height="62"/></g>
+    <rect x="0" y="90" width="418" height="6" fill="#1b2330"/>
+    <rect x="0" y="134" width="418" height="6" fill="#1b2330"/>
+    <text x="130" y="124" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="24" letter-spacing="1" fill="#1b2330">SCHOOL BUS</text>
+    <circle cx="44" cy="114" r="15" fill="url(#brand)"/>
+    <path d="M47 102 l-9 13 h6 l-3 10 11-15 h-6 l3-8z" fill="#fff"/>
+    <rect x="402" y="142" width="14" height="10" rx="3" fill="#fff4cc"/>
+    <g><circle cx="86" cy="170" r="30" fill="#1b2330"/><circle cx="86" cy="170" r="13" fill="#9aa7b8"/><circle cx="330" cy="170" r="30" fill="#1b2330"/><circle cx="330" cy="170" r="13" fill="#9aa7b8"/></g>
+  </g>
+</svg>
