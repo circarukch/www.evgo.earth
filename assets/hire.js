@@ -210,25 +210,15 @@
     return false;
   }
 
-  // What to hire: shows the matching questions and relabels the organisation field.
+  // What they need: one shared set of questions for every kind of hire.
   var TYPES = {
-    corporate: { topic: 'Corporate staff buses', org: 'Company name' },
-    school: { topic: 'School buses', org: 'School name' },
-    cargo: { topic: 'Trucks for cargo movement', org: 'Company name' }
+    corporate: 'Corporate staff buses',
+    school: 'School buses',
+    cargo: 'Trucks for cargo movement',
+    other: 'Hire: more than one, or something else'
   };
   var typeSel = $('hire-type');
-  function showType(t) {
-    if (!TYPES[t]) return;
-    typeSel.value = t;
-    form.querySelectorAll('[data-hire-group]').forEach(function (g) { g.hidden = g.getAttribute('data-hire-group') !== t; });
-    $('hire-org-label').textContent = TYPES[t].org;
-  }
-  typeSel.addEventListener('change', function () { showType(typeSel.value); err(); });
-  document.querySelectorAll('[data-hire]').forEach(function (a) {
-    a.addEventListener('click', function () { showType(a.getAttribute('data-hire')); });
-  });
-  var fromHash = (location.hash || '').slice(1);
-  if (TYPES[fromHash]) showType(fromHash);
+  typeSel.addEventListener('change', function () { err(); });
 
   form.addEventListener('submit', function (e) {
     e.preventDefault();
@@ -237,8 +227,8 @@
     var name = $('hire-name').value.trim();
     var email = $('hire-email').value.trim().toLowerCase();
     var phone = cleanPhone($('hire-phone').value);
-    if (!TYPES[t]) return err('Please choose what you want to hire.', typeSel);
-    if (org.length < 2) return err('Please enter your ' + TYPES[t].org.toLowerCase() + '.', $('hire-org'));
+    if (!TYPES[t]) return err('Please choose what you need.', typeSel);
+    if (org.length < 2) return err('Please enter your company, school or organisation.', $('hire-org'));
     if (name.length < 2) return err('Please enter your full name.', $('hire-name'));
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return err('Please enter a valid email address.', $('hire-email'));
     if (!phone) return err('Please enter a valid mobile number.', $('hire-phone'));
@@ -246,7 +236,7 @@
     err();
 
     var details = [];
-    form.querySelectorAll('[data-hire-group="' + t + '"] [data-q]').forEach(function (f) {
+    form.querySelectorAll('[data-q]').forEach(function (f) {
       var v = (f.value || '').trim();
       if (v) details.push([f.getAttribute('data-q'), v]);
     });
@@ -254,7 +244,7 @@
     if (role) details.push(['Role', role]);
     var payload = {
       division: 'hire',
-      topic: TYPES[t].topic,
+      topic: TYPES[t],
       details: details,
       name: name, email: email, phone: phone,
       company: org,

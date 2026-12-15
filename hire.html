@@ -79,7 +79,6 @@
               <li>Fixed routes and pick-up points</li>
               <li>Monthly contracts or one-time events</li>
             </ul>
-            <a class="btn btn-outline btn-block" href="#hire-form" data-hire="corporate">Enquire for staff buses</a>
           </article>
           <article class="card hire-type" id="school">
             <div class="pillar-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 9l10-5 10 5-10 5L2 9zM6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5M22 9v6"/></svg></div>
@@ -91,7 +90,6 @@
               <li>Experienced, trained drivers</li>
               <li>Field trips and school events</li>
             </ul>
-            <a class="btn btn-outline btn-block" href="#hire-form" data-hire="school">Enquire for school buses</a>
           </article>
           <article class="card hire-type" id="cargo">
             <div class="pillar-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M1 6h13v10H1zM14 10h4l3 3v3h-7zM5.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg></div>
@@ -103,7 +101,6 @@
               <li>Full loads, city to city</li>
               <li>Monthly contracts or single trips</li>
             </ul>
-            <a class="btn btn-outline btn-block" href="#hire-form" data-hire="cargo">Enquire for trucks</a>
           </article>
         </div>
       </div>
@@ -118,51 +115,26 @@
         </div>
         <form class="enq-card" id="hire-form" novalidate aria-live="polite">
           <div id="hire-fields">
-            <label class="field"><span>I want to hire</span>
-              <select id="hire-type" required>
-                <option value="" selected disabled>Choose one</option>
-                <option value="corporate">Staff buses (for a company)</option>
-                <option value="school">School buses (for a school)</option>
-                <option value="cargo">Trucks (for cargo movement)</option>
-              </select>
-            </label>
-
-            <fieldset class="enq-group" data-hire-group="corporate" hidden>
-              <div class="enq-grid">
-                <label class="field"><span>City or location</span><input data-q="City or location" type="text" maxlength="80" placeholder="e.g. Vijayawada"></label>
-                <label class="field"><span>Staff to move each day</span><input data-q="Staff per day" type="number" min="1" inputmode="numeric" placeholder="e.g. 120"></label>
-                <label class="field"><span>Shifts per day</span><select data-q="Shifts per day"><option>One shift</option><option>Two shifts</option><option>Three shifts</option><option>Not sure yet</option></select></label>
-                <label class="field"><span>Type of hire</span><select data-q="Type of hire"><option>Daily, monthly contract</option><option>One-time trip or event</option></select></label>
-                <label class="field field-wide"><span>Pick-up areas and office location <em>(optional)</em></span><input data-q="Route" type="text" maxlength="300" placeholder="e.g. Benz Circle, Gollapudi to Gannavaram office"></label>
-                <label class="field"><span>Start from <em>(optional)</em></span><input data-q="Start from" type="date"></label>
-              </div>
-            </fieldset>
-
-            <fieldset class="enq-group" data-hire-group="school" hidden>
-              <div class="enq-grid">
-                <label class="field"><span>City or location</span><input data-q="City or location" type="text" maxlength="80" placeholder="e.g. Guntur"></label>
-                <label class="field"><span>Number of students</span><input data-q="Students" type="number" min="1" inputmode="numeric" placeholder="e.g. 300"></label>
-                <label class="field"><span>Number of routes</span><input data-q="Routes" type="number" min="1" inputmode="numeric" placeholder="e.g. 6"></label>
-                <label class="field"><span>Type of hire</span><select data-q="Type of hire"><option>Daily, for the school year</option><option>Field trip or event</option></select></label>
-                <label class="field field-wide"><span>School timings <em>(optional)</em></span><input data-q="School timings" type="text" maxlength="120" placeholder="e.g. 8:30 AM to 3:30 PM"></label>
-                <label class="field"><span>Start from <em>(optional)</em></span><input data-q="Start from" type="date"></label>
-              </div>
-            </fieldset>
-
-            <fieldset class="enq-group" data-hire-group="cargo" hidden>
-              <div class="enq-grid">
-                <label class="field"><span>What do you need to move?</span><input data-q="Cargo" type="text" maxlength="120" placeholder="e.g. FMCG goods, parts, produce"></label>
-                <label class="field"><span>Weight per load <em>(tonnes, approx.)</em></span><input data-q="Weight per load (tonnes)" type="number" min="0" step="0.1" inputmode="decimal" placeholder="e.g. 8"></label>
-                <label class="field"><span>From</span><input data-q="From" type="text" maxlength="80" placeholder="e.g. Vijayawada"></label>
-                <label class="field"><span>To</span><input data-q="To" type="text" maxlength="80" placeholder="e.g. Hyderabad"></label>
-                <label class="field"><span>How often?</span><select data-q="How often"><option>Daily</option><option>A few times a week</option><option>Weekly</option><option>Monthly</option><option>One-time</option></select></label>
-                <label class="field"><span>Start from <em>(optional)</em></span><input data-q="Start from" type="date"></label>
-              </div>
-            </fieldset>
+            <div class="enq-grid">
+              <label class="field field-wide"><span>What do you need?</span>
+                <select id="hire-type" required>
+                  <option value="" selected disabled>Choose one</option>
+                  <option value="corporate">Staff buses for a company</option>
+                  <option value="school">School buses for a school</option>
+                  <option value="cargo">Trucks for cargo movement</option>
+                  <option value="other">More than one, or something else</option>
+                </select>
+              </label>
+              <label class="field"><span>City or location</span><input data-q="City or location" type="text" maxlength="80" placeholder="e.g. Vijayawada"></label>
+              <label class="field"><span>How often?</span><select data-q="How often"><option>Daily</option><option>A few times a week</option><option>Weekly</option><option>Monthly</option><option>One-time trip or event</option><option>Not sure yet</option></select></label>
+              <label class="field field-wide"><span>How many? <em>(optional)</em></span><input data-q="How many" type="text" maxlength="120" placeholder="e.g. 120 staff, 300 students, or 8 tonnes per load"></label>
+              <label class="field field-wide"><span>Route or pick-up points <em>(optional)</em></span><input data-q="Route" type="text" maxlength="300" placeholder="e.g. Benz Circle to Gannavaram, or Vijayawada to Hyderabad"></label>
+              <label class="field"><span>Start from <em>(optional)</em></span><input data-q="Start from" type="date"></label>
+            </div>
 
             <div class="enq-common">
               <div class="enq-grid">
-                <label class="field field-wide"><span id="hire-org-label">Company or school name</span><input id="hire-org" type="text" autocomplete="organization" required maxlength="100"></label>
+                <label class="field field-wide"><span id="hire-org-label">Company, school or organisation</span><input id="hire-org" type="text" autocomplete="organization" required maxlength="100"></label>
                 <label class="field"><span>Full name</span><input id="hire-name" type="text" autocomplete="name" required maxlength="80"></label>
                 <label class="field"><span>Email</span><input id="hire-email" type="email" autocomplete="email" inputmode="email" required maxlength="120"></label>
                 <div class="field">
@@ -183,7 +155,7 @@
                   <small class="field-hint" id="cc-hint">Tip: you can paste a number with its code, like +971 50 123 4567.</small>
                 </div>
                 <label class="field"><span>Your role <em>(optional)</em></span><input id="hire-role" type="text" maxlength="80" placeholder="e.g. Admin manager, Principal"></label>
-                <label class="field field-wide"><span>Anything else? <em>(optional)</em></span><textarea id="hire-text" rows="4" maxlength="2000" placeholder="Timings, special needs, or questions for us"></textarea></label>
+                <label class="field field-wide"><span>Anything else? <em>(optional)</em></span><textarea id="hire-text" rows="4" maxlength="2000" placeholder="Timings, number of vehicles, special needs, or questions for us"></textarea></label>
               </div>
             </div>
             <label class="enq-hp" aria-hidden="true">Website <input id="hire-website" type="text" tabindex="-1" autocomplete="off"></label>
@@ -233,6 +205,6 @@
   </script>
   <script src="assets/countries.js?v=20261129c" defer></script>
   <script src="assets/documents-config.js?v=20261129a" defer></script>
-  <script src="assets/hire.js?v=20261215a" defer></script>
+  <script src="assets/hire.js?v=20261215b" defer></script>
 </body>
 </html>
