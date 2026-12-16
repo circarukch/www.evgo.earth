@@ -24,6 +24,7 @@
     corporate: 'Corporate staff buses',
     school: 'School buses',
     cargo: 'Trucks for cargo movement',
+    special: 'Special purpose vehicles',
     other: 'Hire: more than one, or something else'
   };
   var typeSel = $('hire-type');
