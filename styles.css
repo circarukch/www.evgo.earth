@@ -592,3 +592,45 @@ a.pillar p { flex: 1; }
   .hire-type { display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
   .hire-type > * { align-self: start; }
 }
+
+/* Hire page: budget calculator */
+.hb { display: grid; grid-template-columns: 1.15fr 1fr; gap: 0; max-width: 1040px; margin: 0 auto; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.hb-inputs { padding: clamp(22px, 4vw, 36px); display: grid; gap: 26px; align-content: start; }
+.hb-field { border: 0; margin: 0; padding: 0; min-width: 0; }
+.hb-field legend, .hb-label { display: block; padding: 0; font-weight: 700; font-size: 0.95rem; color: var(--navy); margin-bottom: 10px; }
+.hb-vehicles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.hb-veh { position: relative; display: block; cursor: pointer; }
+.hb-veh input { position: absolute; opacity: 0; pointer-events: none; }
+.hb-veh span { display: block; height: 100%; padding: 12px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--white); transition: border-color 0.15s, box-shadow 0.15s, background 0.15s; }
+.hb-veh b { display: block; color: var(--navy); font-size: 0.95rem; line-height: 1.25; }
+.hb-veh small { display: block; margin-top: 4px; color: var(--muted); font-size: 0.8rem; line-height: 1.35; }
+.hb-veh input:checked + span { border-color: var(--teal); background: #eefaf6; box-shadow: 0 0 0 3px rgba(18, 160, 138, 0.15); }
+.hb-veh input:focus-visible + span { outline: 3px solid var(--green); outline-offset: 2px; }
+.hb-range { display: flex; align-items: center; gap: 14px; }
+.hb-range input[type=range] { flex: 1; min-width: 0; accent-color: var(--teal); height: 28px; }
+.hb-num { display: flex; align-items: center; border: 1.5px solid var(--line); border-radius: 12px; background: var(--white); padding-right: 12px; flex: none; }
+.hb-num:focus-within { border-color: var(--teal); box-shadow: 0 0 0 4px rgba(18, 160, 138, 0.15); }
+.hb-num input { width: 84px; font: inherit; font-size: 16px; font-weight: 700; color: var(--navy); padding: 11px 6px 11px 14px; border: 0; background: transparent; outline: none; -moz-appearance: textfield; }
+.hb-num input::-webkit-outer-spin-button, .hb-num input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.hb-num span { color: var(--muted); font-size: 0.9rem; }
+.hb-days { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.hb-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.hb-chips button { font: inherit; font-size: 0.88rem; font-weight: 600; color: var(--navy); background: var(--tint); border: 1.5px solid var(--line); border-radius: 999px; padding: 8px 14px; cursor: pointer; }
+.hb-chips button.is-on { border-color: var(--teal); background: #eefaf6; color: var(--teal); }
+.hb-result { background: linear-gradient(160deg, var(--navy), var(--navy-2)); color: var(--white); padding: clamp(22px, 4vw, 36px); display: flex; flex-direction: column; }
+.hb-result-head { margin: 0 0 12px; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #9be27a; }
+.hb-lines { margin: 0; display: grid; }
+.hb-lines div { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 11px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+.hb-lines dt { color: rgba(255, 255, 255, 0.85); font-size: 0.95rem; }
+.hb-lines dt small { display: block; color: rgba(255, 255, 255, 0.55); font-size: 0.8rem; margin-top: 2px; }
+.hb-lines dd { margin: 0; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hb-lines .hb-extra { color: #9be27a; }
+.hb-lines .hb-sub { border-bottom: 0; }
+.hb-lines .hb-sub dt { color: var(--white); font-weight: 700; }
+.hb-total { margin-top: 6px; padding: 16px 18px; border-radius: 14px; background: rgba(255, 255, 255, 0.08); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.hb-total span { color: rgba(255, 255, 255, 0.85); font-weight: 600; }
+.hb-total strong { font-size: clamp(1.5rem, 3vw, 1.9rem); font-weight: 800; font-variant-numeric: tabular-nums; }
+.hb-note { margin: 14px 0 8px; font-size: 0.82rem; color: rgba(255, 255, 255, 0.65); }
+.hb-result .btn { margin-top: auto; }
+@media (max-width: 900px) { .hb { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .hb-vehicles { grid-template-columns: 1fr; } .hb-veh small { display: inline; margin: 0 0 0 6px; } .hb-veh b { display: inline; } }
