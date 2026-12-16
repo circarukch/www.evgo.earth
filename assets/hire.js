@@ -1,21 +1,9 @@
-// Hire page: budget calculator and the WhatsApp chat buttons.
+// Hire page: budget calculator with a "Get a quote on WhatsApp" button.
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var WA_NUMBER = '917746877468';
   function wa(text) { return 'https://wa.me/' + WA_NUMBER + '?text=' + encodeURIComponent(text); }
-
-  // "Chat with us on WhatsApp": the chosen need goes into the opening message.
-  var opts = $('wa-options'), go = $('wa-go');
-  if (opts && go) {
-    var setMsg = function () {
-      var r = opts.querySelector('input:checked');
-      var need = r ? r.value : '';
-      go.href = wa(need ? "Hi EVGO, I'd like to hire " + need + '.' : "Hi EVGO, I'd like to hire a vehicle.");
-    };
-    opts.addEventListener('change', setMsg);
-    setMsg();
-  }
 
   // Budget calculator, per month of 30 days: energy (km x battery kWh / range km x unit cost)
   // + driver salary & maintenance (fixed per day + per km) + EMI (per month).

@@ -629,16 +629,3 @@ a.pillar p { flex: 1; }
 @media (max-width: 900px) { .hb { grid-template-columns: 1fr; } }
 @media (max-width: 560px) { .hb-vehicles { grid-template-columns: 1fr; } .hb-veh small { display: inline; margin: 0 0 0 6px; } .hb-veh b { display: inline; } }
 
-/* Hire page: WhatsApp chat card */
-.wa-card { max-width: 620px; text-align: center; }
-.wa-pick { border: 0; margin: 0 0 18px; padding: 0; min-width: 0; }
-.wa-pick legend { width: 100%; padding: 0; margin-bottom: 14px; font-weight: 700; color: var(--navy); }
-.wa-options { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-.wa-options label { position: relative; cursor: pointer; }
-.wa-options input { position: absolute; opacity: 0; pointer-events: none; }
-.wa-options span { display: block; padding: 10px 16px; border: 1.5px solid var(--line); border-radius: 999px; background: var(--white); font-weight: 600; font-size: 0.95rem; color: var(--navy); transition: border-color 0.15s, background 0.15s; }
-.wa-options input:checked + span { border-color: var(--teal); background: #eefaf6; color: var(--teal); }
-.wa-options input:focus-visible + span { outline: 3px solid var(--green); outline-offset: 2px; }
-.wa-go { font-size: 1.05rem; padding: 1em 1.5em; }
-.wa-alt { margin: 14px 0 0; color: var(--muted); font-size: 0.92rem; }
-.wa-alt a { color: var(--navy); font-weight: 700; }
