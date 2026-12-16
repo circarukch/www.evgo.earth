@@ -613,10 +613,6 @@ a.pillar p { flex: 1; }
 .hb-num input { width: 84px; font: inherit; font-size: 16px; font-weight: 700; color: var(--navy); padding: 11px 6px 11px 14px; border: 0; background: transparent; outline: none; -moz-appearance: textfield; }
 .hb-num input::-webkit-outer-spin-button, .hb-num input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .hb-num span { color: var(--muted); font-size: 0.9rem; }
-.hb-days { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.hb-chips { display: flex; gap: 8px; flex-wrap: wrap; }
-.hb-chips button { font: inherit; font-size: 0.88rem; font-weight: 600; color: var(--navy); background: var(--tint); border: 1.5px solid var(--line); border-radius: 999px; padding: 8px 14px; cursor: pointer; }
-.hb-chips button.is-on { border-color: var(--teal); background: #eefaf6; color: var(--teal); }
 .hb-result { background: linear-gradient(160deg, var(--navy), var(--navy-2)); color: var(--white); padding: clamp(22px, 4vw, 36px); display: flex; flex-direction: column; }
 .hb-result-head { margin: 0 0 12px; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #9be27a; }
 .hb-lines { margin: 0; display: grid; }
@@ -625,8 +621,6 @@ a.pillar p { flex: 1; }
 .hb-lines dt small { display: block; color: rgba(255, 255, 255, 0.55); font-size: 0.8rem; margin-top: 2px; }
 .hb-lines dd { margin: 0; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hb-lines .hb-extra { color: #9be27a; }
-.hb-lines .hb-sub { border-bottom: 0; }
-.hb-lines .hb-sub dt { color: var(--white); font-weight: 700; }
 .hb-total { margin-top: 6px; padding: 16px 18px; border-radius: 14px; background: rgba(255, 255, 255, 0.08); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .hb-total span { color: rgba(255, 255, 255, 0.85); font-weight: 600; }
 .hb-total strong { font-size: clamp(1.5rem, 3vw, 1.9rem); font-weight: 800; font-variant-numeric: tabular-nums; }

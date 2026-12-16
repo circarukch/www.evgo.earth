@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261216d">
+  <link rel="stylesheet" href="styles.css?v=20261216e">
 </head>
 <body class="hire-page">
   <a class="skip" href="#main">Skip to content</a>
@@ -141,7 +141,7 @@
         <div class="section-head center">
           <p class="eyebrow">Budget calculator</p>
           <h2>Estimate your <span class="grad-text">hire budget</span></h2>
-          <p class="section-lead">Pick a vehicle, how far it runs each day and for how many days. You will see an estimated budget straight away.</p>
+          <p class="section-lead">Pick a vehicle and how far it runs each day. You will see an estimated monthly budget straight away.</p>
         </div>
         <div class="hb" id="hb">
           <div class="hb-inputs">
@@ -157,32 +157,20 @@
               </div>
               <small class="field-hint" id="hb-km-hint">Up to 140 km a day, the full range of this vehicle on one charge.</small>
             </div>
-            <div class="hb-field">
-              <label class="hb-label" for="hb-days">Number of days</label>
-              <div class="hb-days">
-                <div class="hb-num"><input type="number" id="hb-days" min="1" max="365" step="1" value="1" inputmode="numeric"><span>days</span></div>
-                <div class="hb-chips" role="group" aria-label="Quick pick">
-                  <button type="button" data-days="1">1 day</button>
-                  <button type="button" data-days="7">1 week</button>
-                  <button type="button" data-days="30">1 month</button>
-                </div>
-              </div>
-            </div>
           </div>
           <div class="hb-result" aria-live="polite">
-            <p class="hb-result-head">Estimated budget per day</p>
+            <p class="hb-result-head">Estimated budget per month</p>
             <dl class="hb-lines">
               <div><dt>Energy required<small id="hb-energy-note"></small></dt><dd id="hb-energy"></dd></div>
               <div><dt>Driver salary &amp; vehicle maintenance</dt><dd id="hb-ops"></dd></div>
               <div><dt>EMI</dt><dd id="hb-emi"></dd></div>
               <div><dt>Tollgate &amp; amenities</dt><dd class="hb-extra">Extra</dd></div>
-              <div class="hb-sub"><dt>Per day</dt><dd id="hb-day"></dd></div>
             </dl>
             <div class="hb-total">
-              <span id="hb-total-label">Total for 1 day</span>
+              <span id="hb-total-label">Total per month</span>
               <strong id="hb-total"></strong>
             </div>
-            <p class="hb-note">Estimate only, excluding GST. Tollgate charges and amenities are extra. Your final quote may change with route, timings and contract length.</p>
+            <p class="hb-note">Estimate only, excluding GST. Tollgate charges and amenities are extra. A month is taken as 30 days. Your final quote may change with route, timings and contract length.</p>
             <a class="btn btn-block btn-light" href="#hire-form" id="hb-quote">Get a quote for this <span aria-hidden="true">→</span></a>
           </div>
         </div>
@@ -291,6 +279,6 @@
   <script src="assets/countries.js?v=20261129c" defer></script>
   <script src="assets/documents-config.js?v=20261129a" defer></script>
   <script src="assets/phone-picker.js?v=20261216a" defer></script>
-  <script src="assets/hire.js?v=20261216c" defer></script>
+  <script src="assets/hire.js?v=20261216d" defer></script>
 </body>
 </html>

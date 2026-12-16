@@ -31,13 +31,13 @@
   typeSel.addEventListener('change', function () { err(); });
 
 
-  // Budget calculator. Per day: energy (km x battery kWh / range km x unit cost)
-  // + driver salary & maintenance (fixed per day + per km) + EMI (monthly EMI / 30).
+  // Budget calculator, per month of 30 days: energy (km x battery kWh / range km x unit cost)
+  // + driver salary & maintenance (fixed per day + per km) + EMI (per month).
   // Tollgate and amenities are extra. Estimate only, excluding GST.
   var UNIT_COST = 25;        // ₹ per kWh
   var OPS_PER_DAY = 3200;    // ₹ driver salary & maintenance, per day
   var OPS_PER_KM = 5;        // ₹ per km
-  var EMI_DAYS = 30;         // monthly EMI spread over 30 days
+  var DAYS = 30;            // a month is taken as 30 days
   var VEHICLES = [
     { id: 'corporate', name: 'Staff bus', size: '9 m', kwh: 184, range: 140, emiMonth: 252000 },
     { id: 'school', name: 'School bus', size: '9 m', kwh: 129, range: 100, emiMonth: 157500 },
@@ -47,7 +47,7 @@
   if (hb) {
     var rupee = function (n) { return '₹' + Math.round(n).toLocaleString('en-IN'); };
     var num = function (n, d) { return Number(n.toFixed(d || 0)).toLocaleString('en-IN'); };
-    var vWrap = $('hb-vehicles'), kmIn = $('hb-km'), kmRange = $('hb-km-range'), daysIn = $('hb-days');
+    var vWrap = $('hb-vehicles'), kmIn = $('hb-km'), kmRange = $('hb-km-range');
     VEHICLES.forEach(function (v, i) {
       var l = document.createElement('label');
       l.className = 'hb-veh';
@@ -57,25 +57,21 @@
     });
     var cur = VEHICLES[0], last = null;
     function clampKm(v) { v = Math.round(Number(v) || 0); return Math.min(cur.range, Math.max(1, v)); }
-    function clampDays(v) { v = Math.round(Number(v) || 0); return Math.min(365, Math.max(1, v)); }
     function render(commit) {
-      var km = clampKm(kmIn.value), days = clampDays(daysIn.value);
-      if (commit) { kmIn.value = km; daysIn.value = days; }
+      var km = clampKm(kmIn.value);
+      if (commit) kmIn.value = km;
       kmRange.value = km;
-      var kwh = km * cur.kwh / cur.range;
+      var kwh = km * cur.kwh / cur.range * DAYS;
       var energy = kwh * UNIT_COST;
-      var ops = OPS_PER_DAY + OPS_PER_KM * km;
-      var emi = cur.emiMonth / EMI_DAYS;
-      var day = energy + ops + emi;
+      var ops = (OPS_PER_DAY + OPS_PER_KM * km) * DAYS;
+      var emi = cur.emiMonth;
+      var total = energy + ops + emi;
       $('hb-energy').textContent = rupee(energy);
       $('hb-energy-note').textContent = num(kwh, 1) + ' units at ₹' + UNIT_COST + ' a unit';
       $('hb-ops').textContent = rupee(ops);
       $('hb-emi').textContent = rupee(emi);
-      $('hb-day').textContent = rupee(day);
-      $('hb-total-label').textContent = 'Total for ' + days + (days === 1 ? ' day' : ' days');
-      $('hb-total').textContent = rupee(day * days);
-      hb.querySelectorAll('.hb-chips button').forEach(function (b) { b.classList.toggle('is-on', Number(b.dataset.days) === days); });
-      last = cur.name + ', ' + km + ' km a day, ' + days + (days === 1 ? ' day' : ' days') + ': about ' + rupee(day) + ' a day, ' + rupee(day * days) + ' in all (excl. GST, tolls and amenities extra)';
+      $('hb-total').textContent = rupee(total);
+      last = cur.name + ', ' + km + ' km a day: about ' + rupee(total) + ' a month of 30 days (excl. GST, tolls and amenities extra)';
     }
     vWrap.addEventListener('change', function (e) {
       cur = VEHICLES.filter(function (v) { return v.id === e.target.value; })[0] || VEHICLES[0];
@@ -87,11 +83,6 @@
     kmRange.addEventListener('input', function () { kmIn.value = kmRange.value; render(); });
     kmIn.addEventListener('input', function () { if (kmIn.value !== '') render(); });
     kmIn.addEventListener('change', function () { render(true); });
-    daysIn.addEventListener('input', function () { if (daysIn.value !== '') render(); });
-    daysIn.addEventListener('change', function () { render(true); });
-    hb.querySelectorAll('.hb-chips button').forEach(function (b) {
-      b.addEventListener('click', function () { daysIn.value = b.dataset.days; render(true); });
-    });
     // "Get a quote for this": pick the vehicle in the form and send the estimate along with it.
     $('hb-quote').addEventListener('click', function () {
       typeSel.value = cur.id;
