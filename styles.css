@@ -587,3 +587,8 @@ a.pillar p { flex: 1; }
 @media (prefers-reduced-motion: reduce) {
   .site-nav .btn-hire, .site-nav .btn-hire::after { animation: none; }
 }
+/* Line up each part of the hire cards (titles, lists, vehicle details) across a row */
+@supports (grid-template-rows: subgrid) {
+  .hire-type { display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
+  .hire-type > * { align-self: start; }
+}
