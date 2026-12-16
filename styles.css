@@ -552,32 +552,32 @@ a.pillar p { flex: 1; }
 .site-nav a { white-space: nowrap; }
 @media (min-width: 901px) and (max-width: 1120px) { .site-nav { gap: 16px; } .site-nav a:not(.btn) { font-size: 0.9rem; } .site-nav .btn-small { padding: 0.5em 0.9em; } }
 
-/* Hire button heartbeat: two quick beats, then a rest. Transform/opacity only (no layout shift);
+/* Hire button heartbeat: lub-dub at a resting human pulse (72 bpm, 0.83 s). Transform/opacity only (no layout shift);
    pauses on hover/focus so the normal hover lift works; no beat on the Hire page itself; off for reduced-motion users. */
-.site-nav .btn-hire { position: relative; isolation: isolate; animation: hire-beat 2.4s ease-in-out 1s infinite; }
+.site-nav .btn-hire { position: relative; isolation: isolate; animation: hire-beat 0.83s ease-in-out 1s infinite; }
 .site-nav .btn-hire::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1; pointer-events: none;
   box-shadow: 0 0 0 0 rgba(18, 160, 138, 0.55); opacity: 0;
-  animation: hire-ring 2.4s ease-out 1s infinite;
+  animation: hire-ring 0.83s ease-out 1s infinite;
 }
 .site-nav .btn-hire.is-active, .site-nav .btn-hire.is-active::after,
 .site-nav .btn-hire:hover, .site-nav .btn-hire:focus-visible,
 .site-nav .btn-hire:hover::after, .site-nav .btn-hire:focus-visible::after { animation: none; }
 @keyframes hire-beat {
-  0%, 30%, 100% { transform: scale(1); }
-  8% { transform: scale(1.08); }
-  16% { transform: scale(1); }
-  23% { transform: scale(1.06); }
+  0%, 60%, 100% { transform: scale(1); }
+  10% { transform: scale(1.08); }
+  22% { transform: scale(1); }
+  38% { transform: scale(1.05); }
 }
 @keyframes hire-ring {
-  0% { opacity: 0.9; box-shadow: 0 0 0 0 rgba(18, 160, 138, 0.55); }
-  40%, 100% { opacity: 0; box-shadow: 0 0 0 12px rgba(18, 160, 138, 0); }
+  0% { opacity: 0.8; box-shadow: 0 0 0 0 rgba(18, 160, 138, 0.5); }
+  70%, 100% { opacity: 0; box-shadow: 0 0 0 10px rgba(18, 160, 138, 0); }
 }
 @keyframes hire-beat-wide {
-  0%, 30%, 100% { transform: scale(1); }
-  8% { transform: scale(1.03); }
-  16% { transform: scale(1); }
-  23% { transform: scale(1.02); }
+  0%, 60%, 100% { transform: scale(1); }
+  10% { transform: scale(1.03); }
+  22% { transform: scale(1); }
+  38% { transform: scale(1.02); }
 }
 @media (max-width: 900px) { .site-nav .btn-hire { animation-name: hire-beat-wide; } }
 @media (prefers-reduced-motion: reduce) {
