@@ -549,7 +549,7 @@ a.pillar p { flex: 1; }
 .hire-spec { margin: 0; padding: 14px 16px; background: var(--tint); border-radius: 12px; display: grid; gap: 8px; }
 .hire-spec div { display: flex; justify-content: space-between; gap: 12px; font-size: 0.88rem; }
 .hire-spec dt { color: var(--muted); }
-.hire-spec dd { margin: 0; font-weight: 700; color: var(--navy); text-align: right; }
+.hire-spec dd { margin: 0; font-weight: 700; color: var(--navy); text-align: right; white-space: nowrap; }
 @media (max-width: 1100px) { .hire-types { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 900px) { .hire-hero-inner { grid-template-columns: 1fr; gap: 28px; } }
 @media (max-width: 600px) { .hire-types { grid-template-columns: 1fr; } }
@@ -586,4 +586,9 @@ a.pillar p { flex: 1; }
 @media (max-width: 900px) { .site-nav .btn-hire { animation-name: hire-beat-wide; } }
 @media (prefers-reduced-motion: reduce) {
   .site-nav .btn-hire, .site-nav .btn-hire::after { animation: none; }
+}
+/* Line up each part of the hire cards (titles, lists, vehicle details) across a row */
+@supports (grid-template-rows: subgrid) {
+  .hire-type { display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
+  .hire-type > * { align-self: start; }
 }
