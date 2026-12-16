@@ -628,3 +628,4 @@ a.pillar p { flex: 1; }
 .hb-result .btn { margin-top: auto; }
 @media (max-width: 900px) { .hb { grid-template-columns: 1fr; } }
 @media (max-width: 560px) { .hb-vehicles { grid-template-columns: 1fr; } .hb-veh small { display: inline; margin: 0 0 0 6px; } .hb-veh b { display: inline; } }
+
