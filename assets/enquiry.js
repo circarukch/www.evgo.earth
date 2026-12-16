@@ -23,32 +23,9 @@
     a.addEventListener('click', function () { division.value = a.dataset.enq; showDivision(division.value); });
   });
 
-  // Country code picker (defaults to India), same as the Download Center
-  function flag(iso) { return iso.replace(/./g, function (c) { return String.fromCodePoint(127397 + c.charCodeAt(0)); }); }
-  var cc = $('enq-cc');
-  (window.EVGO_COUNTRIES || [{ iso: 'IN', name: 'India', dial: '91' }])
-    .slice().sort(function (a, b) { return a.name.localeCompare(b.name); })
-    .forEach(function (c) {
-      var o = document.createElement('option');
-      o.value = c.iso; o.dataset.dial = c.dial;
-      o.textContent = flag(c.iso) + ' ' + c.name + ' (+' + c.dial + ')';
-      if (c.iso === 'IN') o.selected = true;
-      cc.appendChild(o);
-    });
-  function ccDial() { var o = cc.options[cc.selectedIndex]; return o ? o.dataset.dial : '91'; }
-  function ccShow() {
-    $('enq-cc-show').textContent = flag(cc.value) + ' +' + ccDial();
-    $('enq-phone').placeholder = cc.value === 'IN' ? '98765 43210' : 'Mobile number';
-  }
-  cc.addEventListener('change', ccShow); ccShow();
-  function cleanPhone(v) {
-    var d = String(v || '').replace(/\D/g, '');
-    var dial = ccDial();
-    if (d.indexOf('00' + dial) === 0) d = d.slice(2 + dial.length);
-    else if (d.length >= 11 && d.indexOf(dial) === 0 && d.length - dial.length >= 7) d = d.slice(dial.length);
-    d = d.replace(/^0+/, '');
-    return (d.length >= 6 && d.length + dial.length <= 15) ? '+' + dial + d : null;
-  }
+  // Mobile number with the shared country code picker (assets/phone-picker.js).
+  var phone = window.EVGOPhone.attach($('enq-phone'));
+  function cleanPhone(v) { return phone.clean(v); }
 
   function err(msg, el) {
     $('enq-error').textContent = msg || '';

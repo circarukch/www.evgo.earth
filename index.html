@@ -87,7 +87,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="preload" as="image" href="assets/evgo-ebus.webp" type="image/webp">
-  <link rel="stylesheet" href="styles.css?v=20261215a">
+  <link rel="stylesheet" href="styles.css?v=20261216a">
 </head>
 <body>
   <span id="page-top" class="page-top" aria-hidden="true"></span>
@@ -552,11 +552,23 @@
             <div class="enq-grid">
               <label class="field"><span>Full name</span><input id="enq-name" name="name" type="text" autocomplete="name" required maxlength="80"></label>
               <label class="field"><span>Email</span><input id="enq-email" name="email" type="email" inputmode="email" autocomplete="email" required maxlength="120"></label>
-              <label class="field"><span>Mobile number</span>
+              <div class="field">
+                <span id="enq-phone-label">Mobile number</span>
                 <div class="phone-row">
-                  <span class="phone-cc"><span class="cc-show" id="enq-cc-show" aria-hidden="true">🇮🇳 +91</span><select id="enq-cc" aria-label="Country code" autocomplete="tel-country-code"></select></span>
-                  <input id="enq-phone" name="phone" autocomplete="tel-national" type="tel" inputmode="numeric" required maxlength="16" placeholder="Mobile number">
-                </div></label>
+                  <button type="button" class="phone-cc" aria-haspopup="listbox" aria-expanded="false" aria-controls="enq-cc-panel" aria-label="Country code: India +91">
+                    <span class="cc-flag" aria-hidden="true">🇮🇳</span><span>+91</span>
+                  </button>
+                  <input id="enq-phone" name="phone" type="tel" aria-labelledby="enq-phone-label" autocomplete="tel" inputmode="tel" required maxlength="20" placeholder="98765 43210">
+                  <div class="cc-panel" id="enq-cc-panel" hidden>
+                    <div class="cc-panel-head">
+                      <input type="search" placeholder="Search country or code" aria-label="Search country or code" aria-controls="enq-cc-list" autocomplete="off" enterkeyhint="done">
+                      <button type="button" class="cc-close" aria-label="Close">✕</button>
+                    </div>
+                    <ul class="cc-list" id="enq-cc-list" role="listbox" aria-label="Country codes"></ul>
+                  </div>
+                </div>
+                <small class="field-hint">Tip: you can paste a number with its code, like +971 50 123 4567.</small>
+              </div>
               <label class="field"><span>Company <em>(optional)</em></span><input id="enq-company" name="company" type="text" autocomplete="organization" maxlength="100"></label>
               <label class="field field-wide"><span>Anything else we should know? <em>(optional)</em></span><textarea id="enq-message" name="message" rows="3" maxlength="2000"></textarea></label>
             </div>
@@ -774,6 +786,7 @@
   </script>
   <script src="assets/countries.js?v=20261129c" defer></script>
   <script src="assets/documents-config.js?v=20261129a" defer></script>
-  <script src="assets/enquiry.js?v=20261129a" defer></script>
+  <script src="assets/phone-picker.js?v=20261216a" defer></script>
+  <script src="assets/enquiry.js?v=20261216a" defer></script>
 </body>
 </html>
