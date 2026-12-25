@@ -11,7 +11,7 @@
   });
   var IDLE_MS = 30 * 60e3, SEEN = 'evgo-applications-seen';
   var BUCKET = 'job-applications';
-  var COLUMNS = 'id,created_at,updated_at,position,full_name,email,phone,city,experience,details,message,files,resume';
+  var COLUMNS = 'id,created_at,updated_at,position,full_name,email,phone,city,experience,details,message,files,resume,asked_at';
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var apps = [], photos = {};
 
@@ -114,6 +114,72 @@
     });
   }
 
+  function call(action, a, more) {
+    var body = new FormData();
+    body.append('action', action); body.append('id', a.id);
+    (more || []).forEach(function (m) { body.append('missing', m); });
+    return data(sb.auth.getSession()).then(function (d) {
+      return fetch(cfg.supabaseUrl + '/functions/v1/careers', { method: 'POST', headers: { apikey: cfg.supabaseAnonKey, Authorization: 'Bearer ' + d.session.access_token }, body: body });
+    });
+  }
+
+  // ---------- Missing details: questions added after someone applied (assets/careers-questions.js) ----------
+  var DAY = 864e5;
+  function missing(a) { return window.EVGOMissing(a.experience, a.details, a.resume); }
+  function toAsk() { return apps.filter(function (a) { return missing(a).length && !(a.asked_at && Date.now() - Date.parse(a.asked_at) < 3 * DAY); }); }
+  function ask(a) {
+    return call('ask', a, missing(a)).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.ok) { var x = new Error('ask'); x.say = j.error; throw x; }
+      a.asked_at = j.asked_at;
+    });
+  }
+  function askBox(a) {
+    var need = missing(a);
+    if (!need.length) return null;
+    var box = el('div', 'ask'), btn = el('button', 'btn', a.asked_at ? 'Ask again' : 'Ask for missing details'), note = el('p', 'err');
+    add(box, el('b', '', 'Missing: ' + need.join(', ')), el('p', '', a.asked_at
+      ? 'Asked by email on ' + date(a.asked_at, true) + '. Waiting for the applicant.'
+      : 'This emails ' + a.email + ' a private link to their application, with these boxes marked. The rest is already filled in.'), btn, note);
+    btn.type = 'button';
+    btn.addEventListener('click', function () {
+      var done = busy(btn, 'Sending…');
+      note.textContent = '';
+      ask(a).then(function () { box.replaceWith(askBox(a)); draw(); }).catch(function (x) { done(); note.textContent = x.say || 'The email could not be sent. Please try again.'; });
+    });
+    return box;
+  }
+  // Asks everyone who lacks something and was not asked in the last 3 days, one email at a time, after a second tap
+  var sure = false, sending = false;
+  function drawAskAll() {
+    var n = toAsk().length, all = apps.filter(function (a) { return missing(a).length; }).length;
+    $('only-box').hidden = !all;
+    if (!all) $('only').checked = false;
+    $('only-text').textContent = 'Only with missing details (' + all + ')';
+    if (sending) return;
+    $('ask-all').hidden = !$('only').checked;
+    $('ask-all-btn').hidden = !n;
+    $('ask-all-text').textContent = !n ? 'Everyone with missing details was asked in the last 3 days.'
+      : sure ? 'Send ' + n + (n === 1 ? ' email' : ' emails') + ' now? Tap once more to send.' : n + (n === 1 ? ' applicant has' : ' applicants have') + ' not been asked in the last 3 days.';
+    $('ask-all-btn').textContent = sure ? 'Yes, send ' + n + (n === 1 ? ' email' : ' emails') : 'Ask all ' + n;
+  }
+  $('only').addEventListener('change', function () { sure = false; draw(); });
+  $('ask-all-btn').addEventListener('click', function () {
+    if (!sure) { sure = true; return drawAskAll(); }
+    var list = toAsk(), sent = 0, failed = 0;
+    sure = false; sending = true; $('ask-all-btn').disabled = true;
+    list.reduce(function (p, a) {
+      return p.then(function () {
+        $('ask-all-text').textContent = 'Sending ' + (sent + failed + 1) + ' of ' + list.length + '… Please keep this page open.';
+        seen();
+        return ask(a).then(function () { sent++; }, function () { failed++; });
+      });
+    }, Promise.resolve()).then(function () {
+      sending = false; $('ask-all-btn').disabled = false;
+      draw(); open(true);
+      $('ask-all-text').textContent = sent + (sent === 1 ? ' email' : ' emails') + ' sent.' + (failed ? ' ' + failed + ' could not be sent; try those again.' : '');
+    });
+  });
+
   // ---------- List ----------
   function photoPath(a) { var f = a.files.filter(function (x) { return x.kind === 'Photo'; })[0]; return f && f.path; }
   function face(a) {
@@ -132,15 +198,17 @@
     var find = $('q').value.trim().toLowerCase().split(/\s+/), pos = $('pos').value, ul = $('list');
     var shown = apps.filter(function (a) {
       var w = words(a);
-      return (!pos || a.position === pos) && find.every(function (f) { return w.indexOf(f) >= 0; });
+      return (!pos || a.position === pos) && (!$('only').checked || missing(a).length) && find.every(function (f) { return w.indexOf(f) >= 0; });
     });
+    drawAskAll();
     ul.textContent = '';
     shown.forEach(function (a) {
       var link = el('a'), text = el('span');
       link.href = '#' + a.id;
       if (location.hash === '#' + a.id) link.setAttribute('aria-current', 'true');
       add(text, el('b', '', a.full_name), el('small', '', [a.position, a.city, a.experience].filter(Boolean).join(' · ')),
-        el('small', '', '#' + a.id + ' · ' + date(a.created_at) + (a.updated_at ? ' · Corrected' : '')));
+        el('small', '', '#' + a.id + ' · ' + date(a.created_at) + (a.updated_at ? ' · Corrected' : '')),
+        missing(a).length ? add(el('small'), el('em', '', a.asked_at ? 'Missing details · asked ' + date(a.asked_at) : 'Missing details')) : null);
       add(ul, add(el('li'), add(link, face(a), text)));
     });
     $('count').textContent = shown.length === apps.length ? apps.length + (apps.length === 1 ? ' application' : ' applications') : shown.length + ' of ' + apps.length + ' applications';
@@ -163,12 +231,9 @@
       .catch(function () { if (w) w.close(); note.textContent = 'The file could not be opened. Please try again.'; });
   }
   function pdf(a, btn, note) {
-    var done = busy(btn, 'Preparing PDF…'), body = new FormData();
+    var done = busy(btn, 'Preparing PDF…');
     note.textContent = '';
-    body.append('action', 'pdf'); body.append('id', a.id);
-    data(sb.auth.getSession()).then(function (d) {
-      return fetch(cfg.supabaseUrl + '/functions/v1/careers', { method: 'POST', headers: { apikey: cfg.supabaseAnonKey, Authorization: 'Bearer ' + d.session.access_token }, body: body });
-    }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(function (b) {
+    call('pdf', a).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(function (b) {
       var link = el('a');
       link.href = URL.createObjectURL(b);
       link.download = 'EVGO-Application-' + a.id + '-' + a.full_name.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '') + '.pdf';
@@ -176,7 +241,7 @@
       setTimeout(function () { URL.revokeObjectURL(link.href); }, 60e3);
     }).catch(function () { note.textContent = 'The PDF could not be made. Please try again.'; }).then(done);
   }
-  function open() {
+  function open(stay) {
     var view = $('view'), a = apps.filter(function (x) { return '#' + x.id === location.hash; })[0];
     document.body.classList.toggle('is-open', !!a);
     document.querySelectorAll('#list a').forEach(function (l) {
@@ -193,7 +258,7 @@
     var get = el('button', 'btn', 'Download PDF'), note = el('p', 'err');
     get.type = 'button'; get.addEventListener('click', function () { pdf(a, get, note); });
     add(view, back, add(el('div', 'who'), face(a), head),
-      add(el('div', 'acts'), get, action('WhatsApp', 'https://wa.me/' + a.phone.replace(/\D/g, ''), true), action('Call', 'tel:' + a.phone, true), action('Email', 'mailto:' + a.email, true)), note);
+      add(el('div', 'acts'), get, action('WhatsApp', 'https://wa.me/' + a.phone.replace(/\D/g, ''), true), action('Call', 'tel:' + a.phone, true), action('Email', 'mailto:' + a.email, true)), note, askBox(a));
 
     function section(title) { var s = el('section'); add(view, add(s, el('h3', '', title))); return s; }
     function text(title, t) { if (t) add(section(title), el('p', 'text', t)); }
@@ -223,7 +288,7 @@
     });
     add(section('Files'), box, bad);
     text('Applicant ticked', ticked.map(function (d) { return d[1]; }).join('\n'));
-    view.focus({ preventScroll: true }); window.scrollTo(0, 0);
+    if (!stay) { view.focus({ preventScroll: true }); window.scrollTo(0, 0); }
   }
   window.addEventListener('hashchange', function () { if (!$('app').hidden) open(); });
 
