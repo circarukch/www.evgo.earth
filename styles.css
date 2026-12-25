@@ -663,10 +663,12 @@ a.pillar p { flex: 1; }
 .job-photo button { position: absolute; right: 0; top: 0; width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--white); background: var(--navy); color: var(--white); font-size: 0.8rem; line-height: 1; cursor: pointer; }
 .job-role { margin-top: 16px; padding: 16px 18px; background: var(--tint); border: 1px solid var(--line); border-radius: 8px; font-size: 0.92rem; }
 .job-role p { margin: 0; color: var(--muted); }
-.job-role .job-meta { margin-bottom: 4px; font-weight: 700; color: var(--navy); }
-.job-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 28px; margin-top: 12px; }
+.job-role .job-meta { margin-bottom: 6px; font-weight: 700; color: #0c7a69; }
+.job-role .job-headline { margin: 0 0 6px; font-size: clamp(1.05rem, 2.4vw, 1.3rem); font-weight: 800; line-height: 1.25; letter-spacing: -0.01em; color: var(--navy); }
+.job-role .job-call { margin-top: 8px; font-weight: 700; color: var(--navy); }
+.job-cols { display: grid; grid-template-columns: 1.5fr 1fr; gap: 12px 32px; margin: 14px 0; }
 .job-cols h3 { margin: 0 0 4px; font-size: 0.86rem; color: var(--navy); letter-spacing: 0; }
-.job-cols .hire-list { margin: 0; }
+.job-cols .hire-list { margin: 0; padding: 0; }
 .job-cols .hire-list li { margin: 3px 0; padding-left: 20px; font-size: 0.88rem; line-height: 1.45; }
 .job-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 14px; margin: 20px 0 18px; }
 .job-grid > .field { grid-column: span 2; }

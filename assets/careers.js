@@ -22,11 +22,12 @@
   function opt(value, text) { var o = el('option', '', text); o.value = value; return o; }
 
   // Position dropdown; choosing one fills the description box
-  function list(title, items) {
+  function list(l) {
     var d = el('div'), ul = el('ul', 'hire-list');
-    d.appendChild(el('h3', '', title));
-    items.forEach(function (t) { ul.appendChild(el('li', '', t)); });
-    d.appendChild(ul);
+    d.appendChild(el('h3', '', l.title));
+    if (l.text) d.appendChild(el('p', '', l.text));
+    (l.items || []).forEach(function (t) { ul.appendChild(el('li', '', t)); });
+    if (l.items) d.appendChild(ul);
     return d;
   }
   function current() { return OPENINGS.filter(function (o) { return o.id === position.value; })[0]; }
@@ -35,18 +36,20 @@
     box.textContent = '';
     box.hidden = !position.value;
     if (o) {
-      box.appendChild(el('p', 'job-meta', [o.team, o.place, o.count + (o.count === 1 ? ' opening' : ' openings')].join(' · ')));
-      box.appendChild(el('p', '', o.about));
+      box.appendChild(el('p', 'job-meta', o.team + ' · ' + o.count + (o.count === 1 ? ' opening' : ' openings')));
+      if (o.headline) box.appendChild(el('p', 'job-headline', o.headline));
+      box.appendChild(el('p', '', o.intro));
       var cols = el('div', 'job-cols');
-      cols.appendChild(list('What you will do', o.doing));
-      cols.appendChild(list('What we look for', o.need));
+      o.lists.forEach(function (l) { cols.appendChild(list(l)); });
       box.appendChild(cols);
+      if (o.closing) box.appendChild(el('p', '', o.closing));
+      if (o.call) box.appendChild(el('p', 'job-call', o.call));
     } else if (position.value) {
       box.appendChild(el('p', '', 'Send us your details, and we will contact you when something suitable opens.'));
     }
   }
   position.appendChild(opt('', 'Choose a position'));
-  OPENINGS.forEach(function (o) { position.appendChild(opt(o.id, o.title + ', ' + o.place)); });
+  OPENINGS.forEach(function (o) { position.appendChild(opt(o.id, o.title)); });
   position.appendChild(opt('general', 'Other / future openings'));
   if (OPENINGS.length === 1) position.value = OPENINGS[0].id;
   position.addEventListener('change', showRole);
@@ -157,7 +160,7 @@
     if (!$('job-consent').checked) return err('Please tick the box so we can consider your application.', $('job-consent'));
     err();
 
-    var o = current(), title = o ? o.title + ', ' + o.place : GENERAL;
+    var o = current(), title = o ? o.title : GENERAL;
     var details = [['Highest qualification', $('job-qual').value]];
     if ($('job-join').value) details.push(['Can join', $('job-join').value]);
     var data = new FormData();
