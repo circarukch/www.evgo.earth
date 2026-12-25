@@ -2,6 +2,8 @@
 // files in the private bucket "job-applications", saves it to public.job_applications and
 // emails it to EVGO with the files attached. The applicant gets a confirmation email with a private
 // link to correct the application for 7 days; a correction updates the same application.
+// EVGO's email also carries the whole application as a PDF. The private page applications/
+// asks this function for the same PDF with action "pdf".
 // Uses the same secrets as "enquiry" (GMAIL_USER, GMAIL_APP_PASSWORD, ENQUIRY_TO).
 // Optional secret CAREERS_TO sends applications to a different mailbox.
 // Deploy with "Verify JWT" OFF: the website calls it with the publishable key.
@@ -12,6 +14,7 @@ import { Buffer } from "node:buffer";
 const MB = 1024 * 1024, MAX_FILE = 5 * MB, MAX_OTHER = 5, MAX_TOTAL = 15 * MB;
 const BUCKET = "job-applications";
 const PAGE = "https://www.evgo.earth/careers.html";
+const VIEWER = "https://www.evgo.earth/applications/";
 const EDIT_DAYS = 7, MAX_EDITS = 10;
 const LINK_DEAD = "This edit link has expired or is no longer valid. Please email your correction to ukch@evgo.earth.";
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -75,7 +78,116 @@ const resumeLines = (r: Resume | null): [string, string][] => !r?.education ? []
   ["Skills", r.skills.join(", ")], ["Languages", r.languages.join(", ")], ["Certificates and licences", r.certificates]];
 
 type Saved = { kind: string; name: string; path: string; size: number };
+type Application = {
+  id: number; created_at: string; updated_at?: string | null; position: string; full_name: string; email: string; phone: string;
+  city: string; experience: string; details: [string, string][]; message: string | null; files: Saved[]; resume: Resume | null;
+};
 type Doc = { kind: string; name: string; path: string; size: number; mime: string; bytes: Uint8Array };
+
+// The application as a PDF: attached to EVGO's email, and downloaded from the private page applications/.
+// Fonts and logo come from the website (assets/pdf). Hind Guntur covers English and Telugu, Hind covers Hindi.
+const PDF_ASSETS = "https://www.evgo.earth/assets/pdf/";
+const assetCache = new Map<string, Promise<Buffer>>();
+const asset = (name: string) => {
+  let got = assetCache.get(name);
+  if (!got) {
+    got = fetch(PDF_ASSETS + name, { signal: AbortSignal.timeout(8000) }).then(async (r) => {
+      if (!r.ok) throw new Error(`${name}: ${r.status}`);
+      return Buffer.from(await r.arrayBuffer());
+    });
+    got.catch(() => assetCache.delete(name)); // try again next time
+    assetCache.set(name, got);
+  }
+  return got;
+};
+const ist = (t: string) => new Date(t).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) + " IST";
+const pdfName = (a: Application) => `EVGO-Application-${a.id}-${a.full_name.normalize("NFKD").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)}.pdf`.replace("-.pdf", ".pdf");
+
+async function makePdf(a: Application, photo?: Uint8Array): Promise<Buffer> {
+  const hindi = /[\u0900-\u097F]/.test(JSON.stringify(a));
+  const [{ default: PDFDocument }, regular, bold, logo, hindiRegular, hindiBold] = await Promise.all([
+    import("npm:pdfkit@0.17.2"), asset("HindGuntur-Regular.ttf"), asset("HindGuntur-Bold.ttf"), asset("logo.jpg"),
+    hindi ? asset("Hind-Regular.ttf") : null, hindi ? asset("Hind-Bold.ttf") : null,
+  ]);
+  const NAVY = "#0b1f4d", TEAL = "#0c7a69", INK = "#0f172a", GREY = "#4b5875", RED = "#c2410c";
+  const L = 48, W = 595.28 - 2 * L, BOTTOM = 841.89 - 62;
+  // deno-lint-ignore no-explicit-any
+  const doc: any = new PDFDocument({ size: "A4", margins: { top: 40, bottom: 62, left: L, right: L }, bufferPages: true, font: regular as any,
+    info: { Title: `EVGO job application #${a.id}: ${a.full_name}`, Author: "EVGO Private Limited" } });
+  const parts: Buffer[] = [];
+  const done = new Promise<Buffer>((ok, no) => { doc.on("data", (c: Buffer) => parts.push(c)); doc.on("end", () => ok(Buffer.concat(parts))); doc.on("error", no); });
+  doc.registerFont("r", regular); doc.registerFont("b", bold);
+  if (hindi) { doc.registerFont("hr", hindiRegular); doc.registerFont("hb", hindiBold); }
+  const style = (f: "r" | "b", size: number, color: string, t: string) => doc.font(/[\u0900-\u097F]/.test(t) ? "h" + f : f).fontSize(size).fillColor(color);
+  // Line by line, so each line gets the font of its script. These fonts leave room for Telugu; other lines sit closer.
+  const write = (t: string, f: "r" | "b", size: number, color: string, x = L, w = W) => {
+    for (const l of t.split(/\r?\n/)) style(f, size, color, l).text(l || " ", x, doc.y, { width: w, lineGap: /[\u0C00-\u0C7F]/.test(l) ? 0 : -size * 0.28 });
+  };
+  const room = (h: number) => { if (doc.y + h > BOTTOM) doc.addPage(); };
+
+  doc.image(logo, L, 40, { height: 30 });
+  style("b", 9, RED, "").text("HIGHLY CONFIDENTIAL | Do not share with others.", L, 42, { width: W, align: "right" });
+  style("r", 9, GREY, "").text(`Application #${a.id} | Received ${ist(a.created_at)}`, L, 55, { width: W, align: "right" });
+  doc.rect(L, 80, W, 3).fill(doc.linearGradient(L, 80, L + W, 80).stop(0, "#0a6fb5").stop(0.55, "#12a08a").stop(1, "#6cc24a"));
+
+  const X = photo ? L + 98 : L, XW = W - (X - L);
+  if (photo) {
+    doc.save().circle(L + 40, 140, 40).clip().image(Buffer.from(photo), L, 100, { width: 80, height: 80 }).restore();
+    doc.circle(L + 40, 140, 40).lineWidth(1.2).stroke("#12a08a");
+  }
+  doc.y = 104;
+  write(a.full_name, "b", 21, NAVY, X, XW);
+  write(a.position, "b", 11.5, TEAL, X, XW);
+  write(`${a.phone}   |   ${a.email}`, "r", 10.5, INK, X, XW);
+  write([a.city, a.experience && `Experience: ${a.experience}`, ...a.details.filter((d) => d[0] !== "Applicant ticked").map((d) => d.join(": "))].filter(Boolean).join("   |   "), "r", 10.5, GREY, X, XW);
+  doc.y = Math.max(doc.y + 4, 188);
+
+  const heading = (t: string) => {
+    room(60); doc.y += 10;
+    write(t, "b", 12, TEAL); doc.y += 2;
+    doc.moveTo(L, doc.y).lineTo(L + W, doc.y).lineWidth(0.8).stroke("#bfe3da"); doc.y += 5;
+  };
+  const para = (t: string, body: string) => { if (body) { heading(t); write(body, "r", 10.5, INK); } };
+  // Title on the left, dates on the right, text under it
+  const entry = (title: string, side: string, sub: string, body = "") => {
+    room(44);
+    const y = doc.y;
+    style("r", 10, GREY, side).text(side, L, y + 1, { width: W, align: "right" });
+    doc.y = y; write(title, "b", 11, INK, L, W - 130);
+    if (sub) write(sub, "r", 10.5, GREY, L, W - 130);
+    if (body) write(body, "r", 10.5, INK);
+    doc.y += 7;
+  };
+  const cv = a.resume;
+  para("About", a.message || "");
+  if (cv?.education) {
+    if (cv.work.length) { heading("Work"); cv.work.forEach((w) => entry(w.role, jobDates(w), w.employer, w.did)); }
+    heading("Education"); cv.education.forEach((e) => entry(eduTitle(e), e.year, e.institute));
+    para("Skills", cv.skills.join(", "));
+    para("Languages", cv.languages.join(", "));
+    para("Certificates and licences", cv.certificates);
+  }
+  const papers = a.files.filter((f) => f.kind !== "Photo").map((f) => f.name).join(", ");
+  const ticked = a.details.find((d) => d[0] === "Applicant ticked")?.[1];
+  heading("Application");
+  for (const [k, v] of [["Documents sent", papers || "None"], ["Last corrected", a.updated_at ? ist(a.updated_at) : ""], ["Applicant ticked", ticked || ""]]) {
+    if (!v) continue;
+    room(30);
+    const y = doc.y;
+    style("r", 9.5, GREY, "").text(k, L, y); doc.y = y;
+    write(v, "r", 9.5, INK, L + 104, W - 104); doc.y += 3;
+  }
+
+  const pages = doc.bufferedPageRange().count;
+  for (let i = 0; i < pages; i++) {
+    doc.switchToPage(i); doc.page.margins.bottom = 0; // the footer sits in the bottom margin
+    doc.moveTo(L, 800).lineTo(L + W, 800).lineWidth(0.6).stroke("#e3e8f0");
+    style("r", 8.5, GREY, "").text("EVGO Private Limited, Vijayawada | www.evgo.earth", L, 806, { lineBreak: false });
+    doc.text(`Highly confidential | Application #${a.id} | Page ${i + 1} of ${pages}`, L, 806, { width: W, align: "right", lineBreak: false });
+  }
+  doc.end();
+  return done;
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -91,6 +203,24 @@ Deno.serve(async (req) => {
 
   // Honeypot: bots fill the hidden "website" field. Pretend success.
   if (str(b.website, 200)) return json({ ok: true });
+
+  // The PDF for the private applications page. The row is read with the signed-in person's own access, so the database rules
+  // decide who may (careers_viewers in supabase/careers-viewers.sql).
+  if (form.get("action") === "pdf") {
+    const mine = createClient(Deno.env.get("SUPABASE_URL")!, req.headers.get("apikey") || "", {
+      auth: { persistSession: false }, global: { headers: { Authorization: req.headers.get("authorization") || "" } },
+    });
+    const got = await mine.from("job_applications")
+      .select("id,created_at,updated_at,position,full_name,email,phone,city,experience,details,message,files,resume")
+      .eq("id", Number(form.get("id")) || 0).maybeSingle();
+    if (got.error || !got.data) return bad("You do not have access to this application.", 403);
+    const a = got.data as Application, pic = a.files.find((f) => f.kind === "Photo");
+    try {
+      const file = pic && (await mine.storage.from(BUCKET).download(pic.path)).data;
+      const pdf = await makePdf(a, file ? new Uint8Array(await file.arrayBuffer()) : undefined);
+      return new Response(new Uint8Array(pdf), { headers: { ...cors, "Content-Type": "application/pdf" } });
+    } catch (e) { console.error("pdf failed", e); return bad("The PDF could not be made. Please try again.", 500); }
+  }
 
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
@@ -255,6 +385,10 @@ Deno.serve(async (req) => {
 <b>The applicant corrected this application. It replaces the earlier email.</b>
 <table cellpadding="6" style="border-collapse:collapse;font-size:14px">${changes.map(([k, a, z]) =>
     `<tr><td><b>${esc(k)}</b></td><td style="white-space:pre-wrap"><s style="color:#94a3b8">${esc(a || "(empty)")}</s> &rarr; <b>${esc(z || "(removed)")}</b></td></tr>`).join("")}</table></div>` : "";
+  // If the PDF cannot be made, the email still goes with everything in it.
+  const pdf = await makePdf({
+    ...row, id, files, created_at: old?.created_at ?? new Date().toISOString(), updated_at: old ? new Date().toISOString() : null, details, resume: cvNow,
+  }, docs.find(isPhoto)?.bytes).catch((e) => { console.error("pdf failed", e); return null; });
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a">
 <h2 style="color:#0b1f4d;margin:0 0 12px">${esc(title)}</h2>${changed}
 <div style="max-width:640px"><table cellpadding="0" style="margin:0 0 12px"><tr>
@@ -262,7 +396,8 @@ ${docs.some(isPhoto) ? `<td style="padding-right:16px"><img src="cid:photo" widt
 <td><div style="font-size:22px;font-weight:bold;color:#0b1f4d">${esc(name)}</div>
 <div style="margin-top:4px">WhatsApp: <a href="https://wa.me/${phone.slice(1)}">${esc(phone)}</a><br>Email: <a href="mailto:${esc(email)}">${esc(email)}</a></div></td></tr></table>
 ${table(facts)}${cvHtml}${section("Application", table(after))}</div>
-<p style="color:#4b5875">Reply to this email to answer ${esc(name)} directly.</p>
+<p style="color:#4b5875">${pdf ? "The full application is attached as a PDF. " : ""}Reply to this email to answer ${esc(name)} directly.</p>
+<p><a href="${VIEWER}#${id}">Open this and all other applications</a> (private page, needs your sign-in)</p>
 <p style="color:#94a3b8;font-size:12px">Application #${id}. Open attachments with care: they were sent through a public form.</p></div>`;
 
   // The applicant's email has fixed wording only (nothing typed into the form), so the form
@@ -295,8 +430,8 @@ ${table(facts)}${cvHtml}${section("Application", table(after))}</div>
     send({
       to, replyTo: { name, address: email }, subject: `${old ? `UPDATED job application #${id}` : "Job application"}: ${position} | ${name}`, html,
       text: `${title}\n\n` + (old ? "Corrected by the applicant:\n" + changes.map(([k, a, z]) => `${k}: ${a || "(empty)"} -> ${z || "(removed)"}`).join("\n") + "\n\n" : "") +
-        lines.map(([k, v]) => `${k}: ${v}`).join("\n") + `\n\nApplication #${id}`,
-      attachments: docs.map((d) => ({ filename: d.name, content: Buffer.from(d.bytes), contentType: d.mime, ...(isPhoto(d) ? { cid: "photo" } : {}) })),
+        lines.map(([k, v]) => `${k}: ${v}`).join("\n") + `\n\nApplication #${id}\nAll applications (private page): ${VIEWER}#${id}`,
+      attachments: [...(pdf ? [{ filename: pdfName({ id, ...row } as Application), content: pdf, contentType: "application/pdf" }] : []), ...docs.map((d) => ({ filename: d.name, content: Buffer.from(d.bytes), contentType: d.mime, ...(isPhoto(d) ? { cid: "photo" } : {}) }))],
     }),
     send({
       to: email, replyTo: to, subject: old ? `Your EVGO job application #${id} is updated` : `Your EVGO job application #${id}`, html: applicantHtml,
