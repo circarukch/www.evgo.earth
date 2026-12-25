@@ -55,6 +55,13 @@ main { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 20px; ma
 .files .btn { min-height: 38px; font-size: 0.88rem; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; }
 .back { display: none; }
 
+.tick { display: flex; align-items: center; gap: 10px; min-height: 36px; font-weight: 600; cursor: pointer; }
+.tick input { width: 20px; height: 20px; accent-color: var(--teal); }
+.ask { margin: 12px 0 0; padding: 14px 16px; border: 1px solid #f0d49a; border-radius: 10px; background: #fff7e6; }
+.ask .btn { margin-top: 10px; }
+.ask b { display: block; }
+.list em { font-style: normal; font-weight: 700; color: #8a5300; }
+
 @media (max-width: 860px) {
   .top { padding: 10px 16px; }
   main { display: block; padding: 16px 14px 32px; }

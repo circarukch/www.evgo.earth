@@ -99,7 +99,41 @@
   // Dates are saved as "2021-03", or "Present" for a job the applicant still has
   function when(n, k) { return val(n, k + 'Year') === PRESENT ? PRESENT : val(n, k + 'Year') + '-' + val(n, k + 'Month'); }
   function say(d) { return d === PRESENT ? d : MONTHS[d.slice(5) - 1] + ' ' + d.slice(0, 4); }
-  function showWork() { $('job-work').hidden = !$('job-exp').value || $('job-exp').value === 'Fresher'; }
+  function showWork() {
+    $('job-work').hidden = !$('job-exp').value || $('job-exp').value === 'Fresher';
+    questions.forEach(function (x) { x.box.hidden = !!x.q.skipFor && x.q.skipFor === $('job-exp').value; });
+  }
+
+  // Extra questions (assets/careers-questions.js), shown next to the work experience
+  function rupees(t) { var n = Number(String(t).replace(/[^\d]/g, '')); return n ? n.toLocaleString('en-IN') : ''; }
+  var questions = window.EVGO_QUESTIONS.map(function (q) {
+    var box = el('label', 'field f-half f-pair'), title = el('span', '', q.label), input = el(q.options ? 'select' : 'input');
+    if (q.optional) { title.appendChild(document.createTextNode(' ')); title.appendChild(el('em', '', '(optional)')); }
+    if (q.options) { input.appendChild(opt('', 'Choose')); q.options.forEach(function (o) { input.appendChild(opt(o, o)); }); } else { input.type = 'text'; input.maxLength = 200; input.autocomplete = 'off'; }
+    if (q.type === 'money') {
+      input.inputMode = 'numeric'; input.maxLength = 12; input.placeholder = '₹ 25,000';
+      input.addEventListener('change', function () { input.value = rupees(input.value); });
+    }
+    box.appendChild(title); box.appendChild(input);
+    if (q.hint) box.appendChild(el('small', '', q.hint));
+    input.addEventListener('input', function () { box.classList.remove('is-missing'); });
+    $('job-questions').appendChild(box);
+    return {
+      q: q, box: box, input: input,
+      get: function () { var v = input.value.trim(); return box.hidden || !v ? '' : q.type === 'money' ? '₹' + rupees(v) : v; },
+      set: function (v) { input.value = q.type === 'money' ? rupees(v || '') : v || ''; box.classList.remove('is-missing'); }
+    };
+  });
+  // Shows what is wrong with the first unanswered question; true when all are fine
+  function checkQuestions() {
+    return questions.every(function (x) {
+      if (x.box.hidden) return true;
+      var v = x.get();
+      if (!v) return x.q.optional || err('Please ' + (x.q.options ? 'choose' : 'enter') + ': ' + x.q.label + '.', x.input);
+      var n = Number(v.replace(/[^\d]/g, ''));
+      return x.q.type !== 'money' || (n >= 1000 && n <= 1000000) || err('Please enter the amount per month in rupees, for example 25,000.', x.input);
+    });
+  }
   $('job-exp').addEventListener('change', showWork);
 
   // Reads the resume part of the form; returns null after showing what is missing
@@ -309,6 +343,7 @@
     if (!mobile) return err('Please enter a valid mobile number.', $('job-phone'));
     if (city.length < 2) return err('Please enter your current city or town.', $('job-city'));
     if (!$('job-exp').value) return err('Please choose your work experience.', $('job-exp'));
+    if (!checkQuestions()) return;
     var resume = readResume();
     if (!resume) return;
     if (all.reduce(function (n, f) { return n + f.size; }, 0) > MAX_TOTAL) return err('Your files add up to more than 15 MB. Please remove one or use smaller files.', others.input);
@@ -316,8 +351,8 @@
     err();
 
     var o = current(), title = o ? o.title : position.value === 'saved' ? position.options[position.selectedIndex].text : GENERAL;
-    var details = [];
-    if ($('job-join').value) details.push(['Can join', $('job-join').value]);
+    var answers = questions.map(function (x) { return [x.q.label, x.get()]; }).filter(function (a) { return a[1]; });
+    var details = answers.slice();
     // Keep the exact words the applicant ticked; they are saved and emailed with the application
     var agreed = $('job-agree').cloneNode(true);
     if (!o) agreed.querySelector('[hidden]').remove();
@@ -339,9 +374,9 @@
     var dial = '+' + phone.dial();
     rows('job-review-key', [['Mobile number', dial + ' ' + mobile.slice(dial.length)], ['Email', email]]);
     rows('job-review-list', [['Position', title], ['Full name', name], ['City or town', city],
-      ['Work experience', $('job-exp').value]].concat(resume.work.map(function (w) {
+      ['Work experience', $('job-exp').value]].concat(answers, resume.work.map(function (w) {
         return [say(w.from) + ' to ' + say(w.to), w.role + ', ' + w.employer + '\n' + w.did];
-      }), [['Can join', $('job-join').value]], resume.education.map(function (x, i) {
+      }), resume.education.map(function (x, i) {
         return [i ? '' : 'Education', x.qualification + (x.subject ? ', ' + x.subject : '') + '\n' + x.institute + ' (' + x.year + ')'];
       }), [['Skills', resume.skills.join(', ')], ['Languages', resume.languages.join(', ')],
       ['Certificates and licences', resume.certificates], ['About you', ready.message],
@@ -401,9 +436,9 @@
       showRole();
       $('job-name').value = a.name; $('job-email').value = a.email; $('job-city').value = a.city || '';
       $('job-phone').value = a.phone; $('job-phone').dispatchEvent(new Event('input', { bubbles: true }));
-      $('job-exp').value = a.experience || ''; $('job-join').value = d['Can join'] || '';
+      $('job-exp').value = a.experience || '';
       $('job-message').value = a.message || '';
-      showWork();
+      showWork(); questions.forEach(function (x) { x.set(d[x.q.label]); });
       var r = a.resume || {};
       work.set((r.work || []).map(function (w) {
         var to = w.to === PRESENT ? ['', PRESENT] : [w.to.slice(5), w.to.slice(0, 4)];
@@ -415,6 +450,14 @@
       others.set(papers(j.files));
       edit = { id: j.id, token: m[1] };
       startEdit();
+      // Details asked for after this person applied: mark them and go to the first one
+      var missing = window.EVGOMissing(a.experience, a.details, a.resume);
+      if (missing.length) {
+        note('Application #' + j.id + ' needs: ' + missing.join('; ') + '. Please fill these in and send it again.');
+        questions.forEach(function (x) { x.box.classList.toggle('is-missing', missing.indexOf(x.q.label) >= 0); });
+        var first = form.querySelector('.is-missing');
+        if (first) first.scrollIntoView({ behavior: 'instant', block: 'center' });
+      }
     }).catch(function (x) {
       note(x.say || 'Your application could not be opened. Please open the link from your email again.', true);
     }).then(function () { $('job-fields').inert = false; });

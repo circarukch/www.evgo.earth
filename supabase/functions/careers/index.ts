@@ -3,7 +3,7 @@
 // emails it to EVGO with the files attached. The applicant gets a confirmation email with a private
 // link to correct the application for 7 days; a correction updates the same application.
 // EVGO's email also carries the whole application as a PDF. The private page applications/
-// asks this function for the same PDF with action "pdf".
+// asks this function for the same PDF (action "pdf"), and to email an applicant for missing details (action "ask").
 // Uses the same secrets as "enquiry" (GMAIL_USER, GMAIL_APP_PASSWORD, ENQUIRY_TO).
 // Optional secret CAREERS_TO sends applications to a different mailbox.
 // Deploy with "Verify JWT" OFF: the website calls it with the publishable key.
@@ -189,6 +189,14 @@ async function makePdf(a: Application, photo?: Uint8Array): Promise<Buffer> {
   return done;
 }
 
+const day = (t: string) => new Date(t).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "long", year: "numeric" });
+const applicantMail = (title: string, body: string, link: string, button: string) => `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#0f172a;max-width:560px">
+<h2 style="color:#0b1f4d;margin:0 0 12px">${title}</h2>
+${body}
+<p><a href="${link}" style="display:inline-block;background:#12a08a;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:8px">${button}</a></p>
+<p style="color:#4b5875;font-size:13px">This link is private and opens your application, so please do not forward it. If you did not apply to EVGO, you can ignore this email.</p>
+<p style="color:#4b5875;font-size:13px">EVGO Private Limited, Vijayawada | www.evgo.earth</p></div>`;
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return bad("Method not allowed.", 405);
@@ -204,9 +212,26 @@ Deno.serve(async (req) => {
   // Honeypot: bots fill the hidden "website" field. Pretend success.
   if (str(b.website, 200)) return json({ ok: true });
 
-  // The PDF for the private applications page. The row is read with the signed-in person's own access, so the database rules
-  // decide who may (careers_viewers in supabase/careers-viewers.sql).
-  if (form.get("action") === "pdf") {
+  const sender = Deno.env.get("GMAIL_USER")!;
+  const to = Deno.env.get("CAREERS_TO") || Deno.env.get("ENQUIRY_TO") || "ukch@evgo.earth", from = `"EVGO Careers" <${sender}>`;
+  const send = async (mail: Record<string, unknown>): Promise<string | null> => {
+    try {
+      const t = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: sender, pass: Deno.env.get("GMAIL_APP_PASSWORD")! } });
+      await t.sendMail({ from, ...mail });
+      return null;
+    } catch (e) {
+      const m = String((e as Error)?.message || e).slice(0, 300);
+      console.error("email failed", m);
+      return m;
+    }
+  };
+
+  const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+
+  // Requests from the private applications page. The row is read with the signed-in person's own access, so the
+  // database rules decide who may (careers_viewers in supabase/careers-viewers.sql).
+  const action = str(form.get("action"), 10);
+  if (action === "pdf" || action === "ask") {
     const mine = createClient(Deno.env.get("SUPABASE_URL")!, req.headers.get("apikey") || "", {
       auth: { persistSession: false }, global: { headers: { Authorization: req.headers.get("authorization") || "" } },
     });
@@ -214,7 +239,9 @@ Deno.serve(async (req) => {
       .select("id,created_at,updated_at,position,full_name,email,phone,city,experience,details,message,files,resume")
       .eq("id", Number(form.get("id")) || 0).maybeSingle();
     if (got.error || !got.data) return bad("You do not have access to this application.", 403);
-    const a = got.data as Application, pic = a.files.find((f) => f.kind === "Photo");
+    const a = got.data as Application;
+    if (action === "ask") return await askApplicant(a);
+    const pic = a.files.find((f) => f.kind === "Photo");
     try {
       const file = pic && (await mine.storage.from(BUCKET).download(pic.path)).data;
       const pdf = await makePdf(a, file ? new Uint8Array(await file.arrayBuffer()) : undefined);
@@ -222,7 +249,32 @@ Deno.serve(async (req) => {
     } catch (e) { console.error("pdf failed", e); return bad("The PDF could not be made. Please try again.", 500); }
   }
 
-  const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  // Emails the applicant a new private link to add details that were not in the form when they applied.
+  async function askApplicant(a: Application) {
+    const labels = form.getAll("missing").map((m) => line(m, 80)).filter(Boolean).slice(0, 20);
+    if (!labels.length) return bad("Nothing is missing in this application.");
+    const now = await db.from("job_applications").select("edit_token_hash,edit_expires_at,edits,asked_at").eq("id", a.id).single();
+    if (now.error) { console.error(now.error); return bad("Could not ask the applicant. Please try again.", 500); }
+    const { edits, ...before } = now.data;
+    if (edits >= MAX_EDITS) return bad("This application was changed too many times. Please call or email the applicant.");
+    if (before.asked_at && Date.now() - Date.parse(before.asked_at) < 600_000) return bad("This applicant was asked a few minutes ago.");
+    const link = newToken(), until = new Date(Date.now() + EDIT_DAYS * 86400_000).toISOString(), asked_at = new Date().toISOString();
+    const up = await db.from("job_applications").update({ edit_token_hash: await hash(link), edit_expires_at: until, asked_at }).eq("id", a.id);
+    if (up.error) { console.error(up.error); return bad("Could not ask the applicant. Please try again.", 500); }
+    const url = `${PAGE}#edit=${link}`, ask = "We need a few more details for your job application.";
+    const failed = await send({
+      to: a.email, replyTo: to, subject: `Please add details to your EVGO job application #${a.id}`,
+      html: applicantMail(ask, `<p>Thank you for applying to EVGO. For application <b>#${a.id}</b>, please add:</p>
+<ul>${labels.map((l) => `<li><b>${esc(l)}</b></li>`).join("")}</ul>
+<p>Use the button below, fill in the marked boxes and send it again. The rest is already filled in. It works until ${day(until)}.</p>`, url, "Add details"),
+      text: `${ask}\n\nFor application #${a.id}, please add:\n${labels.map((l) => `- ${l}`).join("\n")}\n\nOpen this private link until ${day(until)}, fill in the marked boxes and send it again:\n${url}\n\nPlease do not forward this link. If you did not apply to EVGO, you can ignore this email.`,
+    });
+    if (failed) {
+      await db.from("job_applications").update(before).eq("id", a.id); // the applicant's earlier link keeps working
+      return bad("The email could not be sent. Please try again.", 502);
+    }
+    return json({ ok: true, asked_at });
+  }
 
   // A correction carries the private token of the application it changes.
   let token = str(form.get("token"), 64);
@@ -236,7 +288,7 @@ Deno.serve(async (req) => {
     old = found.data;
     if (!old) return bad(LINK_DEAD, 410);
   }
-  if (form.get("action") === "load") {
+  if (action === "load") {
     if (!old) return bad(LINK_DEAD, 410);
     // Files are listed by name only; the files themselves are never sent back.
     return json({ ok: true, id: old.id, files: old.files, application: {
@@ -403,29 +455,11 @@ ${table(facts)}${cvHtml}${section("Application", table(after))}</div>
   // The applicant's email has fixed wording only (nothing typed into the form), so the form
   // cannot be used to send someone else a message of the sender's choosing.
   const link = `${PAGE}#edit=${token}`;
-  const until = new Date(expires).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "long", year: "numeric" });
+  const until = day(expires);
   const did = old ? "We have updated your job application." : "Thank you for applying to EVGO. We have received your application.";
-  const applicantHtml = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#0f172a;max-width:560px">
-<h2 style="color:#0b1f4d;margin:0 0 12px">${did}</h2>
-<p>Your application number is <b>#${id}</b>. We will contact you if your profile suits the position.</p>
-<p><b>Need to correct something?</b> Use the button below to change your details or files. It works until ${until}.</p>
-<p><a href="${link}" style="display:inline-block;background:#12a08a;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:8px">Edit my application</a></p>
-<p style="color:#4b5875;font-size:13px">This link is private and opens your application, so please do not forward it. If you did not apply to EVGO, you can ignore this email.</p>
-<p style="color:#4b5875;font-size:13px">EVGO Private Limited, Vijayawada | www.evgo.earth</p></div>`;
+  const applicantHtml = applicantMail(did, `<p>Your application number is <b>#${id}</b>. We will contact you if your profile suits the position.</p>
+<p><b>Need to correct something?</b> Use the button below to change your details or files. It works until ${until}.</p>`, link, "Edit my application");
 
-  const user = Deno.env.get("GMAIL_USER")!, pass = Deno.env.get("GMAIL_APP_PASSWORD")!;
-  const to = Deno.env.get("CAREERS_TO") || Deno.env.get("ENQUIRY_TO") || "ukch@evgo.earth", from = `"EVGO Careers" <${user}>`;
-  const send = async (mail: Record<string, unknown>): Promise<string | null> => {
-    try {
-      const t = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user, pass } });
-      await t.sendMail({ from, ...mail });
-      return null;
-    } catch (e) {
-      const m = String((e as Error)?.message || e).slice(0, 300);
-      console.error("email failed", m);
-      return m;
-    }
-  };
   const [emailError, applicantError] = await Promise.all([
     send({
       to, replyTo: { name, address: email }, subject: `${old ? `UPDATED job application #${id}` : "Job application"}: ${position} | ${name}`, html,

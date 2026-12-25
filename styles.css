@@ -675,6 +675,10 @@ a.pillar p { flex: 1; }
 .job-grid > .field { grid-column: span 2; }
 .job-grid > .f-half { grid-column: span 3; }
 .job-grid > .f-all { grid-column: 1 / -1; }
+.job-grid > [hidden] { display: none; }
+.job-card .field > small { display: block; margin-top: 4px; color: var(--muted); font-size: 0.8rem; line-height: 1.35; }
+.job-card .field.is-missing > input, .job-card .field.is-missing > select { border-color: #d98a00; background: #fff7e6; }
+.job-card .field.is-missing::after { content: 'Please add this'; display: block; margin-top: 4px; color: #8a5300; font-size: 0.85rem; font-weight: 700; }
 .job-sec { margin: 0 0 12px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 1rem; color: var(--navy); letter-spacing: 0; }
 .job-sec + .job-grid { margin-top: 0; }
 .job-entry { margin-bottom: 12px; padding: 12px 16px 16px; border: 1px solid var(--line); border-radius: 8px; }
