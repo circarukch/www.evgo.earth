@@ -40,6 +40,40 @@ const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "
 const newToken = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 const hash = async (t: string) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t))));
 
+// The application form is the applicant's resume. Dates are "2021-03", or "Present" for a job they still have.
+type Resume = {
+  work: { employer: string; role: string; from: string; to: string; did: string }[];
+  education: { qualification: string; subject: string; institute: string; year: string }[];
+  skills: string[]; languages: string[]; certificates: string;
+};
+// deno-lint-ignore no-explicit-any
+const items = (v: unknown, max: number): any[] => (Array.isArray(v) ? v : []).slice(0, max).filter((x) => x);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DATE = /^(19|20)\d\d-(0[1-9]|1[0-2])$/;
+const when = (d: string) => (d === "Present" ? d : `${MONTHS[Number(d.slice(5)) - 1]} ${d.slice(0, 4)}`);
+function readResume(v: Record<string, unknown>): Resume {
+  return {
+    work: items(v.work, 6).map((w) => ({
+      employer: line(w.employer, 100), role: line(w.role, 100), from: line(w.from, 7), to: line(w.to, 7), did: str(w.did, 600),
+    })),
+    education: items(v.education, 4).map((e) => ({
+      qualification: line(e.qualification, 40), subject: line(e.subject, 100), institute: line(e.institute, 120), year: line(e.year, 20),
+    })),
+    skills: items(v.skills, 40).map((s) => line(s, 300)).filter(Boolean),
+    languages: items(v.languages, 20).map((s) => line(s, 120)).filter(Boolean),
+    certificates: str(v.certificates, 500),
+  };
+}
+const jobTitle = (w: Resume["work"][0]) => `${w.role}, ${w.employer}`;
+const jobDates = (w: Resume["work"][0]) => `${when(w.from)} to ${when(w.to)}`;
+const eduTitle = (e: Resume["education"][0]) => e.qualification + (e.subject ? `, ${e.subject}` : "");
+const eduPlace = (e: Resume["education"][0]) => `${e.institute} (${e.year})`;
+// The resume as [label, text] lines, for the plain text email and to see what a correction changed.
+const resumeLines = (r: Resume | null): [string, string][] => !r?.education ? [] : [
+  ...r.work.map((w, i) => [`Job ${i + 1}`, `${jobTitle(w)}\n${jobDates(w)}\n${w.did}`] as [string, string]),
+  ...r.education.map((e, i) => [`Education ${i + 1}`, `${eduTitle(e)}\n${eduPlace(e)}`] as [string, string]),
+  ["Skills", r.skills.join(", ")], ["Languages", r.languages.join(", ")], ["Certificates and licences", r.certificates]];
+
 type Saved = { kind: string; name: string; path: string; size: number };
 type Doc = { kind: string; name: string; path: string; size: number; mime: string; bytes: Uint8Array };
 
@@ -77,7 +111,7 @@ Deno.serve(async (req) => {
     // Files are listed by name only; the files themselves are never sent back.
     return json({ ok: true, id: old.id, files: old.files, application: {
       position: old.position, name: old.full_name, email: old.email, phone: old.phone, city: old.city,
-      experience: old.experience, details: old.details, message: old.message,
+      experience: old.experience, details: old.details, resume: old.resume, message: old.message,
     } });
   }
   if (old && old.edits >= MAX_EDITS) return bad("This application has been changed too many times. Please email your correction to ukch@evgo.earth.", 429);
@@ -92,6 +126,14 @@ Deno.serve(async (req) => {
     .filter((d) => Array.isArray(d) && d.length === 2)
     .map((d) => [line(d[0], 80), line(d[1], 300)]).filter((d) => d[0] && d[1]) as [string, string][];
   const message = str(b.message, 2000);
+  const cv = b.resume && typeof b.resume === "object" ? readResume(b.resume as Record<string, unknown>) : null;
+  if (cv) {
+    if (experience !== "Fresher" && !cv.work.length) return bad("Please add your current or latest job.");
+    if (cv.work.some((w) => !w.employer || !w.role || !w.did || !DATE.test(w.from) || !(w.to === "Present" || DATE.test(w.to)))) return bad("Please complete the details of each job.");
+    if (!cv.education.length || cv.education.some((e) => !e.qualification || !e.institute || !e.year)) return bad("Please complete your education details.");
+    if (!cv.skills.length) return bad("Please add at least one skill.");
+    if (!cv.languages.length) return bad("Please add at least one language.");
+  }
 
   // Files: check count, size, type and that the content matches the type.
   const isFile = (f: unknown): f is File => f instanceof File && f.size > 0;
@@ -101,10 +143,11 @@ Deno.serve(async (req) => {
   const keep = Array.isArray(b.keep) ? b.keep : [];
   const before: Saved[] = old?.files ?? [];
   const kept = before.filter((f) =>
-    f.kind === "Photo" ? !photo.length : f.kind === "Resume" ? !resume.length : keep.includes(f.path));
+    f.kind === "Photo" ? !photo.length : f.kind === "Resume" && !cv ? !resume.length : keep.includes(f.path));
   const have = (kind: string) => kept.some((f) => f.kind === kind);
   if (!photo.length && !have("Photo")) return bad("Please add your photo.");
-  if (!resume.length && !have("Resume")) return bad("Please attach your resume.");
+  // Until the page with the resume questions is live, the earlier page still sends a resume file instead.
+  if (!cv && !resume.length && !have("Resume")) return bad("Please attach your resume.");
   if (others.length + kept.filter((f) => f.kind === "Other").length > MAX_OTHER) return bad(`You can attach up to ${MAX_OTHER} other files.`);
   const docs: Doc[] = [];
   let total = kept.reduce((n, f) => n + f.size, 0);
@@ -121,7 +164,7 @@ Deno.serve(async (req) => {
   }
 
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim().slice(0, 64);
-  const row = { position, full_name: name, email, phone, city, experience, details, message };
+  const row = { position, full_name: name, email, phone, city, experience, details, message, resume: cv ?? old?.resume ?? {} };
   const expires = old?.edit_expires_at ?? new Date(Date.now() + EDIT_DAYS * 86400_000).toISOString();
   // A new application, or a changed email address, gets a new link. The link sent to the old address stops working.
   const freshToken = !old || old.email !== email;
@@ -131,7 +174,8 @@ Deno.serve(async (req) => {
   // What a correction changed: [field, old, new]
   const fields = (r: typeof row): [string, string][] => [
     ["Position", r.position], ["Name", r.full_name], ["Mobile", r.phone], ["Email", r.email], ["City", r.city], ["Experience", r.experience],
-    ...(r.details as [string, string][]).filter((d) => d[0] !== "Applicant ticked"), ["Message", r.message]];
+    ...(r.details as [string, string][]).filter((d) => d[0] !== "Applicant ticked"),
+    ...resumeLines(r.resume), ["About the applicant", r.message]];
   const changes: [string, string, string][] = [];
   if (old) {
     const was = new Map(fields(old)), now = new Map(fields(row));
@@ -189,22 +233,36 @@ Deno.serve(async (req) => {
   const replaced = before.filter((f) => !kept.includes(f)).map((f) => f.path);
   if (replaced.length) await db.storage.from(BUCKET).remove(replaced);
 
+  const isPhoto = (d: Doc) => d.kind === "Photo";
   const cell = 'style="border-bottom:1px solid #e3e8f0;white-space:pre-wrap;vertical-align:top"';
   const head = 'style="border-bottom:1px solid #e3e8f0;color:#4b5875;vertical-align:top"';
-  const lines: [string, string][] = [
-    ["Position", position], ["Name", name], ["Mobile", phone], ["Email", email], ["City", city], ["Experience", experience],
-    ...details, ["Message", message], ["Attached", files.map((d) => `${d.kind}: ${d.name}`).join("\n")],
-  ].filter((l) => l[1]) as [string, string][];
+  const cvNow = row.resume as Resume, cvLines = resumeLines(cvNow);
+  const ticked = details.filter((d) => d[0] === "Applicant ticked");
+  const facts = ([["Position", position], ["City", city], ["Experience", experience], ...details.filter((d) => !ticked.includes(d))] as [string, string][]).filter((l) => l[1]);
+  const after = ([["Attached", files.map((d) => d.name).join("\n")], ...ticked] as [string, string][]).filter((l) => l[1]);
+  const lines = ([["Name", name], ["Mobile", phone], ["Email", email], ...facts, ["About the applicant", message], ...cvLines, ...after] as [string, string][]).filter((l) => l[1]);
+  // EVGO's email is laid out as a resume: photo and contact details, then work, education and skills.
+  const table = (rows: [string, string][]) => `<table cellpadding="8" style="border-collapse:collapse;width:100%;font-size:14px">${rows.map(([k, v]) =>
+    `<tr><td width="130" ${head}>${esc(k)}</td><td ${cell}>${esc(v)}</td></tr>`).join("")}</table>`;
+  const section = (t: string, body: string) => body && `<h3 style="color:#0c7a69;font-size:15px;margin:22px 0 8px;padding-bottom:4px;border-bottom:2px solid #12a08a">${t}</h3>${body}`;
+  const block = (t: string, sub: string, body = "") => `<div style="margin:0 0 12px"><b>${esc(t)}</b><div style="color:#4b5875">${esc(sub)}</div>${body && `<div style="white-space:pre-wrap;margin-top:3px">${esc(body)}</div>`}</div>`;
+  const para = (t: string) => t && `<div style="white-space:pre-wrap">${esc(t)}</div>`;
+  const cvHtml = section("About", para(message)) + (cvLines.length ? section("Work", cvNow.work.map((w) => block(jobTitle(w), jobDates(w), w.did)).join("")) +
+    section("Education", cvNow.education.map((e) => block(eduTitle(e), eduPlace(e))).join("")) + section("Skills", para(cvNow.skills.join(", "))) +
+    section("Languages", para(cvNow.languages.join(", "))) + section("Certificates and licences", para(cvNow.certificates)) : "");
   const title = old ? `Updated application #${id}: ${position}` : `New job application: ${position}`;
   const changed = old ? `<div style="background:#fff7e6;border:1px solid #f3d9a4;border-radius:8px;padding:12px 16px;margin:0 0 16px;max-width:640px">
 <b>The applicant corrected this application. It replaces the earlier email.</b>
-<table cellpadding="6" style="border-collapse:collapse">${changes.map(([k, a, z]) =>
-    `<tr><td><b>${esc(k)}</b></td><td><s style="color:#94a3b8">${esc(a || "(empty)")}</s> &rarr; <b>${esc(z || "(removed)")}</b></td></tr>`).join("")}</table></div>` : "";
+<table cellpadding="6" style="border-collapse:collapse;font-size:14px">${changes.map(([k, a, z]) =>
+    `<tr><td><b>${esc(k)}</b></td><td style="white-space:pre-wrap"><s style="color:#94a3b8">${esc(a || "(empty)")}</s> &rarr; <b>${esc(z || "(removed)")}</b></td></tr>`).join("")}</table></div>` : "";
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a">
 <h2 style="color:#0b1f4d;margin:0 0 12px">${esc(title)}</h2>${changed}
-<table cellpadding="8" style="border-collapse:collapse;max-width:640px">${lines.map(([k, v]) =>
-    `<tr><td ${head}><b>${esc(k)}</b></td><td ${cell}>${esc(v)}</td></tr>`).join("")}</table>
-<p style="color:#4b5875">Reply to this email to answer ${esc(name)} directly. WhatsApp: <a href="https://wa.me/${phone.slice(1)}">${esc(phone)}</a></p>
+<div style="max-width:640px"><table cellpadding="0" style="margin:0 0 12px"><tr>
+${docs.some(isPhoto) ? `<td style="padding-right:16px"><img src="cid:photo" width="96" height="96" alt="Photo of the applicant" style="border-radius:48px;display:block"></td>` : ""}
+<td><div style="font-size:22px;font-weight:bold;color:#0b1f4d">${esc(name)}</div>
+<div style="margin-top:4px">WhatsApp: <a href="https://wa.me/${phone.slice(1)}">${esc(phone)}</a><br>Email: <a href="mailto:${esc(email)}">${esc(email)}</a></div></td></tr></table>
+${table(facts)}${cvHtml}${section("Application", table(after))}</div>
+<p style="color:#4b5875">Reply to this email to answer ${esc(name)} directly.</p>
 <p style="color:#94a3b8;font-size:12px">Application #${id}. Open attachments with care: they were sent through a public form.</p></div>`;
 
   // The applicant's email has fixed wording only (nothing typed into the form), so the form
@@ -238,7 +296,7 @@ Deno.serve(async (req) => {
       to, replyTo: { name, address: email }, subject: `${old ? `UPDATED job application #${id}` : "Job application"}: ${position} | ${name}`, html,
       text: `${title}\n\n` + (old ? "Corrected by the applicant:\n" + changes.map(([k, a, z]) => `${k}: ${a || "(empty)"} -> ${z || "(removed)"}`).join("\n") + "\n\n" : "") +
         lines.map(([k, v]) => `${k}: ${v}`).join("\n") + `\n\nApplication #${id}`,
-      attachments: docs.map((d) => ({ filename: d.name, content: Buffer.from(d.bytes), contentType: d.mime })),
+      attachments: docs.map((d) => ({ filename: d.name, content: Buffer.from(d.bytes), contentType: d.mime, ...(isPhoto(d) ? { cid: "photo" } : {}) })),
     }),
     send({
       to: email, replyTo: to, subject: old ? `Your EVGO job application #${id} is updated` : `Your EVGO job application #${id}`, html: applicantHtml,

@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Careers at EVGO | Jobs in Electric Travel</title>
-  <meta name="description" content="See open positions at EVGO and apply online with your resume.">
+  <meta name="description" content="See open positions at EVGO and apply online. The application form is your resume.">
   <meta name="theme-color" content="#0b1f4d">
   <link rel="canonical" href="https://www.evgo.earth/careers.html">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="EVGO">
   <meta property="og:title" content="Careers at EVGO">
-  <meta property="og:description" content="See open positions at EVGO and apply online with your resume.">
+  <meta property="og:description" content="See open positions at EVGO and apply online. The application form is your resume.">
   <meta property="og:url" content="https://www.evgo.earth/careers.html">
   <meta property="og:image" content="https://www.evgo.earth/assets/evgo-ebus.jpg">
   <link rel="icon" href="/favicon.ico" sizes="any">
@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261225d">
+  <link rel="stylesheet" href="styles.css?v=20261225e">
 </head>
 <body class="careers-page">
   <a class="skip" href="#main">Skip to content</a>
@@ -56,7 +56,7 @@
           <div id="job-fields">
             <div class="job-top">
               <div class="job-pick">
-                <h2>Application</h2>
+                <div><h2>Application</h2><p>No resume needed. This form is your resume.</p></div>
                 <label class="field"><span>Available positions</span><select id="job-position" required></select></label>
               </div>
               <div class="job-photo">
@@ -71,9 +71,9 @@
             </div>
             <div class="job-role" id="job-role" aria-live="polite" hidden></div>
             <div class="job-grid">
-              <label class="field"><span>Full name</span><input id="job-name" type="text" autocomplete="name" required maxlength="80"></label>
-              <label class="field"><span>Email</span><input id="job-email" type="email" autocomplete="email" inputmode="email" required maxlength="120"></label>
-              <div class="field">
+              <label class="field f-half"><span>Full name</span><input id="job-name" type="text" autocomplete="name" required maxlength="80"></label>
+              <label class="field f-half"><span>Email</span><input id="job-email" type="email" autocomplete="email" inputmode="email" required maxlength="120"></label>
+              <div class="field f-half">
                 <span id="job-phone-label">Mobile number</span>
                 <div class="phone-row">
                   <button type="button" class="phone-cc" aria-haspopup="listbox" aria-expanded="false" aria-controls="job-cc-panel" aria-label="Country code: India +91">
@@ -89,26 +89,45 @@
                   </div>
                 </div>
               </div>
-              <label class="field"><span>Current city or town</span><input id="job-city" type="text" autocomplete="address-level2" required maxlength="80"></label>
-              <label class="field"><span>Highest qualification</span><select id="job-qual" required><option value="">Choose</option><option>10th or 12th</option><option>ITI</option><option>Diploma</option><option>Degree</option><option>B.Tech / B.E.</option><option>Postgraduate</option><option>Other</option></select></label>
-              <label class="field"><span>Work experience</span><select id="job-exp" required><option value="">Choose</option><option>Fresher</option><option>Less than 2 years</option><option>2 to 5 years</option><option>5 to 10 years</option><option>More than 10 years</option></select></label>
-              <label class="field"><span>Can join <em>(optional)</em></span><select id="job-join"><option value="">Choose</option><option>Immediately</option><option>Within 15 days</option><option>Within 30 days</option><option>Within 60 days</option><option>Later</option></select></label>
-              <label class="field f-wide"><span>Anything to add? <em>(optional)</em></span><textarea id="job-message" rows="1" maxlength="2000"></textarea></label>
-              <div class="field f-half">
-                <span id="job-resume-label">Resume</span>
-                <label class="file-drop" id="job-resume-drop">
-                  <input id="job-resume" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" aria-labelledby="job-resume-label" aria-describedby="job-resume-hint" required>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-                  <span><b>Attach resume</b><small id="job-resume-hint">PDF, Word or photo, up to 5 MB</small></span>
-                </label>
-                <ul class="file-list" id="job-resume-list" aria-live="polite"></ul>
+              <label class="field f-half"><span>Current city or town</span><input id="job-city" type="text" autocomplete="address-level2" required maxlength="80"></label>
+            </div>
+
+            <h3 class="job-sec">Work</h3>
+            <div class="job-grid">
+              <label class="field f-half f-pair"><span>Work experience</span><select id="job-exp" required><option value="">Choose</option><option>Fresher</option><option>Less than 2 years</option><option>2 to 5 years</option><option>5 to 10 years</option><option>More than 10 years</option></select></label>
+              <label class="field f-half f-pair"><span>Can join <em>(optional)</em></span><select id="job-join"><option value="">Choose</option><option>Immediately</option><option>Within 15 days</option><option>Within 30 days</option><option>Within 60 days</option><option>Later</option></select></label>
+            </div>
+            <div id="job-work" hidden>
+              <div class="job-entries"></div>
+              <button type="button" class="job-add">+ Add an earlier job</button>
+            </div>
+
+            <h3 class="job-sec">Education</h3>
+            <div id="job-edu">
+              <div class="job-entries"></div>
+              <button type="button" class="job-add">+ Add another qualification</button>
+            </div>
+
+            <h3 class="job-sec">Skills and languages</h3>
+            <div class="job-grid">
+              <div class="field f-all" role="group" aria-labelledby="job-skills-label">
+                <span id="job-skills-label">Your skills</span>
+                <div class="job-chips" id="job-skills"></div>
+                <input id="job-skills-other" type="text" maxlength="300" aria-label="Your skills, separated by commas">
               </div>
+              <div class="field f-half" role="group" aria-labelledby="job-langs-label">
+                <span id="job-langs-label">Languages you speak</span>
+                <div class="job-chips" id="job-langs"></div>
+                <input id="job-langs-other" type="text" maxlength="120" aria-label="Other languages, separated by commas" placeholder="Other languages">
+              </div>
+              <label class="field f-half"><span>Certificates and licences <em>(optional)</em></span><textarea id="job-certs" rows="3" maxlength="500" placeholder="For example: driving licence type, safety or electrical certificates"></textarea></label>
+              <label class="field f-half"><span>About you <em>(optional)</em></span><textarea id="job-message" rows="2" maxlength="2000" placeholder="Anything else we should know"></textarea></label>
               <div class="field f-half">
-                <span id="job-files-label">Other documents <em>(optional)</em></span>
+                <span id="job-files-label">Supporting documents <em>(optional)</em></span>
                 <label class="file-drop" id="job-files-drop">
                   <input id="job-files" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" aria-labelledby="job-files-label" aria-describedby="job-files-hint" multiple>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-                  <span><b>Attach files</b><small id="job-files-hint">Up to 5 files, 5 MB each</small></span>
+                  <span><b>Attach certificates</b><small id="job-files-hint">PDF, Word or photo. Up to 5 files, 5 MB each</small></span>
                 </label>
                 <ul class="file-list" id="job-files-list" aria-live="polite"></ul>
               </div>
@@ -138,7 +157,30 @@
             <button class="btn btn-outline" type="button" id="job-edit">Edit application</button>
           </div>
         </form>
-        <p class="docs-foot cares-foot">Trouble with the form? Email your resume to <a href="mailto:ukch@evgo.earth?subject=Job%20application">ukch@evgo.earth</a>.</p>
+        <template id="job-work-entry">
+          <div class="job-entry" role="group">
+            <div class="job-entry-head"><b></b><button type="button">Remove</button></div>
+            <div class="job-grid">
+              <label class="field f-half"><span>Company</span><input data-k="employer" type="text" autocomplete="off" maxlength="100"></label>
+              <label class="field f-half"><span>Your role</span><input data-k="role" type="text" autocomplete="off" maxlength="100"></label>
+              <div class="field f-half"><span>From</span><div class="job-when"><select data-k="fromMonth" aria-label="From month"></select><select data-k="fromYear" aria-label="From year"></select></div></div>
+              <div class="field f-half"><span>To</span><div class="job-when"><select data-k="toMonth" aria-label="To month"></select><select data-k="toYear" aria-label="To year"></select></div></div>
+              <label class="field f-all"><span>What you did</span><textarea data-k="did" rows="2" maxlength="600" placeholder="Your main work, and the vehicles or equipment you handled"></textarea></label>
+            </div>
+          </div>
+        </template>
+        <template id="job-edu-entry">
+          <div class="job-entry" role="group">
+            <div class="job-entry-head"><b></b><button type="button">Remove</button></div>
+            <div class="job-grid">
+              <label class="field f-quarter f-pair"><span>Qualification</span><select data-k="qualification"><option value="">Choose</option><option>10th or 12th</option><option>ITI</option><option>Diploma</option><option>Degree</option><option>B.Tech / B.E.</option><option>Postgraduate</option><option>Other</option></select></label>
+              <label class="field f-quarter f-pair"><span>Year completed</span><select data-k="year"></select></label>
+              <label class="field f-quarter"><span>Branch or trade <em>(optional)</em></span><input data-k="subject" type="text" autocomplete="off" maxlength="100"></label>
+              <label class="field f-quarter"><span>School or college</span><input data-k="institute" type="text" autocomplete="off" maxlength="120"></label>
+            </div>
+          </div>
+        </template>
+        <p class="docs-foot cares-foot">Trouble with the form? Write to <a href="mailto:ukch@evgo.earth?subject=Job%20application">ukch@evgo.earth</a>.</p>
       </div>
     </section>
   </main>
@@ -176,7 +218,7 @@
   <script src="assets/countries.js?v=20261129c" defer></script>
   <script src="assets/documents-config.js?v=20261129a" defer></script>
   <script src="assets/phone-picker.js?v=20261216a" defer></script>
-  <script src="assets/careers-openings.js?v=20261225d" defer></script>
-  <script src="assets/careers.js?v=20261225d" defer></script>
+  <script src="assets/careers-openings.js?v=20261225e" defer></script>
+  <script src="assets/careers.js?v=20261225e" defer></script>
 </body>
 </html>
