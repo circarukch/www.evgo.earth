@@ -1,4 +1,4 @@
-// Careers page: draws the openings (assets/careers-openings.js) and sends the application
+// Careers page: fills the positions list (assets/careers-openings.js) and sends the application
 // form with its attachments to the Supabase Edge Function "careers", which stores the files
 // privately, saves the application and emails it to EVGO.
 (function () {
@@ -21,61 +21,36 @@
   }
   function opt(value, text) { var o = el('option', '', text); o.value = value; return o; }
 
-  // Openings
+  // Position dropdown; choosing one fills the description box
   function list(title, items) {
     var d = el('div'), ul = el('ul', 'hire-list');
-    d.appendChild(el('h4', '', title));
+    d.appendChild(el('h3', '', title));
     items.forEach(function (t) { ul.appendChild(el('li', '', t)); });
     d.appendChild(ul);
     return d;
   }
-  position.appendChild(opt('', 'Choose a position'));
-  OPENINGS.forEach(function (o) {
-    position.appendChild(opt(o.id, o.title + ', ' + o.place));
-    var job = el('details', 'card job'), sum = el('summary'), left = el('div'), h = el('h3', '', o.title);
-    var meta = el('p', 'job-meta');
-    meta.appendChild(el('b', '', o.team));
-    meta.appendChild(document.createTextNode(' · ' + o.place + ' · ' + o.count + (o.count === 1 ? ' opening' : ' openings')));
-    left.appendChild(h); left.appendChild(meta);
-    sum.appendChild(left); job.appendChild(sum);
-    job.open = OPENINGS.length === 1;
-    var body = el('div', 'job-body'), cols = el('div', 'job-cols');
-    body.appendChild(el('p', '', o.about));
-    cols.appendChild(list('What you will do', o.doing));
-    cols.appendChild(list('What we look for', o.need));
-    body.appendChild(cols);
-    var a = el('a', 'btn', 'Apply for this job');
-    a.href = '#apply'; a.dataset.job = o.id;
-    body.appendChild(a); job.appendChild(body);
-    $('jobs').appendChild(job);
-  });
-  position.appendChild(opt('general', GENERAL));
-  if (!OPENINGS.length) $('jobs-other').textContent = 'No open positions right now';
-
-  // Extra questions that belong to one opening
   function current() { return OPENINGS.filter(function (o) { return o.id === position.value; })[0]; }
-  function showAsk() {
-    var box = $('job-ask'), o = current();
+  function showRole() {
+    var box = $('job-role'), o = current();
     box.textContent = '';
-    ((o && o.ask) || []).forEach(function (q) {
-      var f = el('label', 'field'), c;
-      f.appendChild(el('span', '', q.label));
-      if (q.options) {
-        c = el('select');
-        c.appendChild(opt('', 'Choose'));
-        q.options.forEach(function (t) { c.appendChild(opt(t, t)); });
-      } else { c = el('input'); c.type = 'text'; c.maxLength = 200; c.placeholder = q.hint || ''; }
-      c.dataset.ask = q.label;
-      f.appendChild(c); box.appendChild(f);
-    });
+    box.hidden = !position.value;
+    if (o) {
+      box.appendChild(el('p', 'job-meta', [o.team, o.place, o.count + (o.count === 1 ? ' opening' : ' openings')].join(' · ')));
+      box.appendChild(el('p', '', o.about));
+      var cols = el('div', 'job-cols');
+      cols.appendChild(list('What you will do', o.doing));
+      cols.appendChild(list('What we look for', o.need));
+      box.appendChild(cols);
+    } else if (position.value) {
+      box.appendChild(el('p', '', 'Send us your details, and we will contact you when something suitable opens.'));
+    }
   }
-  position.addEventListener('change', showAsk);
-  document.addEventListener('click', function (e) {
-    var a = e.target.closest('[data-job]');
-    if (!a) return;
-    position.value = a.dataset.job || 'general';
-    showAsk();
-  });
+  position.appendChild(opt('', 'Choose a position'));
+  OPENINGS.forEach(function (o) { position.appendChild(opt(o.id, o.title + ', ' + o.place)); });
+  position.appendChild(opt('general', 'Other / future openings'));
+  if (OPENINGS.length === 1) position.value = OPENINGS[0].id;
+  position.addEventListener('change', showRole);
+  showRole();
 
   var phone = window.EVGOPhone.attach($('job-phone'));
 
@@ -88,6 +63,11 @@
 
   // Attachments. The chosen files are kept here, so people can add in steps and remove one.
   function size(b) { return b < MB ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / MB).toFixed(1) + ' MB'; }
+  function dropZone(node, onFiles) {
+    ['dragenter', 'dragover'].forEach(function (t) { node.addEventListener(t, function (e) { e.preventDefault(); node.classList.add('is-over'); }); });
+    ['dragleave', 'drop'].forEach(function (t) { node.addEventListener(t, function (e) { e.preventDefault(); node.classList.remove('is-over'); }); });
+    node.addEventListener('drop', function (e) { onFiles(e.dataTransfer.files); });
+  }
   function picker(id, max) {
     var input = $(id), drop = $(id + '-drop'), ul = $(id + '-list'), files = [];
     function draw() {
@@ -116,34 +96,60 @@
       err(problem, problem ? input : null);
     }
     input.addEventListener('change', function () { add(input.files); input.value = ''; });
-    ['dragenter', 'dragover'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('is-over'); }); });
-    ['dragleave', 'drop'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove('is-over'); }); });
-    drop.addEventListener('drop', function (e) { add(e.dataTransfer.files); });
+    dropZone(drop, add);
     return { input: input, get: function () { return files; } };
   }
   var resume = picker('job-resume', 1), others = picker('job-files', MAX_OTHER);
+
+  // Photo: cropped to a square and made smaller here, so large phone photos upload quickly
+  var photo = null, photoDrop = $('job-photo-drop'), photoImg = $('job-photo-img');
+  function setPhoto(blob) {
+    if (photoImg.src) URL.revokeObjectURL(photoImg.src);
+    photo = blob;
+    photoImg.hidden = $('job-photo-remove').hidden = !blob;
+    photoDrop.classList.toggle('has-photo', !!blob);
+    if (blob) photoImg.src = URL.createObjectURL(blob); else photoImg.removeAttribute('src');
+  }
+  function readPhoto(f) {
+    if (!f) return;
+    var img = new Image(), url = URL.createObjectURL(f);
+    function fail() { URL.revokeObjectURL(url); err('That photo could not be opened. Please use a JPG or PNG photo.', $('job-photo')); }
+    img.onerror = fail;
+    img.onload = function () {
+      var side = Math.min(img.naturalWidth, img.naturalHeight), out = Math.min(side, 800);
+      var c = document.createElement('canvas'), x = c.getContext('2d');
+      c.width = c.height = out;
+      x.fillStyle = '#fff'; x.fillRect(0, 0, out, out);
+      // Portrait photos keep a little more of the top, where the face usually is
+      x.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 3, side, side, 0, 0, out, out);
+      URL.revokeObjectURL(url);
+      c.toBlob(function (b) { if (!b) return fail(); setPhoto(b); err(); }, 'image/jpeg', 0.88);
+    };
+    img.src = url;
+  }
+  $('job-photo').addEventListener('change', function () { readPhoto(this.files[0]); this.value = ''; });
+  $('job-photo-remove').addEventListener('click', function () { setPhoto(null); $('job-photo').focus(); });
+  dropZone(photoDrop, function (files) { readPhoto(files[0]); });
 
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     var name = $('job-name').value.trim(), email = $('job-email').value.trim().toLowerCase();
     var mobile = phone.clean($('job-phone').value), city = $('job-city').value.trim();
-    var asks = Array.prototype.slice.call($('job-ask').querySelectorAll('[data-ask]'));
-    var missing = asks.filter(function (c) { return !c.value.trim(); })[0];
     var all = resume.get().concat(others.get());
     if (!position.value) return err('Please choose a position.', position);
     if (name.length < 2) return err('Please enter your full name.', $('job-name'));
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return err('Please enter a valid email address.', $('job-email'));
     if (!mobile) return err('Please enter a valid mobile number.', $('job-phone'));
     if (city.length < 2) return err('Please enter your current city or town.', $('job-city'));
+    if (!$('job-qual').value) return err('Please choose your highest qualification.', $('job-qual'));
     if (!$('job-exp').value) return err('Please choose your work experience.', $('job-exp'));
-    if (missing) return err('Please answer “' + missing.dataset.ask + '”.', missing);
     if (!resume.get().length) return err('Please attach your resume.', resume.input);
     if (all.reduce(function (n, f) { return n + f.size; }, 0) > MAX_TOTAL) return err('Your files add up to more than 15 MB. Please remove one or use smaller files.', others.input);
     if (!$('job-consent').checked) return err('Please tick the box so we can consider your application.', $('job-consent'));
     err();
 
     var o = current(), title = o ? o.title + ', ' + o.place : GENERAL;
-    var details = asks.map(function (c) { return [c.dataset.ask, c.value.trim()]; });
+    var details = [['Highest qualification', $('job-qual').value]];
     if ($('job-join').value) details.push(['Can join', $('job-join').value]);
     var data = new FormData();
     data.append('application', JSON.stringify({
@@ -151,6 +157,7 @@
       experience: $('job-exp').value, details: details, message: $('job-message').value.trim(),
       website: $('job-website').value // honeypot, must stay empty
     }));
+    if (photo) data.append('photo', photo, 'photo.jpg');
     resume.get().forEach(function (f) { data.append('resume', f, f.name); });
     others.get().forEach(function (f) { data.append('files', f, f.name); });
 

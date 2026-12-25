@@ -12,7 +12,7 @@ create table if not exists public.job_applications (
   experience  text,
   details     jsonb not null default '[]'::jsonb,
   message     text,
-  files       jsonb not null default '[]'::jsonb,  -- [{ kind, name, path, size }]
+  files       jsonb not null default '[]'::jsonb,  -- [{ kind (Photo, Resume, Other), name, path, size }]
   ip          text,
   user_agent  text,
   emailed     boolean not null default false,

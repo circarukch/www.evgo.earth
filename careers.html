@@ -45,41 +45,31 @@
   </header>
 
   <main id="main">
-    <section class="cares-hero">
-      <div class="wrap">
-        <p class="eyebrow">Careers at EVGO</p>
-        <h1>Build electric travel <span class="grad-text">with us</span></h1>
-        <p class="lead">From the driver's seat to the charging station, our people make every electric journey possible. Find your place and apply in a few minutes.</p>
-        <div class="hero-ctas"><a class="btn" href="#openings">See open positions <span aria-hidden="true">→</span></a></div>
-      </div>
+    <section class="job-hero">
+      <div class="wrap"><h1>Build electric travel <span class="grad-text">with us.</span></h1></div>
     </section>
 
-    <section class="section" id="openings">
+    <section class="job-apply" id="apply">
       <div class="wrap">
-        <div class="section-head">
-          <p class="eyebrow">Open positions</p>
-          <h2>Join our team</h2>
-          <p class="section-lead">Tap a position to see the work and what we look for.</p>
-        </div>
-        <div class="jobs" id="jobs"></div>
-        <div class="enq-strip enq-strip-light">
-          <div><strong id="jobs-other">Don't see your role?</strong><span>Send us your resume, and we will contact you when something suitable opens.</span></div>
-          <a class="btn btn-outline" href="#apply" data-job="">Send your resume</a>
-        </div>
-      </div>
-    </section>
-
-    <section class="section section-tint" id="apply">
-      <div class="wrap">
-        <div class="section-head center">
-          <p class="eyebrow">Apply</p>
-          <h2>Send your <span class="grad-text">application</span></h2>
-          <p class="section-lead">Fill in your details and attach your resume.</p>
-        </div>
-        <form class="enq-card" id="job-form" novalidate>
+        <form class="job-card" id="job-form" novalidate>
           <div id="job-fields">
-            <div class="enq-grid">
-              <label class="field field-wide"><span>Position</span><select id="job-position" required></select></label>
+            <div class="job-top">
+              <div class="job-pick">
+                <h2>Application</h2>
+                <label class="field"><span>Available positions</span><select id="job-position" required></select></label>
+              </div>
+              <div class="job-photo">
+                <label id="job-photo-drop">
+                  <input id="job-photo" type="file" accept="image/jpeg,image/png" aria-label="Your photo (optional)">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/></svg>
+                  <span id="job-photo-text">Add photo</span>
+                  <img id="job-photo-img" alt="Your photo" hidden>
+                </label>
+                <button type="button" id="job-photo-remove" aria-label="Remove photo" hidden>✕</button>
+              </div>
+            </div>
+            <div class="job-role" id="job-role" aria-live="polite" hidden></div>
+            <div class="job-grid">
               <label class="field"><span>Full name</span><input id="job-name" type="text" autocomplete="name" required maxlength="80"></label>
               <label class="field"><span>Email</span><input id="job-email" type="email" autocomplete="email" inputmode="email" required maxlength="120"></label>
               <div class="field">
@@ -99,37 +89,35 @@
                 </div>
               </div>
               <label class="field"><span>Current city or town</span><input id="job-city" type="text" autocomplete="address-level2" required maxlength="80"></label>
-              <label class="field"><span>Total work experience</span><select id="job-exp" required>
-                <option value="">Choose</option><option>Fresher</option><option>Less than 2 years</option><option>2 to 5 years</option><option>5 to 10 years</option><option>More than 10 years</option>
-              </select></label>
-              <label class="field"><span>When can you join? <em>(optional)</em></span><select id="job-join">
-                <option value="">Choose</option><option>Immediately</option><option>Within 15 days</option><option>Within 30 days</option><option>Within 60 days</option><option>Later</option>
-              </select></label>
-              <div class="job-ask field-wide enq-grid" id="job-ask"></div>
-              <div class="field field-wide">
+              <label class="field"><span>Highest qualification</span><select id="job-qual" required><option value="">Choose</option><option>10th or 12th</option><option>ITI</option><option>Diploma</option><option>Degree</option><option>B.Tech / B.E.</option><option>Postgraduate</option><option>Other</option></select></label>
+              <label class="field"><span>Work experience</span><select id="job-exp" required><option value="">Choose</option><option>Fresher</option><option>Less than 2 years</option><option>2 to 5 years</option><option>5 to 10 years</option><option>More than 10 years</option></select></label>
+              <label class="field"><span>Can join <em>(optional)</em></span><select id="job-join"><option value="">Choose</option><option>Immediately</option><option>Within 15 days</option><option>Within 30 days</option><option>Within 60 days</option><option>Later</option></select></label>
+              <label class="field f-wide"><span>Anything to add? <em>(optional)</em></span><textarea id="job-message" rows="1" maxlength="2000"></textarea></label>
+              <div class="field f-half">
                 <span id="job-resume-label">Resume</span>
                 <label class="file-drop" id="job-resume-drop">
                   <input id="job-resume" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" aria-labelledby="job-resume-label" aria-describedby="job-resume-hint" required>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-                  <span><b>Choose your resume</b><i class="file-or"> or drop here</i><small id="job-resume-hint">PDF, Word or a clear photo, up to 5 MB</small></span>
+                  <span><b>Attach resume</b><small id="job-resume-hint">PDF, Word or photo, up to 5 MB</small></span>
                 </label>
                 <ul class="file-list" id="job-resume-list" aria-live="polite"></ul>
               </div>
-              <div class="field field-wide">
+              <div class="field f-half">
                 <span id="job-files-label">Other documents <em>(optional)</em></span>
                 <label class="file-drop" id="job-files-drop">
                   <input id="job-files" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" aria-labelledby="job-files-label" aria-describedby="job-files-hint" multiple>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-                  <span><b>Add files</b><i class="file-or"> or drop here</i><small id="job-files-hint">Certificates, licence, photo or cover letter. Up to 5 files, 5 MB each</small></span>
+                  <span><b>Attach files</b><small id="job-files-hint">Up to 5 files, 5 MB each</small></span>
                 </label>
                 <ul class="file-list" id="job-files-list" aria-live="polite"></ul>
               </div>
-              <label class="field field-wide"><span>Anything else you would like to tell us? <em>(optional)</em></span><textarea id="job-message" rows="4" maxlength="2000"></textarea></label>
             </div>
             <label class="enq-hp" aria-hidden="true">Website <input id="job-website" type="text" tabindex="-1" autocomplete="off"></label>
-            <label class="check"><input id="job-consent" type="checkbox" required><span>I agree that EVGO may use my details and documents to consider me for a job, and contact me about it.</span></label>
             <p class="form-error" id="job-error" role="alert"></p>
-            <button class="btn btn-block" type="submit" id="job-send">Submit application</button>
+            <div class="job-end">
+              <label class="check"><input id="job-consent" type="checkbox" required><span>EVGO may use my details and documents to consider me for a job and contact me.</span></label>
+              <button class="btn" type="submit" id="job-send">Submit application</button>
+            </div>
           </div>
           <div class="enq-done" id="job-done" tabindex="-1" hidden>
             <div class="enq-tick" aria-hidden="true">✓</div>

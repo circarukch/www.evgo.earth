@@ -62,12 +62,13 @@ Deno.serve(async (req) => {
 
   // Files: check count, size, type and that the content matches the type.
   const isFile = (f: unknown): f is File => f instanceof File && f.size > 0;
+  const photo = form.getAll("photo").filter(isFile).slice(0, 1);
   const resume = form.getAll("resume").filter(isFile).slice(0, 1), others = form.getAll("files").filter(isFile);
   if (!resume.length) return bad("Please attach your resume.");
   if (others.length > MAX_OTHER) return bad(`You can attach up to ${MAX_OTHER} other files.`);
   const docs: Doc[] = [];
   let total = 0;
-  for (const [kind, f] of [...resume.map((f) => ["Resume", f] as const), ...others.map((f) => ["Other", f] as const)]) {
+  for (const [kind, f] of [...photo.map((f) => ["Photo", f] as const), ...resume.map((f) => ["Resume", f] as const), ...others.map((f) => ["Other", f] as const)]) {
     const fname = line(f.name, 200).replace(/[\\/]/g, "_");
     const ext = (fname.match(/\.([a-z]+)$/i)?.[1] || "").toLowerCase(), type = TYPES[ext];
     if (!type) return bad(`“${fname}” cannot be attached. Please use PDF, Word, JPG or PNG.`);
