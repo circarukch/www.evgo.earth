@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261225c">
+  <link rel="stylesheet" href="styles.css?v=20261225d">
 </head>
 <body class="careers-page">
   <a class="skip" href="#main">Skip to content</a>
@@ -52,6 +52,7 @@
     <section class="job-apply" id="apply">
       <div class="wrap">
         <form class="job-card" id="job-form" novalidate>
+          <p class="job-note" id="job-editing" role="status" hidden></p>
           <div id="job-fields">
             <div class="job-top">
               <div class="job-pick">
@@ -116,13 +117,25 @@
             <p class="form-error" id="job-error" role="alert"></p>
             <div class="job-end">
               <label class="check"><input id="job-consent" type="checkbox" required><span id="job-agree"><span id="job-agree-role">I have read the job description above and agree to it, including where I will work. </span>I agree that EVGO may save my application and documents and contact me about it.</span></label>
-              <button class="btn" type="submit" id="job-send">Submit application</button>
+              <button class="btn" type="submit" id="job-send">Review application</button>
+            </div>
+          </div>
+          <div class="job-review" id="job-review" tabindex="-1" hidden>
+            <h2>Check your details</h2>
+            <p>We will contact you on this mobile number and email, so please make sure they are correct.</p>
+            <dl class="job-key" id="job-review-key"></dl>
+            <dl class="job-list" id="job-review-list"></dl>
+            <div class="job-end">
+              <button class="btn btn-outline" type="button" id="job-back">Go back and edit</button>
+              <button class="btn" type="button" id="job-confirm">Confirm and send</button>
             </div>
           </div>
           <div class="enq-done" id="job-done" tabindex="-1" hidden>
             <div class="enq-tick" aria-hidden="true">✓</div>
-            <h3>Thank you, <span id="job-done-name"></span></h3>
-            <p>We have received your application for <b id="job-done-position"></b>. We will contact you if your profile suits the position.</p>
+            <h3 id="job-done-title"></h3>
+            <p id="job-done-text"></p>
+            <p id="job-done-mail"></p>
+            <button class="btn btn-outline" type="button" id="job-edit">Edit application</button>
           </div>
         </form>
         <p class="docs-foot cares-foot">Trouble with the form? Email your resume to <a href="mailto:ukch@evgo.earth?subject=Job%20application">ukch@evgo.earth</a>.</p>
@@ -163,7 +176,7 @@
   <script src="assets/countries.js?v=20261129c" defer></script>
   <script src="assets/documents-config.js?v=20261129a" defer></script>
   <script src="assets/phone-picker.js?v=20261216a" defer></script>
-  <script src="assets/careers-openings.js?v=20261225c" defer></script>
-  <script src="assets/careers.js?v=20261225c" defer></script>
+  <script src="assets/careers-openings.js?v=20261225d" defer></script>
+  <script src="assets/careers.js?v=20261225d" defer></script>
 </body>
 </html>
