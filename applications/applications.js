@@ -13,7 +13,7 @@
   var BUCKET = 'job-applications';
   var COLUMNS = 'id,created_at,updated_at,position,full_name,email,phone,city,experience,details,message,files,resume,asked_at';
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  var apps = [], photos = {};
+  var apps = [], photos = {}, chosen = null; // chosen: what was tapped in Analytics, { text, ids }
 
   function el(tag, cls, text) {
     var n = document.createElement(tag);
@@ -33,7 +33,7 @@
   var email = '';
   function fail(msg) { $('login-err').textContent = msg; }
   function showLogin(msg) {
-    apps = []; photos = {}; $('list').textContent = $('view').textContent = '';
+    apps = []; photos = {}; chosen = null; $('list').textContent = $('view').textContent = $('stats').textContent = '';
     $('app').hidden = true; $('login').hidden = false; $('f-email').hidden = false; $('f-code').hidden = true;
     fail(msg || ''); $('in-email').focus();
   }
@@ -198,9 +198,12 @@
     var find = $('q').value.trim().toLowerCase().split(/\s+/), pos = $('pos').value, ul = $('list');
     var shown = apps.filter(function (a) {
       var w = words(a);
-      return (!pos || a.position === pos) && (!$('only').checked || missing(a).length) && find.every(function (f) { return w.indexOf(f) >= 0; });
+      return (!chosen || chosen.ids.indexOf(a.id) >= 0) && (!pos || a.position === pos) && (!$('only').checked || missing(a).length) && find.every(function (f) { return w.indexOf(f) >= 0; });
     });
     drawAskAll();
+    $('chosen').hidden = !chosen;
+    $('chosen').textContent = chosen ? chosen.text + '  ✕' : '';
+    $('chosen').setAttribute('aria-label', chosen ? 'Stop showing only ' + chosen.text : '');
     ul.textContent = '';
     shown.forEach(function (a) {
       var link = el('a'), text = el('span');
@@ -215,6 +218,13 @@
   }
   $('q').addEventListener('input', draw);
   $('pos').addEventListener('change', draw);
+  $('chosen').addEventListener('click', function () { chosen = null; draw(); });
+  // From Analytics: the list with only those applications. The browser's Back button returns to Analytics.
+  function show(text, ids) {
+    chosen = text ? { text: text, ids: ids } : null;
+    $('q').value = $('pos').value = ''; $('only').checked = sure = false;
+    draw(); location.hash = '';
+  }
 
   // ---------- One application ----------
   function month(d) { return /^\d{4}-\d\d$/.test(d) ? MONTHS[d.slice(5) - 1] + ' ' + d.slice(0, 4) : d; }
@@ -242,6 +252,11 @@
     }).catch(function () { note.textContent = 'The PDF could not be made. Please try again.'; }).then(done);
   }
   function open(stay) {
+    var stats = location.hash === '#analytics';
+    $('stats').hidden = !stats; $('main').hidden = stats;
+    $(stats ? 'tab-stats' : 'tab-list').setAttribute('aria-current', 'page');
+    $(stats ? 'tab-list' : 'tab-stats').removeAttribute('aria-current');
+    if (stats) window.EVGOAnalytics($('stats'), apps, missing, show);
     var view = $('view'), a = apps.filter(function (x) { return '#' + x.id === location.hash; })[0];
     document.body.classList.toggle('is-open', !!a);
     document.querySelectorAll('#list a').forEach(function (l) {
