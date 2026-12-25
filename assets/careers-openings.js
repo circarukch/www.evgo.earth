@@ -3,6 +3,7 @@
 //   headline  bold opening line          intro                  text under it
 //   lists     one or two titled lists: { title, items } for bullets, or { title, text } for a sentence
 //   closing   text at the end            call                   last bold line
+//   skills    skills the applicant can tap in the form (they can always type others)
 window.EVGO_OPENINGS = [
   {
     id: 'service-engineer', title: 'Service Engineer', team: 'EV Buses & EV Chargers', count: 1,
@@ -19,6 +20,8 @@ window.EVGO_OPENINGS = [
       { title: 'Where you will work', text: 'You will operate from our Guntur hub, with your work extending along our routes from Guntur and Eluru to Hyderabad.' }
     ],
     closing: 'Our philosophy is simple: Prevention is better than cure. Every kilometre matters. Every minute of uptime counts. If you have the experience, the technical confidence and the drive to be part of a fast-moving EV mobility ecosystem, we want to hear from you.',
-    call: 'Ready to join the Rapid Service Squad?'
+    call: 'Ready to join the Rapid Service Squad?',
+    skills: ['EV bus servicing', 'High-voltage systems', 'Battery and BMS', 'Motor and controller', 'DC fast chargers', 'AC chargers',
+      'Fault diagnostics', 'Preventive maintenance', 'Air brakes and suspension', 'Bus air conditioning', 'Electrical wiring']
   }
 ];
