@@ -3,9 +3,9 @@
 //   about   one-line summary         doing / need                  bullet lists
 window.EVGO_OPENINGS = [
   {
-    id: 'service-engineer-guntur', title: 'Service Engineer', team: 'Energy', place: 'Guntur', count: 1,
-    about: 'Keep our charging station running, so every electric bus and vehicle leaves on time.',
-    doing: ['Check chargers and electrical panels regularly', 'Find faults, fix them and get chargers back in service quickly', 'Keep a clear record of every service and repair', 'Help drivers and station teams charge safely'],
-    need: ['ITI, Diploma or degree in Electrical or Electronics', 'Good knowledge of electrical safety', 'Able to work from Guntur']
+    id: 'service-engineer-guntur', title: 'Service Engineer', team: 'EV buses & EV chargers', place: 'Guntur', count: 1,
+    about: 'Keep our electric buses and chargers in top condition, so every journey leaves on time.',
+    doing: ['Service and inspect electric buses and EV chargers', 'Find faults, fix them and get buses and chargers back in service', 'Keep a clear record of every service and repair', 'Help drivers and station teams charge safely'],
+    need: ['ITI, Diploma or degree in Electrical, Electronics, Mechanical or Automobile', 'Good knowledge of electrical safety', 'Able to work from Guntur']
   }
 ];

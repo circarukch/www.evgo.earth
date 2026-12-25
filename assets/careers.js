@@ -57,7 +57,15 @@
   function err(msg, node) {
     $('job-error').textContent = msg || '';
     form.querySelectorAll('.is-invalid').forEach(function (x) { x.classList.remove('is-invalid'); });
-    if (node) { (node.closest('.file-drop') || node).classList.add('is-invalid'); node.focus(); }
+    if (node) {
+      // Show the message right where the problem is, so it is in view on phones too
+      var field = node.closest('.field');
+      if (field) field.appendChild($('job-error'));
+      else if (node.closest('.job-photo')) form.querySelector('.job-top').after($('job-error'));
+      else form.querySelector('.job-end').before($('job-error'));
+      (node.closest('.file-drop, .job-photo label') || node).classList.add('is-invalid');
+      node.focus();
+    }
     return false;
   }
 
@@ -137,6 +145,7 @@
     var mobile = phone.clean($('job-phone').value), city = $('job-city').value.trim();
     var all = resume.get().concat(others.get());
     if (!position.value) return err('Please choose a position.', position);
+    if (!photo) return err('Please add your photo.', $('job-photo'));
     if (name.length < 2) return err('Please enter your full name.', $('job-name'));
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return err('Please enter a valid email address.', $('job-email'));
     if (!mobile) return err('Please enter a valid mobile number.', $('job-phone'));
@@ -157,7 +166,7 @@
       experience: $('job-exp').value, details: details, message: $('job-message').value.trim(),
       website: $('job-website').value // honeypot, must stay empty
     }));
-    if (photo) data.append('photo', photo, 'photo.jpg');
+    data.append('photo', photo, 'photo.jpg');
     resume.get().forEach(function (f) { data.append('resume', f, f.name); });
     others.get().forEach(function (f) { data.append('files', f, f.name); });
 
@@ -175,6 +184,7 @@
         form.scrollIntoView({ behavior: 'smooth', block: 'center' });
       })
       .catch(function (x) {
+        form.querySelector('.job-end').before($('job-error'));
         err(x.say || 'Sorry, your application could not be sent. Please try again, or email your resume to ukch@evgo.earth.');
       })
       .then(function () { btn.disabled = false; btn.textContent = btn.dataset.label; });

@@ -64,6 +64,7 @@ Deno.serve(async (req) => {
   const isFile = (f: unknown): f is File => f instanceof File && f.size > 0;
   const photo = form.getAll("photo").filter(isFile).slice(0, 1);
   const resume = form.getAll("resume").filter(isFile).slice(0, 1), others = form.getAll("files").filter(isFile);
+  if (!photo.length) return bad("Please add your photo.");
   if (!resume.length) return bad("Please attach your resume.");
   if (others.length > MAX_OTHER) return bad(`You can attach up to ${MAX_OTHER} other files.`);
   const docs: Doc[] = [];
