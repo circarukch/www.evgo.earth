@@ -629,3 +629,39 @@ a.pillar p { flex: 1; }
 @media (max-width: 900px) { .hb { grid-template-columns: 1fr; } }
 @media (max-width: 560px) { .hb-vehicles { grid-template-columns: 1fr; } .hb-veh small { display: inline; margin: 0 0 0 6px; } .hb-veh b { display: inline; } }
 
+
+/* Careers page: openings and application form */
+.jobs { display: grid; gap: 14px; }
+.job { padding: 0; overflow: hidden; }
+.job summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 20px; align-items: center; padding: 22px 26px; }
+.job summary::-webkit-details-marker { display: none; }
+.job summary:focus-visible { outline: 3px solid var(--green); outline-offset: -3px; border-radius: var(--radius); }
+.job summary::after { content: ""; grid-column: 2; grid-row: 1; width: 10px; height: 10px; margin-right: 6px; border: solid var(--teal); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); transition: transform 0.15s; }
+.job[open] summary::after { transform: rotate(-135deg); }
+.job h3 { margin: 0 0 4px; font-size: 1.25rem; color: var(--navy); }
+.job .job-meta { margin: 0; font-size: 0.93rem; font-weight: 600; }
+.job .job-meta b { color: var(--teal); }
+.job-body { padding: 20px 26px 26px; border-top: 1px solid var(--line); }
+.job-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 32px; }
+.job-cols .hire-list { padding: 0; }
+.job-body .btn { margin-top: 6px; }
+.job-cols h4 { margin: 0 0 4px; font-size: 0.95rem; color: var(--navy); }
+.job-ask:empty { display: none; }
+.field .file-drop { display: flex; align-items: center; gap: 14px; position: relative; padding: 16px; border: 1.5px dashed #b6c4d8; border-radius: 12px; background: var(--tint); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.file-drop:hover, .file-drop.is-over { border-color: var(--teal); background: #eefaf6; }
+.file-drop:focus-within { border-color: var(--teal); box-shadow: 0 0 0 4px rgba(18, 160, 138, 0.15); }
+.field .file-drop.is-invalid { border-color: #d14343; }
+.file-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; padding: 0; height: 100%; }
+.file-drop svg { width: 26px; height: 26px; flex: none; fill: none; stroke: var(--teal); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.file-drop b { color: var(--navy); }
+.file-drop i { font-style: normal; color: var(--muted); }
+.file-drop small { display: block; color: var(--muted); font-size: 0.85rem; }
+@media (hover: none) { .file-or { display: none; } }
+.file-list { list-style: none; margin: 0; padding: 0; }
+.file-list li { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 0.93rem; }
+.file-list li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.file-list li small { color: var(--muted); white-space: nowrap; }
+.file-list button { width: 40px; height: 40px; flex: none; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 1rem; cursor: pointer; }
+.file-list button:hover { background: var(--tint); color: #c0392b; }
+.field select.is-invalid { border-color: #d14343; }
+@media (max-width: 700px) { .job-cols { grid-template-columns: 1fr; } .job summary, .job-body { padding-left: 20px; padding-right: 20px; } .job-body .btn { width: 100%; } }
