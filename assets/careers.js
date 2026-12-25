@@ -35,6 +35,9 @@
     var box = $('job-role'), o = current();
     box.textContent = '';
     box.hidden = !position.value;
+    // The agreement names the job description only when there is one, and must be ticked again for each job
+    $('job-agree-role').hidden = !o;
+    $('job-consent').checked = false;
     if (o) {
       box.appendChild(el('p', 'job-meta', o.team + ' · ' + o.count + (o.count === 1 ? ' opening' : ' openings')));
       if (o.headline) box.appendChild(el('p', 'job-headline', o.headline));
@@ -157,12 +160,16 @@
     if (!$('job-exp').value) return err('Please choose your work experience.', $('job-exp'));
     if (!resume.get().length) return err('Please attach your resume.', resume.input);
     if (all.reduce(function (n, f) { return n + f.size; }, 0) > MAX_TOTAL) return err('Your files add up to more than 15 MB. Please remove one or use smaller files.', others.input);
-    if (!$('job-consent').checked) return err('Please tick the box so we can consider your application.', $('job-consent'));
+    if (!$('job-consent').checked) return err('Please read and tick the box to submit your application.', $('job-consent'));
     err();
 
     var o = current(), title = o ? o.title : GENERAL;
     var details = [['Highest qualification', $('job-qual').value]];
     if ($('job-join').value) details.push(['Can join', $('job-join').value]);
+    // Keep the exact words the applicant ticked; they are saved and emailed with the application
+    var agreed = $('job-agree').cloneNode(true);
+    if (!o) agreed.querySelector('[hidden]').remove();
+    details.push(['Applicant ticked', agreed.textContent.trim()]);
     var data = new FormData();
     data.append('application', JSON.stringify({
       position: title, name: name, email: email, phone: mobile, city: city,
