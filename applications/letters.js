@@ -36,8 +36,10 @@ window.EVGOLetters = function (page) {
   }
   function button(text, cls, run) { var b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', run); return b; }
   // A button that sends only on the second tap
-  function twice(text, sureText, run) {
+  // ready: optional, returns false when something must be filled in first
+  function twice(text, sureText, run, ready) {
     var sure = false, b = button(text, 'btn', function () {
+      if (ready && !ready()) return b.reset();
       if (!sure) { sure = true; b.textContent = sureText(); return; }
       sure = false; b.textContent = text; run(b);
     });
@@ -192,14 +194,25 @@ window.EVGOLetters = function (page) {
         return o;
       }
       var warnText = el('p');
-      add(warn, warnText, button('Use them as written', 'link', function () {
+      add(warn, warnText, button('Use them as written', 'btn ghost', function () {
         FIELDS.forEach(function (x) { if (x[2] !== 'money' && x[2] !== 'date') inputs[x[0]].value = inputs[x[0]].value.replace(/[[\]]/g, ''); });
-        page.drafts['offer' + a.id] = read(); check();
+        page.drafts['offer' + a.id] = read(); say.textContent = ''; check();
       }));
       function check() {
         var n = (JSON.stringify(read()).match(/\[/g) || []).length;
-        warn.hidden = !n; send.disabled = get.disabled = !!n;
+        warn.hidden = !n;
+        FIELDS.forEach(function (x) { if (inputs[x[0]].value.trim()) inputs[x[0]].classList.remove('need'); });
         warnText.textContent = (n === 1 ? '1 term is' : n + ' terms are') + ' in [brackets]. These are samples, not confirmed EVGO terms. Change them, or use them as written. The offer cannot be sent or downloaded before that.';
+      }
+      // Before sending or downloading: marks what is still empty and says what to do
+      function ready() {
+        var empty = FIELDS.filter(function (x) { return !/optional/.test(x[1]) && x[0] !== 'type' && x[0] !== 'duties' && !(x[2] === 'money' ? number(inputs[x[0]].value) : inputs[x[0]].value.trim()); });
+        FIELDS.forEach(function (x) { inputs[x[0]].classList.toggle('need', empty.indexOf(x) >= 0); });
+        check(); say.className = 'err';
+        say.textContent = (empty.length ? 'Please fill in: ' + empty.map(function (x) { return x[1].replace(/ \(₹\)|, one per line/, ''); }).join(', ') + '. ' : '') +
+          (warn.hidden ? '' : 'Some terms are still in [brackets]: change them, or press “Use them as written”.');
+        if (empty.length) inputs[empty[0][0]].focus();
+        return !say.textContent;
       }
       function save() {
         var o = read();
@@ -216,6 +229,7 @@ window.EVGOLetters = function (page) {
       var look = button('See the letter', 'btn ghost', function () { say.className = 'err'; letter(look, say, [['offer', JSON.stringify(read())]]); });
       // The finished letter without emailing it, to print, sign or share yourself
       var get = button('Download letter', 'btn ghost', function () {
+        if (!ready()) return;
         var done = busy(get, 'Preparing…');
         say.className = 'err'; say.textContent = '';
         save().then(function (o) { done(); return letter(get, say, [['offer', JSON.stringify(o)], ['final', '1']], true); }, function (x) { done(); say.textContent = x.say; });
@@ -225,7 +239,7 @@ window.EVGOLetters = function (page) {
         say.className = 'err'; say.textContent = ''; lock(true);
         save().then(function (o) { return post('offer', a, [['offer', JSON.stringify(o)]]); }).then(function () { shown = ''; paint(); page.changed(); })
           .catch(function (x) { done(); lock(false); check(); say.textContent = x.say || 'The offer could not be sent. Please try again.'; });
-      });
+      }, ready);
       check();
       return add(f, el('h3', '', sent(a, 'offer').length ? 'Revised job offer' : 'Job offer'),
         el('p', '', 'The letter goes to ' + a.email + ' as a PDF, with a copy to EVGO.' + (asks() ? ' ' + asks() : '')), grid, warn, add(el('div', 'row'), send, get, look, keep), say);
