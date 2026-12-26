@@ -3,7 +3,8 @@
 // emails it to EVGO with the files attached. The applicant gets a confirmation email with a private
 // link to correct the application for 7 days; a correction updates the same application.
 // EVGO's email also carries the whole application as a PDF. The private page applications/
-// asks this function for the same PDF (action "pdf"), and to email an applicant for missing details (action "ask").
+// asks this function for the same PDF (action "pdf"), to email an applicant for missing details (action "ask"), to say that
+// the role is closed (action "closed"), and to make or email a job offer (actions "offerpdf" and "offer").
 // Uses the same secrets as "enquiry" (GMAIL_USER, GMAIL_APP_PASSWORD, ENQUIRY_TO).
 // Optional secret CAREERS_TO sends applications to a different mailbox.
 // Deploy with "Verify JWT" OFF: the website calls it with the publishable key.
@@ -103,17 +104,19 @@ const asset = (name: string) => {
 const ist = (t: string) => new Date(t).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) + " IST";
 const pdfName = (a: Application) => `EVGO-Application-${a.id}-${a.full_name.normalize("NFKD").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)}.pdf`.replace("-.pdf", ".pdf");
 
-async function makePdf(a: Application, photo?: Uint8Array): Promise<Buffer> {
-  const hindi = /[\u0900-\u097F]/.test(JSON.stringify(a));
+const NAVY = "#0b1f4d", TEAL = "#0c7a69", INK = "#0f172a", GREY = "#4b5875", RED = "#c2410c";
+const L = 48, W = 595.28 - 2 * L, BOTTOM = 841.89 - 62; // left edge, text width and lowest text line of an A4 page
+
+// An empty page with EVGO's logo, and the tools to write on it. "content" is only searched for Hindi letters.
+async function sheet(o: { title: string; content: unknown; warning: string; ref: string; footer: string }) {
+  const hindi = /[\u0900-\u097F]/.test(JSON.stringify(o.content));
   const [{ default: PDFDocument }, regular, bold, logo, hindiRegular, hindiBold] = await Promise.all([
     import("npm:pdfkit@0.17.2"), asset("HindGuntur-Regular.ttf"), asset("HindGuntur-Bold.ttf"), asset("logo.jpg"),
     hindi ? asset("Hind-Regular.ttf") : null, hindi ? asset("Hind-Bold.ttf") : null,
   ]);
-  const NAVY = "#0b1f4d", TEAL = "#0c7a69", INK = "#0f172a", GREY = "#4b5875", RED = "#c2410c";
-  const L = 48, W = 595.28 - 2 * L, BOTTOM = 841.89 - 62;
   // deno-lint-ignore no-explicit-any
   const doc: any = new PDFDocument({ size: "A4", margins: { top: 40, bottom: 62, left: L, right: L }, bufferPages: true, font: regular as any,
-    info: { Title: `EVGO job application #${a.id}: ${a.full_name}`, Author: "EVGO Private Limited" } });
+    info: { Title: o.title, Author: "EVGO Private Limited" } });
   const parts: Buffer[] = [];
   const done = new Promise<Buffer>((ok, no) => { doc.on("data", (c: Buffer) => parts.push(c)); doc.on("end", () => ok(Buffer.concat(parts))); doc.on("error", no); });
   doc.registerFont("r", regular); doc.registerFont("b", bold);
@@ -126,16 +129,35 @@ async function makePdf(a: Application, photo?: Uint8Array): Promise<Buffer> {
   const room = (h: number) => { if (doc.y + h > BOTTOM) doc.addPage(); };
 
   doc.image(logo, L, 40, { height: 30 });
-  style("b", 9, RED, "").text("HIGHLY CONFIDENTIAL | Do not share with others.", L, 42, { width: W, align: "right" });
-  style("r", 9, GREY, "").text(`Application #${a.id} | Received ${ist(a.created_at)}`, L, 55, { width: W, align: "right" });
+  style("b", 9, RED, "").text(o.warning, L, 42, { width: W, align: "right" });
+  style("r", 9, GREY, "").text(o.ref, L, 55, { width: W, align: "right" });
   doc.rect(L, 80, W, 3).fill(doc.linearGradient(L, 80, L + W, 80).stop(0, "#0a6fb5").stop(0.55, "#12a08a").stop(1, "#6cc24a"));
+  doc.y = 104;
 
+  const finish = () => {
+    const pages = doc.bufferedPageRange().count;
+    for (let i = 0; i < pages; i++) {
+      doc.switchToPage(i); doc.page.margins.bottom = 0; // the footer sits in the bottom margin
+      doc.moveTo(L, 800).lineTo(L + W, 800).lineWidth(0.6).stroke("#e3e8f0");
+      style("r", 8.5, GREY, "").text("EVGO Private Limited, Vijayawada | www.evgo.earth", L, 806, { lineBreak: false });
+      doc.text(`${o.footer} | Page ${i + 1} of ${pages}`, L, 806, { width: W, align: "right", lineBreak: false });
+    }
+    doc.end();
+    return done;
+  };
+  return { doc, style, write, room, finish };
+}
+
+async function makePdf(a: Application, photo?: Uint8Array): Promise<Buffer> {
+  const { doc, style, write, room, finish } = await sheet({
+    title: `EVGO job application #${a.id}: ${a.full_name}`, content: a, warning: "HIGHLY CONFIDENTIAL | Do not share with others.",
+    ref: `Application #${a.id} | Received ${ist(a.created_at)}`, footer: `Highly confidential | Application #${a.id}`,
+  });
   const X = photo ? L + 98 : L, XW = W - (X - L);
   if (photo) {
     doc.save().circle(L + 40, 140, 40).clip().image(Buffer.from(photo), L, 100, { width: 80, height: 80 }).restore();
     doc.circle(L + 40, 140, 40).lineWidth(1.2).stroke("#12a08a");
   }
-  doc.y = 104;
   write(a.full_name, "b", 21, NAVY, X, XW);
   write(a.position, "b", 11.5, TEAL, X, XW);
   write(`${a.phone}   |   ${a.email}`, "r", 10.5, INK, X, XW);
@@ -178,15 +200,101 @@ async function makePdf(a: Application, photo?: Uint8Array): Promise<Buffer> {
     write(v, "r", 9.5, INK, L + 104, W - 104); doc.y += 3;
   }
 
-  const pages = doc.bufferedPageRange().count;
-  for (let i = 0; i < pages; i++) {
-    doc.switchToPage(i); doc.page.margins.bottom = 0; // the footer sits in the bottom margin
-    doc.moveTo(L, 800).lineTo(L + W, 800).lineWidth(0.6).stroke("#e3e8f0");
-    style("r", 8.5, GREY, "").text("EVGO Private Limited, Vijayawada | www.evgo.earth", L, 806, { lineBreak: false });
-    doc.text(`Highly confidential | Application #${a.id} | Page ${i + 1} of ${pages}`, L, 806, { width: W, align: "right", lineBreak: false });
+  return finish();
+}
+
+// ---------- Job offer ----------
+type Offer = {
+  role: string; type: string; place: string; joining: string; accept_by: string; ctc: number; take_home: number;
+  salary: string; duties: string; terms: string; signer: string; signer_title: string;
+};
+const DAY = /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+// Terms in [square brackets] are samples that EVGO has not confirmed: a draft shows them, but they cannot be sent.
+function readOffer(v: Record<string, unknown>, draft: boolean): Offer | string {
+  const o = {
+    role: line(v.role, 100), type: line(v.type, 60), place: line(v.place, 160), joining: line(v.joining, 10), accept_by: line(v.accept_by, 10),
+    ctc: Math.round(Number(v.ctc) || 0), take_home: Math.round(Number(v.take_home) || 0),
+    salary: str(v.salary, 1000), duties: str(v.duties, 3000), terms: str(v.terms, 8000), signer: line(v.signer, 80), signer_title: line(v.signer_title, 80),
+  };
+  if (!o.role) return "Please enter the position.";
+  if (!o.place) return "Please enter the place of work.";
+  if (!DAY.test(o.joining)) return "Please choose the joining date.";
+  if (!DAY.test(o.accept_by)) return "Please choose the date to accept by.";
+  if (o.accept_by > o.joining) return "The date to accept by must be on or before the joining date.";
+  if (!(o.ctc >= 12_000 && o.ctc <= 99_999_999)) return "Please enter the CTC for a full year in rupees.";
+  if (!(o.take_home >= 1_000)) return "Please enter the monthly take home in rupees.";
+  if (o.take_home * 12 > o.ctc) return "Twelve months of take home is more than the yearly CTC. Please check both amounts.";
+  if (!o.terms) return "Please enter the terms and conditions.";
+  if (draft) return { ...o, signer: o.signer || "[Name]", signer_title: o.signer_title || "[Title]" };
+  if (!o.signer || !o.signer_title) return "Please enter who signs the letter, and their title.";
+  if (/[[\]]/.test(Object.values(o).join(" "))) return "Some terms are still in [brackets]. Please check them first.";
+  return o;
+}
+const rupees = (n: number) => "₹" + n.toLocaleString("en-IN");
+const ONES = "Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen".split(" ");
+const TENS = "Twenty Thirty Forty Fifty Sixty Seventy Eighty Ninety".split(" ");
+function words(n: number): string {
+  if (n < 20) return ONES[n];
+  if (n < 100) return TENS[Math.floor(n / 10) - 2] + (n % 10 ? " " + ONES[n % 10] : "");
+  for (const [size, name] of [[1e7, "Crore"], [1e5, "Lakh"], [1e3, "Thousand"], [100, "Hundred"]] as [number, string][]) {
+    if (n >= size) return `${words(Math.floor(n / size))} ${name}${n % size ? " " + words(n % size) : ""}`;
   }
-  doc.end();
-  return done;
+  return "";
+}
+const offerName = (a: Application) => pdfName(a).replace("Application", "Job-Offer");
+
+async function makeOffer(a: Application, o: Offer, sent: string | null): Promise<Buffer> {
+  const { doc, style, write, room, finish } = await sheet({
+    title: `EVGO job offer: ${a.full_name}`, content: [a.full_name, a.city, o], warning: sent ? "PRIVATE AND CONFIDENTIAL" : "DRAFT | Not yet sent",
+    ref: `Ref: EVGO-OFFER-${a.id} | ${day(sent || new Date().toISOString())}`, footer: sent ? "Private and confidential" : "DRAFT",
+  });
+  const gap = (n = 7) => { doc.y += n; };
+  const heading = (t: string) => { room(60); gap(9); write(t, "b", 12, TEAL); gap(3); };
+  write("Job offer", "b", 20, NAVY); gap();
+  write(a.full_name, "b", 11, INK);
+  write([a.city, a.phone, a.email].filter(Boolean).join("   |   "), "r", 10.5, GREY); gap(9);
+  write(`Dear ${a.full_name},`, "r", 10.5, INK); gap();
+  write(`Thank you for your interest in EVGO. We are pleased to offer you the position of ${o.role} at EVGO Private Limited, on the terms below.`, "r", 10.5, INK); gap();
+
+  const rows: [string, string][] = [
+    ["Position", o.role], ["Employment", o.type], ["Place of work", o.place], ["Joining date", day(o.joining)],
+    ["CTC (cost to company)", `${rupees(o.ctc)} per year\nRupees ${words(o.ctc)} only`],
+    ["Take home", `${rupees(o.take_home)} per month, approximately, after deductions`],
+    ["Salary details", o.salary],
+  ];
+  for (const [k, v] of rows) {
+    if (!v) continue;
+    room(24 + 14 * v.split("\n").length);
+    const y = doc.y + 5;
+    style("r", 10.5, GREY, "").text(k, L, y); doc.y = y;
+    write(v, /^(CTC|Take)/.test(k) ? "b" : "r", 10.5, INK, L + 140, W - 140); gap(4);
+    doc.moveTo(L, doc.y).lineTo(L + W, doc.y).lineWidth(0.6).stroke("#e3e8f0");
+  }
+
+  const list = (title: string, body: string, mark: (i: number) => string) => {
+    const all = body.split(/\r?\n/).map((t) => t.trim()).filter(Boolean);
+    if (all.length) heading(title);
+    all.forEach((t, i) => {
+      room(style("r", 10.5, INK, t).heightOfString(t, { width: W - 20 }) + 4);
+      const y = doc.y;
+      style("r", 10.5, GREY, "").text(mark(i), L, y); doc.y = y;
+      write(t, "r", 10.5, INK, L + 20, W - 20); gap(4);
+    });
+  };
+  list("Your work", o.duties, () => "•");
+  list("Terms and conditions", o.terms, (i) => `${i + 1}.`);
+
+  heading("Acceptance");
+  write(`Please accept this offer on or before ${day(o.accept_by)} by signing below and sending a copy in reply to our email. After that date the offer lapses.`, "r", 10.5, INK); gap(4);
+  write("We look forward to working with you.", "r", 10.5, INK);
+  room(130); gap(14);
+  const y = doc.y, half = W / 2 - 14, R = L + W / 2 + 14;
+  write("For EVGO Private Limited", "b", 10.5, INK, L, half);
+  doc.y = y; write("Accepted by", "b", 10.5, INK, R, half);
+  for (const x of [L, R]) doc.moveTo(x, y + 62).lineTo(x + half, y + 62).lineWidth(0.8).stroke("#94a3b8");
+  doc.y = y + 67; write(`${o.signer}\n${o.signer_title}`, "r", 10.5, INK, L, half);
+  doc.y = y + 67; write(`${a.full_name}\nDate:`, "r", 10.5, INK, R, half);
+  return finish();
 }
 
 const day = (t: string) => new Date(t).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "long", year: "numeric" });
@@ -195,6 +303,10 @@ const applicantMail = (title: string, body: string, link: string, button: string
 ${body}
 <p><a href="${link}" style="display:inline-block;background:#12a08a;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:8px">${button}</a></p>
 <p style="color:#4b5875;font-size:13px">This link is private and opens your application, so please do not forward it. If you did not apply to EVGO, you can ignore this email.</p>
+<p style="color:#4b5875;font-size:13px">EVGO Private Limited, Vijayawada | www.evgo.earth</p></div>`;
+// A letter typed as plain text, with an empty line between paragraphs
+const letterHtml = (t: string) => `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#0f172a;max-width:560px">
+${t.split(/\n\s*\n/).map((p) => `<p>${esc(p.trim()).replace(/\n/g, "<br>")}</p>`).join("\n")}
 <p style="color:#4b5875;font-size:13px">EVGO Private Limited, Vijayawada | www.evgo.earth</p></div>`;
 
 Deno.serve(async (req) => {
@@ -231,7 +343,7 @@ Deno.serve(async (req) => {
   // Requests from the private applications page. The row is read with the signed-in person's own access, so the
   // database rules decide who may (careers_viewers in supabase/careers-viewers.sql).
   const action = str(form.get("action"), 10);
-  if (action === "pdf" || action === "ask") {
+  if (["pdf", "ask", "closed", "offerpdf", "offer"].includes(action)) {
     const mine = createClient(Deno.env.get("SUPABASE_URL")!, req.headers.get("apikey") || "", {
       auth: { persistSession: false }, global: { headers: { Authorization: req.headers.get("authorization") || "" } },
     });
@@ -241,12 +353,83 @@ Deno.serve(async (req) => {
     if (got.error || !got.data) return bad("You do not have access to this application.", 403);
     const a = got.data as Application;
     if (action === "ask") return await askApplicant(a);
+    if (action === "closed") return await tellClosed(a, mine);
+    if (action === "offerpdf" || action === "offer") return await offerJob(a, mine, action === "offer");
     const pic = a.files.find((f) => f.kind === "Photo");
     try {
       const file = pic && (await mine.storage.from(BUCKET).download(pic.path)).data;
       const pdf = await makePdf(a, file ? new Uint8Array(await file.arrayBuffer()) : undefined);
       return new Response(new Uint8Array(pdf), { headers: { ...cors, "Content-Type": "application/pdf" } });
     } catch (e) { console.error("pdf failed", e); return bad("The PDF could not be made. Please try again.", 500); }
+  }
+
+  // Records a letter, then emails it. If the email fails the record goes too, so it can be sent again.
+  // deno-lint-ignore no-explicit-any
+  async function post(a: Application, mine: any, kind: "closed" | "offer", data: unknown, mail: (sentAt: string) => Promise<Record<string, unknown>>) {
+    const who = await mine.auth.getUser((req.headers.get("authorization") || "").replace(/^Bearer /i, ""));
+    const ins = await db.from("careers_letters").insert({ application_id: a.id, kind, email: a.email, data, by_email: who.data?.user?.email?.toLowerCase() || "" })
+      .select("id,application_id,kind,email,data,sent_at").single();
+    if (ins.error) {
+      if (ins.error.code === "23505") return bad("This applicant has already been told that the role is closed.", 409);
+      console.error(ins.error); return bad("The email could not be sent. Please try again.", 500);
+    }
+    let failed: string | null;
+    try { failed = await send({ to: a.email, replyTo: to, ...await mail(ins.data.sent_at) }); } catch (e) { console.error("letter failed", e); failed = "letter"; }
+    if (failed) {
+      await db.from("careers_letters").delete().eq("id", ins.data.id);
+      return bad("The email could not be sent. Please try again.", 502);
+    }
+    return json({ ok: true, letter: ins.data });
+  }
+  // Tells an applicant that the role is closed, in the words written on the page. {name} and {position} are filled in here.
+  // deno-lint-ignore no-explicit-any
+  async function tellClosed(a: Application, mine: any) {
+    const message = str(form.get("message"), 3000).replace(/\r/g, "");
+    if (message.length < 20) return bad("Please write the message.");
+    const text = message.replaceAll("{name}", () => a.full_name).replaceAll("{position}", () => a.position);
+    return await post(a, mine, "closed", { message }, () => Promise.resolve({
+      subject: `Your EVGO job application #${a.id}`, html: letterHtml(text), text: `${text}\n\nEVGO Private Limited, Vijayawada | www.evgo.earth`,
+    }));
+  }
+
+  // The offer letter: a draft to look at, the copy that was sent (letter), or a new one emailed to the applicant.
+  // deno-lint-ignore no-explicit-any
+  async function offerJob(a: Application, mine: any, sendIt: boolean) {
+    let input: Record<string, unknown> = {}, sent: string | null = null;
+    const letter = Number(form.get("letter")) || 0;
+    if (letter && !sendIt) {
+      const got = await mine.from("careers_letters").select("data,sent_at").eq("id", letter).eq("application_id", a.id).eq("kind", "offer").maybeSingle();
+      if (got.error || !got.data) return bad("This letter was not found.", 404);
+      input = got.data.data; sent = got.data.sent_at;
+    } else try { input = JSON.parse(String(form.get("offer") || "{}")) || {}; } catch { return bad("Invalid request."); }
+    const o = readOffer(input, !sendIt && !sent);
+    if (typeof o === "string") return bad(o);
+    // The letter keeps the name and contact details it was sent with, also if the applicant corrects them later
+    const person = { ...a, ...(sent ? input.person as Partial<Application> : {}) };
+    if (!sendIt) {
+      try {
+        return new Response(new Uint8Array(await makeOffer(person, o, sent)), { headers: { ...cors, "Content-Type": "application/pdf" } });
+      } catch (e) { console.error("offer pdf failed", e); return bad("The letter could not be made. Please try again.", 500); }
+    }
+    if (o.accept_by < new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)) return bad("The date to accept by has passed. Please choose a later date.");
+    const earlier = await mine.from("careers_letters").select("id").eq("application_id", a.id).eq("kind", "offer").limit(1);
+    if (earlier.error) { console.error(earlier.error); return bad("The offer could not be sent. Please try again.", 500); }
+    const revised = earlier.data.length > 0;
+    const text = `Dear ${a.full_name},
+
+${revised ? `Here is a revised offer for the position of ${o.role} at EVGO. It replaces our earlier offer.` : `We are pleased to offer you the position of ${o.role} at EVGO.`} The offer letter, with your salary and the terms, is attached.
+
+To accept, please sign the letter and send a copy in reply to this email on or before ${day(o.accept_by)}. If you have any questions, just reply.
+
+Regards,
+${o.signer}
+${o.signer_title}`;
+    const { full_name, city, phone, email } = a;
+    return await post(a, mine, "offer", { ...o, person: { full_name, city, phone, email } }, async (sentAt) => ({
+      bcc: to, subject: `${revised ? "Revised job offer" : "Job offer"} from EVGO: ${o.role}`, html: letterHtml(text),
+      text: `${text}\n\nEVGO Private Limited, Vijayawada | www.evgo.earth`,
+      attachments: [{ filename: offerName(a), content: await makeOffer(a, o, sentAt), contentType: "application/pdf" }],
+    }));
   }
 
   // Emails the applicant a new private link to add details that were not in the form when they applied.

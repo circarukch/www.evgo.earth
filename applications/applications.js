@@ -35,7 +35,7 @@
   var email = '', me = '';
   function fail(msg) { $('login-err').textContent = msg; }
   function showLogin(msg) {
-    apps = []; photos = {}; drafts = {}; chosen = null; $('list').textContent = $('view').textContent = $('stats').textContent = '';
+    apps = []; photos = {}; Object.keys(drafts).forEach(function (k) { delete drafts[k]; }); chosen = null; $('list').textContent = $('view').textContent = $('stats').textContent = '';
     $('app').hidden = true; $('login').hidden = false; $('f-email').hidden = false; $('f-code').hidden = true;
     fail(msg || ''); $('in-email').focus();
   }
@@ -103,12 +103,15 @@
   function start() {
     return data(sb.auth.getSession()).then(function (d) { me = d.session.user.email.toLowerCase(); return data(sb.rpc('careers_can_view')); }).then(function (ok) {
       if (!ok) return signOut('This email does not have access to job applications.');
-      return Promise.all([loadAll('job_applications', COLUMNS, 'id'), loadAll('careers_notes', NOTE, 'id'), loadAll('careers_ratings', 'application_id,stars', 'application_id')]).then(function (r) {
+      return Promise.all([loadAll('job_applications', COLUMNS, 'id'), loadAll('careers_notes', NOTE, 'id'), loadAll('careers_ratings', 'application_id,stars', 'application_id'),
+        loadAll('careers_offers', 'application_id,data,saved_at', 'saved_at'), loadAll('careers_letters', 'id,application_id,kind,email,data,sent_at', 'id')]).then(function (r) {
         apps = r[0];
         var by = {};
-        apps.forEach(function (a) { by[a.id] = a; a.notes = []; a.stars = 0; });
+        apps.forEach(function (a) { by[a.id] = a; a.notes = []; a.stars = 0; a.offer = null; a.letters = []; });
         r[1].forEach(function (n) { if (by[n.application_id]) by[n.application_id].notes.push(n); }); // newest first
         r[2].forEach(function (s) { if (by[s.application_id]) by[s.application_id].stars = s.stars; });
+        r[3].forEach(function (o) { if (by[o.application_id]) by[o.application_id].offer = o; });
+        r[4].forEach(function (l) { if (by[l.application_id]) by[l.application_id].letters.push(l); }); // newest first
         return loadPhotos();
       }).then(function () {
         var pos = $('pos'), names = [];
@@ -119,15 +122,17 @@
         draw(); open();
       });
     }).catch(function (e) {
-      showLogin(/careers_notes|careers_ratings/i.test(e.message || '') ? 'One setup step is missing: run careers-notes.sql in Supabase.'
+      showLogin(/careers_offers|careers_letters/i.test(e.message || '') ? 'One setup step is missing: run careers-offers.sql in Supabase.'
+        : /careers_notes|careers_ratings/i.test(e.message || '') ? 'One setup step is missing: run careers-notes.sql in Supabase.'
         : /careers_can_view|schema cache/i.test(e.message || '') ? 'One setup step is missing: run careers-viewers.sql in Supabase.' : 'Could not load the applications. Please try again.');
     });
   }
 
-  function call(action, a, more) {
+  // fields: more [name, value] pairs for the Edge Function
+  function call(action, a, fields) {
     var body = new FormData();
     body.append('action', action); body.append('id', a.id);
-    (more || []).forEach(function (m) { body.append('missing', m); });
+    (fields || []).forEach(function (f) { body.append(f[0], f[1]); });
     return data(sb.auth.getSession()).then(function (d) {
       return fetch(cfg.supabaseUrl + '/functions/v1/careers', { method: 'POST', headers: { apikey: cfg.supabaseAnonKey, Authorization: 'Bearer ' + d.session.access_token }, body: body });
     });
@@ -138,7 +143,7 @@
   function missing(a) { return window.EVGOMissing(a.experience, a.details, a.resume); }
   function toAsk() { return apps.filter(function (a) { return missing(a).length && !(a.asked_at && Date.now() - Date.parse(a.asked_at) < 3 * DAY); }); }
   function ask(a) {
-    return call('ask', a, missing(a)).then(function (r) { return r.json(); }).then(function (j) {
+    return call('ask', a, missing(a).map(function (m) { return ['missing', m]; })).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok) { var x = new Error('ask'); x.say = j.error; throw x; }
       a.asked_at = j.asked_at;
     });
@@ -276,6 +281,9 @@
   }
   window.addEventListener('beforeunload', function (e) { if (Object.keys(drafts).length) e.preventDefault(); });
 
+  // ---------- Role-closed emails and job offers (letters.js) ----------
+  var letters = window.EVGOLetters({ el: el, add: add, data: data, busy: busy, date: date, call: call, seen: seen, starText: starText, sb: sb, drafts: drafts, apps: function () { return apps; }, changed: function () { draw(); } });
+
   // ---------- List ----------
   function photoPath(a) { var f = a.files.filter(function (x) { return x.kind === 'Photo'; })[0]; return f && f.path; }
   function face(a) {
@@ -308,6 +316,7 @@
       add(text, el('b', '', a.full_name), el('small', '', [a.position, a.city, a.experience].filter(Boolean).join(' · ')),
         el('small', '', '#' + a.id + ' · ' + date(a.created_at) + (a.updated_at ? ' · Corrected' : '')),
         a.stars || a.notes.length ? el('small', 'mark', [a.stars ? starText(a.stars) : '', a.notes.length ? a.notes.length + (a.notes.length === 1 ? ' note' : ' notes') : ''].filter(Boolean).join('  ')) : null,
+        letters.status(a) ? el('small', 'told', letters.status(a)) : null,
         missing(a).length ? add(el('small'), el('em', '', a.asked_at ? 'Missing details · asked ' + date(a.asked_at) : 'Missing details')) : null);
       add(ul, add(el('li'), add(link, face(a), text)));
     });
@@ -349,6 +358,11 @@
       setTimeout(function () { URL.revokeObjectURL(link.href); }, 60e3);
     }).catch(function () { note.textContent = 'The PDF could not be made. Please try again.'; }).then(done);
   }
+  function backLink() {
+    var back = el('button', 'link back', '‹ All applications');
+    back.type = 'button'; back.addEventListener('click', function () { location.hash = ''; });
+    return back;
+  }
   function open(stay) {
     var stats = location.hash === '#analytics';
     $('stats').hidden = !stats; $('main').hidden = stats;
@@ -356,22 +370,23 @@
     $(stats ? 'tab-list' : 'tab-stats').removeAttribute('aria-current');
     if (stats) window.EVGOAnalytics($('stats'), apps, missing, show);
     var view = $('view'), a = apps.filter(function (x) { return '#' + x.id === location.hash; })[0];
-    document.body.classList.toggle('is-open', !!a);
+    var closing = location.hash === '#close';
+    document.body.classList.toggle('is-open', !!a || closing);
     document.querySelectorAll('#list a').forEach(function (l) {
       if (a && l.getAttribute('href') === '#' + a.id) l.setAttribute('aria-current', 'true'); else l.removeAttribute('aria-current');
     });
     view.textContent = '';
+    if (closing) { add(view, backLink(), letters.closing()); if (!stay) window.scrollTo(0, 0); return; }
     if (!a) return add(view, el('p', 'empty', apps.length ? 'Choose an application to read it.' : 'Applications will appear here as people apply.'));
 
-    var back = el('button', 'link back', '‹ All applications');
-    back.type = 'button'; back.addEventListener('click', function () { location.hash = ''; });
+    var back = backLink();
     var head = el('div');
     add(head, el('h2', '', a.full_name), el('p', 'job', a.position),
       el('p', 'when', 'Application #' + a.id + ' · ' + date(a.created_at, true) + (a.updated_at ? ' · Corrected ' + date(a.updated_at, true) : '')), starBox(a));
-    var get = el('button', 'btn', 'Download PDF'), note = el('p', 'err'), notes = el('button', 'btn ghost');
+    var get = el('button', 'btn', 'Download PDF'), note = el('p', 'err'), notes = el('button', 'btn ghost'), letter = letters.panel(a);
     get.type = 'button'; get.addEventListener('click', function () { pdf(a, get, note); });
     add(view, back, add(el('div', 'who'), face(a), head),
-      add(el('div', 'acts'), get, notes, action('WhatsApp', 'https://wa.me/' + a.phone.replace(/\D/g, ''), true), action('Call', 'tel:' + a.phone, true), action('Email', 'mailto:' + a.email, true)), note, notesBox(a, notes), askBox(a));
+      add(el('div', 'acts'), get, notes, action('WhatsApp', 'https://wa.me/' + a.phone.replace(/\D/g, ''), true), action('Call', 'tel:' + a.phone, true), action('Email', 'mailto:' + a.email, true), letter.offer, letter.closed), note, letter.box, notesBox(a, notes), askBox(a));
 
     function section(title) { var s = el('section'); add(view, add(s, el('h3', '', title))); return s; }
     function text(title, t) { if (t) add(section(title), el('p', 'text', t)); }
