@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="applications.css?v=20261225g">
+  <link rel="stylesheet" href="applications.css?v=20261226a">
 </head>
 <body>
   <div id="login" class="login" hidden>
@@ -47,8 +47,13 @@
     <main id="main">
       <section class="side" aria-label="All applications">
         <div class="find">
-          <input id="q" type="search" placeholder="Search name, mobile, city or skill" aria-label="Search applications">
-          <select id="pos" aria-label="Position"></select>
+          <input id="q" type="search" placeholder="Search name, city, skill or notes" aria-label="Search applications">
+          <div class="two">
+            <select id="pos" aria-label="Position"></select>
+            <select id="stars" aria-label="Rating">
+              <option value="">Any rating</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option><option value="0">Not rated</option>
+            </select>
+          </div>
           <label class="tick" id="only-box" hidden><input id="only" type="checkbox"><span id="only-text"></span></label>
         </div>
         <div class="ask" id="ask-all" hidden>
@@ -67,7 +72,7 @@
   <script src="../assets/supabase-2.118.0.min.js"></script>
   <script src="../assets/documents-config.js?v=20261129a"></script>
   <script src="../assets/careers-questions.js?v=20261225f"></script>
-  <script src="analytics.js?v=20261225g"></script>
-  <script src="applications.js?v=20261225g"></script>
+  <script src="analytics.js?v=20261226a"></script>
+  <script src="applications.js?v=20261226a"></script>
 </body>
 </html>

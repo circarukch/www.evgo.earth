@@ -110,6 +110,26 @@ tbody tr:last-child > * { border-bottom: 0; }
 .more { columns: 3; column-gap: 14px; margin-top: 14px; }
 .more .card { break-inside: avoid; margin-bottom: 14px; }
 
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mark { color: #8a5a00 !important; font-weight: 700; white-space: pre-wrap; }
+.stars { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 2px 0 0 -6px; }
+.stars button { width: 38px; height: 40px; padding: 0; border: 0; border-radius: 8px; background: none; color: #b7791f; font-size: 1.7rem; line-height: 1; cursor: pointer; }
+.stars button:hover { background: #fff7e6; }
+.stars button:disabled { cursor: default; }
+.say, .small, .line small { color: var(--muted); font-size: 0.86rem; }
+.notes { margin-top: 16px; padding: 4px 18px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--tint); }
+.view .notes h3 { margin: 12px 0 10px; border: 0; padding: 0; }
+textarea { display: block; width: 100%; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 16px; resize: vertical; }
+textarea:focus-visible { outline: 3px solid rgba(18, 160, 138, 0.45); outline-offset: 1px; }
+.line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px; }
+.notes form .btn { margin-top: 10px; }
+.small { display: flex; align-items: center; gap: 16px; }
+.notes li { margin-top: 12px; padding: 8px 14px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.rate { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.rate button { min-height: 38px; padding: 6px 14px; border: 1.5px solid var(--line); border-radius: 20px; background: #fff; color: var(--ink); font-size: 0.88rem; font-weight: 600; cursor: pointer; }
+.rate button[aria-pressed="true"] { border-color: var(--teal); background: #e6f6f2; color: #0c5f52; }
+.rate button[aria-pressed="true"]::before { content: "✓ "; }
+
 @media (max-width: 1100px) {
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .more { columns: 2; }

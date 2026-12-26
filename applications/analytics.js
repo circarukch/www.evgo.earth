@@ -4,8 +4,8 @@ window.EVGOAnalytics = (function () {
   'use strict';
   var DAY = 864e5, IST = 5.5 * 36e5;
   var EXPERIENCE = ['Fresher', 'Less than 2 years', '2 to 5 years', '5 to 10 years', 'More than 10 years'];
-  var CURRENT = 'Current take home (per month)', EXPECTED = 'Expected take home (per month)', NONE = 'Not given', OTHERS = 'All others';
-  var position = '', period = '0';
+  var CURRENT = 'Current take home (per month)', EXPECTED = 'Expected take home (per month)', RATINGS = [[5, '5 stars'], [4, '4 stars'], [3, '3 stars'], [2, '2 stars'], [1, '1 star'], [0, 'Not rated']], NONE = 'Not given', OTHERS = 'All others';
+  var position = '', period = '0', stars = []; // stars: the ratings ticked in the filter, none means all
 
   function el(tag, cls, text) {
     var n = document.createElement(tag);
@@ -92,11 +92,24 @@ window.EVGOAnalytics = (function () {
     add(box, add(el('div', 'pick'),
       choose('Position', position, [['', 'All positions']].concat(positions.map(function (p) { return [p.name, p.name]; })), function (v) { position = v; }),
       choose('Period', period, [['0', 'All time'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days']], function (v) { period = v; })));
+    var rate = el('div', 'rate');
+    rate.setAttribute('role', 'group'); rate.setAttribute('aria-label', 'Rating');
+    RATINGS.forEach(function (r) {
+      var b = el('button', '', r[1]), at = stars.indexOf(r[0]);
+      b.type = 'button'; b.setAttribute('aria-pressed', String(at >= 0));
+      b.addEventListener('click', function () {
+        if (at >= 0) stars.splice(at, 1); else stars.push(r[0]);
+        draw(box, apps, missing, show);
+        box.querySelectorAll('.rate button')[RATINGS.indexOf(r)].focus();
+      });
+      add(rate, b);
+    });
+    add(box, rate);
 
     var today = dayOf(new Date().toISOString()), days = Number(period);
-    var ofPosition = apps.filter(function (a) { return !position || a.position === position; });
+    var ofPosition = apps.filter(function (a) { return (!position || a.position === position) && (!stars.length || stars.indexOf(a.stars) >= 0); });
     var list = ofPosition.filter(function (a) { return !days || dayOf(a.created_at) > today - days; });
-    if (!list.length) return add(box, el('p', 'empty', 'No applications in this period.'));
+    if (!list.length) return add(box, el('p', 'empty', 'No applications match. Change the position, period or stars.'));
 
     // ---------- Headline numbers ----------
     var week = list.filter(function (a) { return dayOf(a.created_at) > today - 7; });
@@ -107,7 +120,7 @@ window.EVGOAnalytics = (function () {
       var b = el('button', 'tile');
       b.type = 'button'; b.disabled = !t[1].length;
       add(b, el('span', '', t[0]), el('b', '', t[1].length));
-      b.addEventListener('click', function () { show(t[0] === 'Applications' ? '' : t[0], ids(t[1])); });
+      b.addEventListener('click', function () { show(t[0] !== 'Applications' ? t[0] : list.length < apps.length ? 'Filtered in Analytics' : '', ids(t[1])); });
       add(tiles, b);
     });
     add(box, tiles, el('p', 'hint', 'Tap any number or bar to see those applicants.'));
@@ -138,7 +151,7 @@ window.EVGOAnalytics = (function () {
     function bars(title, rows, note) {
       var c = card(title, note), ul = el('ul', 'bars'), max = Math.max.apply(null, rows.map(function (r) { return r.apps.length; }));
       rows.forEach(function (r) {
-        var b = el('button', r.name === NONE || r.name === OTHERS ? 'none' : ''), track = el('span', 'track'), bar = el('i');
+        var b = el('button', r.name === NONE || r.name === OTHERS || r.name === 'Not rated' ? 'none' : ''), track = el('span', 'track'), bar = el('i');
         b.type = 'button'; bar.style.width = r.apps.length / max * 100 + '%';
         b.addEventListener('click', function () { show(title + ': ' + r.name, ids(r.apps)); });
         add(ul, add(el('li'), add(b, el('span', 'name', r.name), add(track, bar), el('b', '', r.apps.length))));
@@ -175,6 +188,7 @@ window.EVGOAnalytics = (function () {
     }
 
     grid = add(box, el('div', 'more')).lastChild;
+    bars('Rating', RATINGS.map(function (r) { return { name: r[1], apps: list.filter(function (a) { return a.stars === r[0]; }) }; }).filter(function (r) { return r.apps.length; }));
     bars('Work experience', sorted(group(list, function (a) { return a.experience; }), EXPERIENCE));
     bars('Can join', sorted(group(list, function (a) { return detail(a, 'Can join'); }), join.options));
     bars('City or town', top(sorted(group(list, function (a) { return a.city && a.city.trim().replace(/^./, function (c) { return c.toUpperCase(); }); })), 8));
