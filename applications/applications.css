@@ -146,6 +146,8 @@ textarea:focus-visible { outline: 3px solid rgba(18, 160, 138, 0.45); outline-of
 .form small { display: block; color: var(--muted); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 14px; }
 .warn { margin-top: 12px; padding: 10px 14px; border: 1px solid #f0d49a; border-radius: 8px; background: #fff7e6; }
+.form .need { border-color: #d58512; background: #fff7e6; }
+.warn .btn { margin-top: 8px; }
 .warn[hidden] { display: none; }
 .letter .warn p { color: var(--ink); }
 .people { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; max-height: 420px; overflow-y: auto; }
