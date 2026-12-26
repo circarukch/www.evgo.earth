@@ -282,7 +282,7 @@
   window.addEventListener('beforeunload', function (e) { if (Object.keys(drafts).length) e.preventDefault(); });
 
   // ---------- Role-closed emails and job offers (letters.js) ----------
-  var letters = window.EVGOLetters({ el: el, add: add, data: data, busy: busy, date: date, call: call, seen: seen, starText: starText, sb: sb, drafts: drafts, apps: function () { return apps; }, changed: function () { draw(); } });
+  var letters = window.EVGOLetters({ el: el, add: add, data: data, busy: busy, date: date, call: call, seen: seen, save: saveFile, starText: starText, sb: sb, drafts: drafts, apps: function () { return apps; }, changed: function () { draw(); } });
 
   // ---------- List ----------
   function photoPath(a) { var f = a.files.filter(function (x) { return x.kind === 'Photo'; })[0]; return f && f.path; }
@@ -347,15 +347,19 @@
     data(sb.storage.from(BUCKET).createSignedUrl(f.path, 120)).then(function (d) { if (w) w.location = d.signedUrl; else location.href = d.signedUrl; })
       .catch(function () { if (w) w.close(); note.textContent = 'The file could not be opened. Please try again.'; });
   }
+  function saveFile(url, kind, a) {
+    var link = el('a');
+    link.href = url;
+    link.download = ('EVGO-' + kind + '-' + a.id + '-' + a.full_name.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '')).replace(/-$/, '') + '.pdf';
+    add(document.body, link); link.click(); link.remove();
+  }
   function pdf(a, btn, note) {
     var done = busy(btn, 'Preparing PDF…');
     note.textContent = '';
     call('pdf', a).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(function (b) {
-      var link = el('a');
-      link.href = URL.createObjectURL(b);
-      link.download = 'EVGO-Application-' + a.id + '-' + a.full_name.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '') + '.pdf';
-      add(document.body, link); link.click(); link.remove();
-      setTimeout(function () { URL.revokeObjectURL(link.href); }, 60e3);
+      var url = URL.createObjectURL(b);
+      saveFile(url, 'Application', a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60e3);
     }).catch(function () { note.textContent = 'The PDF could not be made. Please try again.'; }).then(done);
   }
   function backLink() {

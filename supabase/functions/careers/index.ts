@@ -392,7 +392,8 @@ Deno.serve(async (req) => {
     }));
   }
 
-  // The offer letter: a draft to look at, the copy that was sent (letter), or a new one emailed to the applicant.
+  // The offer letter: a draft to look at, a finished one to download (final), the copy that was sent (letter),
+  // or a new one emailed to the applicant.
   // deno-lint-ignore no-explicit-any
   async function offerJob(a: Application, mine: any, sendIt: boolean) {
     let input: Record<string, unknown> = {}, sent: string | null = null;
@@ -402,13 +403,14 @@ Deno.serve(async (req) => {
       if (got.error || !got.data) return bad("This letter was not found.", 404);
       input = got.data.data; sent = got.data.sent_at;
     } else try { input = JSON.parse(String(form.get("offer") || "{}")) || {}; } catch { return bad("Invalid request."); }
-    const o = readOffer(input, !sendIt && !sent);
+    const final = !sendIt && !sent && form.get("final") === "1";
+    const o = readOffer(input, !sendIt && !sent && !final);
     if (typeof o === "string") return bad(o);
     // The letter keeps the name and contact details it was sent with, also if the applicant corrects them later
     const person = { ...a, ...(sent ? input.person as Partial<Application> : {}) };
     if (!sendIt) {
       try {
-        return new Response(new Uint8Array(await makeOffer(person, o, sent)), { headers: { ...cors, "Content-Type": "application/pdf" } });
+        return new Response(new Uint8Array(await makeOffer(person, o, final ? new Date().toISOString() : sent)), { headers: { ...cors, "Content-Type": "application/pdf" } });
       } catch (e) { console.error("offer pdf failed", e); return bad("The letter could not be made. Please try again.", 500); }
     }
     if (o.accept_by < new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)) return bad("The date to accept by has passed. Please choose a later date.");

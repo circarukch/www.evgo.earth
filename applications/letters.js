@@ -129,23 +129,24 @@ window.EVGOLetters = function (page) {
         add(row, el('h3', '', l.kind === 'offer' ? 'Job offer sent' : 'Told that the role is closed'), el('p', '', date(l.sent_at, true) + ' · ' + l.email));
         if (l.kind === 'offer') {
           var b = button('Open the letter', 'link', function () { letter(b, note, [['letter', l.id]]); });
-          add(row, el('p', '', '₹' + indian(l.data.ctc) + ' CTC per year · ₹' + indian(l.data.take_home) + ' take home per month'), b, note);
+          var d = button('Download', 'link', function () { letter(d, note, [['letter', l.id]], true); });
+          add(row, el('p', '', '₹' + indian(l.data.ctc) + ' CTC per year · ₹' + indian(l.data.take_home) + ' take home per month'), add(el('div', 'row'), d, b), note);
         }
         add(box, row);
       });
       closed.hidden = sent(a, 'closed').length > 0;
       if (shown) add(box, shown === 'offer' ? offerForm() : closedForm());
     }
-    // Opens a letter in a new tab. The tab is opened now, or the browser would block it.
-    function letter(btn, note, fields) {
-      var w = window.open('', '_blank'), done = busy(btn, 'Preparing…');
+    // Saves a letter as a file, or opens it in a new tab. The tab is opened now, or the browser would block it.
+    function letter(btn, note, fields, save) {
+      var w = save ? null : window.open('', '_blank'), done = busy(btn, 'Preparing…');
       note.textContent = '';
-      page.call('offerpdf', a, fields).then(function (r) {
+      return page.call('offerpdf', a, fields).then(function (r) {
         if (!r.ok) return r.json().then(function (j) { var x = new Error('pdf'); x.say = j.error; throw x; });
         return r.blob();
       }).then(function (b) {
         var url = URL.createObjectURL(b);
-        if (w) w.location = url; else location.href = url;
+        if (save) page.save(url, 'Job-Offer', a); else if (w) w.location = url; else location.href = url;
         setTimeout(function () { URL.revokeObjectURL(url); }, 10 * 60e3);
       }).catch(function (x) { if (w) w.close(); note.textContent = x.say || 'The letter could not be opened. Please try again.'; }).then(done);
     }
@@ -197,8 +198,8 @@ window.EVGOLetters = function (page) {
       }));
       function check() {
         var n = (JSON.stringify(read()).match(/\[/g) || []).length;
-        warn.hidden = !n; send.disabled = !!n;
-        warnText.textContent = (n === 1 ? '1 term is' : n + ' terms are') + ' in [brackets]. These are samples, not confirmed EVGO terms. Change them, or use them as written. The offer cannot be sent before that.';
+        warn.hidden = !n; send.disabled = get.disabled = !!n;
+        warnText.textContent = (n === 1 ? '1 term is' : n + ' terms are') + ' in [brackets]. These are samples, not confirmed EVGO terms. Change them, or use them as written. The offer cannot be sent or downloaded before that.';
       }
       function save() {
         var o = read();
@@ -213,6 +214,12 @@ window.EVGOLetters = function (page) {
         save().then(function () { say.className = 'ok'; say.textContent = 'Draft saved.'; }, function (x) { say.className = 'err'; say.textContent = x.say; }).then(done);
       });
       var look = button('See the letter', 'btn ghost', function () { say.className = 'err'; letter(look, say, [['offer', JSON.stringify(read())]]); });
+      // The finished letter without emailing it, to print, sign or share yourself
+      var get = button('Download letter', 'btn ghost', function () {
+        var done = busy(get, 'Preparing…');
+        say.className = 'err'; say.textContent = '';
+        save().then(function (o) { done(); return letter(get, say, [['offer', JSON.stringify(o)], ['final', '1']], true); }, function (x) { done(); say.textContent = x.say; });
+      });
       var send = twice('Send offer', function () { return 'Yes, send to ' + a.full_name; }, function (b) {
         var done = busy(b, 'Sending…');
         say.className = 'err'; say.textContent = ''; lock(true);
@@ -221,7 +228,7 @@ window.EVGOLetters = function (page) {
       });
       check();
       return add(f, el('h3', '', sent(a, 'offer').length ? 'Revised job offer' : 'Job offer'),
-        el('p', '', 'The letter goes to ' + a.email + ' as a PDF, with a copy to EVGO.' + (asks() ? ' ' + asks() : '')), grid, warn, add(el('div', 'row'), send, look, keep), say);
+        el('p', '', 'The letter goes to ' + a.email + ' as a PDF, with a copy to EVGO.' + (asks() ? ' ' + asks() : '')), grid, warn, add(el('div', 'row'), send, get, look, keep), say);
     }
     function asks() {
       var d = a.details.filter(function (x) { return /take home/.test(x[0]); }).map(function (x) { return x[0].replace(' (per month)', '') + ': ' + x[1]; });
