@@ -1,6 +1,6 @@
 // Job applications: private page that lists every application sent from careers.html.
 // Sign-in is a code sent by email. The database decides who may read (supabase/careers-viewers.sql);
-// this page only shows what it returns. The PDF is made by the Edge Function "careers".
+// notes and stars are kept in their own tables (supabase/careers-notes.sql). The PDF is made by the Edge Function "careers".
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -12,7 +12,9 @@
   var IDLE_MS = 30 * 60e3, SEEN = 'evgo-applications-seen';
   var BUCKET = 'job-applications';
   var COLUMNS = 'id,created_at,updated_at,position,full_name,email,phone,city,experience,details,message,files,resume,asked_at';
+  var NOTE = 'id,application_id,body,by_email,created_at,edited_at';
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var drafts = {}; // notes being written, by application, so that moving to another application does not lose them
   var apps = [], photos = {}, chosen = null; // chosen: what was tapped in Analytics, { text, ids }
 
   function el(tag, cls, text) {
@@ -30,10 +32,10 @@
   }
 
   // ---------- Sign in ----------
-  var email = '';
+  var email = '', me = '';
   function fail(msg) { $('login-err').textContent = msg; }
   function showLogin(msg) {
-    apps = []; photos = {}; chosen = null; $('list').textContent = $('view').textContent = $('stats').textContent = '';
+    apps = []; photos = {}; drafts = {}; chosen = null; $('list').textContent = $('view').textContent = $('stats').textContent = '';
     $('app').hidden = true; $('login').hidden = false; $('f-email').hidden = false; $('f-code').hidden = true;
     fail(msg || ''); $('in-email').focus();
   }
@@ -82,11 +84,11 @@
   setInterval(checkIdle, 15e3);
 
   // ---------- Load ----------
-  function loadAll() {
+  function loadAll(table, columns, key) {
     // The database returns at most 1000 rows per request
     var out = [];
     function page(from) {
-      return data(sb.from('job_applications').select(COLUMNS).order('id', { ascending: false }).range(from, from + 999))
+      return data(sb.from(table).select(columns).order(key, { ascending: false }).range(from, from + 999))
         .then(function (rows) { out = out.concat(rows); return rows.length === 1000 ? page(from + 1000) : out; });
     }
     return page(0);
@@ -99,9 +101,16 @@
     }).catch(function () {}); // the list works without photos
   }
   function start() {
-    return data(sb.rpc('careers_can_view')).then(function (ok) {
+    return data(sb.auth.getSession()).then(function (d) { me = d.session.user.email.toLowerCase(); return data(sb.rpc('careers_can_view')); }).then(function (ok) {
       if (!ok) return signOut('This email does not have access to job applications.');
-      return loadAll().then(function (rows) { apps = rows; return loadPhotos(); }).then(function () {
+      return Promise.all([loadAll('job_applications', COLUMNS, 'id'), loadAll('careers_notes', NOTE, 'id'), loadAll('careers_ratings', 'application_id,stars', 'application_id')]).then(function (r) {
+        apps = r[0];
+        var by = {};
+        apps.forEach(function (a) { by[a.id] = a; a.notes = []; a.stars = 0; });
+        r[1].forEach(function (n) { if (by[n.application_id]) by[n.application_id].notes.push(n); }); // newest first
+        r[2].forEach(function (s) { if (by[s.application_id]) by[s.application_id].stars = s.stars; });
+        return loadPhotos();
+      }).then(function () {
         var pos = $('pos'), names = [];
         apps.forEach(function (a) { if (names.indexOf(a.position) < 0) names.push(a.position); });
         pos.textContent = '';
@@ -110,7 +119,8 @@
         draw(); open();
       });
     }).catch(function (e) {
-      showLogin(/careers_can_view|schema cache/i.test(e.message || '') ? 'One setup step is missing: run careers-viewers.sql in Supabase.' : 'Could not load the applications. Please try again.');
+      showLogin(/careers_notes|careers_ratings/i.test(e.message || '') ? 'One setup step is missing: run careers-notes.sql in Supabase.'
+        : /careers_can_view|schema cache/i.test(e.message || '') ? 'One setup step is missing: run careers-viewers.sql in Supabase.' : 'Could not load the applications. Please try again.');
     });
   }
 
@@ -180,6 +190,92 @@
     });
   });
 
+  // ---------- Stars and notes: only for EVGO, never sent to the applicant or printed in the PDF ----------
+  function starText(n) { return '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(n); }
+  function starBox(a) {
+    var box = el('div', 'stars'), note = el('span', 'err'), row = el('span');
+    row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Your rating');
+    function paint() {
+      row.childNodes.forEach(function (b, i) { b.textContent = i < a.stars ? '★' : '☆'; b.setAttribute('aria-pressed', String(i + 1 === a.stars)); });
+      note.className = 'say'; note.textContent = a.stars ? '' : 'Not rated';
+    }
+    [1, 2, 3, 4, 5].forEach(function (n) {
+      var b = el('button');
+      b.type = 'button'; b.setAttribute('aria-label', n + (n === 1 ? ' star' : ' stars')); b.title = b.getAttribute('aria-label');
+      b.addEventListener('click', function () {
+        var was = a.stars, table = sb.from('careers_ratings');
+        a.stars = n === was ? 0 : n; // the same star again removes the rating
+        paint(); row.childNodes.forEach(function (x) { x.disabled = true; });
+        data(a.stars ? table.upsert({ application_id: a.id, stars: n }) : table.delete().eq('application_id', a.id)).then(draw, function () {
+          a.stars = was; paint(); note.className = 'err'; note.textContent = 'Not saved. Please try again.';
+        }).then(function () { row.childNodes.forEach(function (x) { x.disabled = false; }); b.focus({ preventScroll: true }); });
+      });
+      add(row, b);
+    });
+    paint();
+    return add(box, row, note);
+  }
+  function notesBox(a, btn) {
+    var box = el('section', 'notes'), form = el('form'), text = el('textarea'), save = el('button', 'btn', 'Save note'), bad = el('p', 'err'), ul = el('ul');
+    function paint() {
+      btn.textContent = a.notes.length ? 'Notes (' + a.notes.length + ')' : 'Notes';
+      ul.textContent = '';
+      a.notes.forEach(function (n) { add(ul, item(n)); });
+      draw();
+    }
+    function area(node, value) { node.value = value; node.rows = 3; node.maxLength = 4000; return node; }
+    function link(t, run) { var b = el('button', 'link', t); b.type = 'button'; b.addEventListener('click', run); return b; }
+    function item(n) {
+      var li = el('li'), err = el('p', 'err'), when = date(n.created_at, true) + (n.edited_at ? ' · Edited ' + date(n.edited_at, true) : '') + (n.by_email !== me ? ' · ' + n.by_email : '');
+      var acts = el('span', 'small'), sure = false;
+      var del = link('Delete', function () {
+        if (!sure) { sure = true; del.textContent = 'Tap again to delete'; return; }
+        var done = busy(del, 'Deleting…');
+        data(sb.from('careers_notes').delete().eq('id', n.id).select('id')).then(function (r) {
+          if (!r.length) throw new Error('none');
+          a.notes.splice(a.notes.indexOf(n), 1); paint();
+        }).catch(function () { done(); err.textContent = 'Not deleted. Please try again.'; });
+      });
+      del.addEventListener('blur', function () { if (!del.disabled) { sure = false; del.textContent = 'Delete'; } });
+      add(acts, link('Edit', function () {
+        var t = area(el('textarea'), n.body), ok = el('button', 'btn', 'Save changes'), f = el('form');
+        t.setAttribute('aria-label', 'Edit note');
+        f.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var body = t.value.trim();
+          if (!body) return t.focus();
+          var done = busy(ok, 'Saving…');
+          data(sb.from('careers_notes').update({ body: body }).eq('id', n.id).select(NOTE).single()).then(function (r) { a.notes[a.notes.indexOf(n)] = r; paint(); })
+            .catch(function () { done(); err.textContent = 'Not saved. Please try again.'; });
+        });
+        li.textContent = '';
+        add(li, add(f, t, add(el('div', 'small'), ok, link('Cancel', function () { li.replaceWith(item(n)); }))), err);
+        t.focus();
+      }), del);
+      return add(li, add(el('div', 'line'), el('small', '', when), acts), el('p', 'text', n.body), err);
+    }
+    area(text, drafts[a.id] || '');
+    text.placeholder = 'What did you speak about?'; text.setAttribute('aria-label', 'New note');
+    text.addEventListener('input', function () { if (text.value.trim()) drafts[a.id] = text.value; else delete drafts[a.id]; });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault(); bad.textContent = '';
+      var body = text.value.trim();
+      if (!body) return text.focus();
+      var done = busy(save, 'Saving…');
+      text.readOnly = true;
+      data(sb.from('careers_notes').insert({ application_id: a.id, body: body }).select(NOTE).single())
+        .then(function (n) { a.notes.unshift(n); delete drafts[a.id]; text.value = ''; paint(); })
+        .catch(function () { bad.textContent = 'Not saved. Your note is still here; please try again.'; })
+        .then(function () { text.readOnly = false; done(); });
+    });
+    btn.type = 'button';
+    btn.addEventListener('click', function () { box.hidden = false; text.focus({ preventScroll: true }); box.scrollIntoView({ block: 'nearest' }); });
+    paint();
+    box.hidden = !a.notes.length && !drafts[a.id];
+    return add(box, el('h3', '', 'Notes'), add(form, text, add(el('div', 'line'), save, el('small', '', 'Applicants never see these.'))), bad, ul);
+  }
+  window.addEventListener('beforeunload', function (e) { if (Object.keys(drafts).length) e.preventDefault(); });
+
   // ---------- List ----------
   function photoPath(a) { var f = a.files.filter(function (x) { return x.kind === 'Photo'; })[0]; return f && f.path; }
   function face(a) {
@@ -192,13 +288,13 @@
     var r = a.resume || {};
     return [a.id, a.full_name, a.phone, a.email, a.city, a.position, a.experience, a.message, (r.skills || []).join(' '), (r.languages || []).join(' '), r.certificates]
       .concat((r.work || []).map(function (w) { return w.role + ' ' + w.employer; }), (r.education || []).map(function (e) { return e.qualification + ' ' + e.subject + ' ' + e.institute; }))
-      .join(' ').toLowerCase();
+      .concat(a.notes.map(function (n) { return n.body; })).join(' ').toLowerCase();
   }
   function draw() {
-    var find = $('q').value.trim().toLowerCase().split(/\s+/), pos = $('pos').value, ul = $('list');
+    var find = $('q').value.trim().toLowerCase().split(/\s+/), pos = $('pos').value, stars = $('stars').value, ul = $('list');
     var shown = apps.filter(function (a) {
       var w = words(a);
-      return (!chosen || chosen.ids.indexOf(a.id) >= 0) && (!pos || a.position === pos) && (!$('only').checked || missing(a).length) && find.every(function (f) { return w.indexOf(f) >= 0; });
+      return (!chosen || chosen.ids.indexOf(a.id) >= 0) && (!pos || a.position === pos) && (!stars || a.stars === Number(stars)) && (!$('only').checked || missing(a).length) && find.every(function (f) { return w.indexOf(f) >= 0; });
     });
     drawAskAll();
     $('chosen').hidden = !chosen;
@@ -211,6 +307,7 @@
       if (location.hash === '#' + a.id) link.setAttribute('aria-current', 'true');
       add(text, el('b', '', a.full_name), el('small', '', [a.position, a.city, a.experience].filter(Boolean).join(' · ')),
         el('small', '', '#' + a.id + ' · ' + date(a.created_at) + (a.updated_at ? ' · Corrected' : '')),
+        a.stars || a.notes.length ? el('small', 'mark', [a.stars ? starText(a.stars) : '', a.notes.length ? a.notes.length + (a.notes.length === 1 ? ' note' : ' notes') : ''].filter(Boolean).join('  ')) : null,
         missing(a).length ? add(el('small'), el('em', '', a.asked_at ? 'Missing details · asked ' + date(a.asked_at) : 'Missing details')) : null);
       add(ul, add(el('li'), add(link, face(a), text)));
     });
@@ -218,11 +315,12 @@
   }
   $('q').addEventListener('input', draw);
   $('pos').addEventListener('change', draw);
+  $('stars').addEventListener('change', draw);
   $('chosen').addEventListener('click', function () { chosen = null; draw(); });
   // From Analytics: the list with only those applications. The browser's Back button returns to Analytics.
   function show(text, ids) {
     chosen = text ? { text: text, ids: ids } : null;
-    $('q').value = $('pos').value = ''; $('only').checked = sure = false;
+    $('q').value = $('pos').value = $('stars').value = ''; $('only').checked = sure = false;
     draw(); location.hash = '';
   }
 
@@ -269,11 +367,11 @@
     back.type = 'button'; back.addEventListener('click', function () { location.hash = ''; });
     var head = el('div');
     add(head, el('h2', '', a.full_name), el('p', 'job', a.position),
-      el('p', 'when', 'Application #' + a.id + ' · ' + date(a.created_at, true) + (a.updated_at ? ' · Corrected ' + date(a.updated_at, true) : '')));
-    var get = el('button', 'btn', 'Download PDF'), note = el('p', 'err');
+      el('p', 'when', 'Application #' + a.id + ' · ' + date(a.created_at, true) + (a.updated_at ? ' · Corrected ' + date(a.updated_at, true) : '')), starBox(a));
+    var get = el('button', 'btn', 'Download PDF'), note = el('p', 'err'), notes = el('button', 'btn ghost');
     get.type = 'button'; get.addEventListener('click', function () { pdf(a, get, note); });
     add(view, back, add(el('div', 'who'), face(a), head),
-      add(el('div', 'acts'), get, action('WhatsApp', 'https://wa.me/' + a.phone.replace(/\D/g, ''), true), action('Call', 'tel:' + a.phone, true), action('Email', 'mailto:' + a.email, true)), note, askBox(a));
+      add(el('div', 'acts'), get, notes, action('WhatsApp', 'https://wa.me/' + a.phone.replace(/\D/g, ''), true), action('Call', 'tel:' + a.phone, true), action('Email', 'mailto:' + a.email, true)), note, notesBox(a, notes), askBox(a));
 
     function section(title) { var s = el('section'); add(view, add(s, el('h3', '', title))); return s; }
     function text(title, t) { if (t) add(section(title), el('p', 'text', t)); }
