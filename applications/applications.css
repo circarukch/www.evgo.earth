@@ -120,6 +120,7 @@ tbody tr:last-child > * { border-bottom: 0; }
 .notes { margin-top: 16px; padding: 4px 18px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--tint); }
 .view .notes h3 { margin: 12px 0 10px; border: 0; padding: 0; }
 textarea { display: block; width: 100%; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 16px; resize: vertical; }
+textarea.table { font-family: ui-monospace, Menlo, Consolas, "Roboto Mono", monospace; font-size: 14px; line-height: 1.5; white-space: pre; overflow-x: auto; }
 textarea:focus-visible { outline: 3px solid rgba(18, 160, 138, 0.45); outline-offset: 1px; }
 .line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px; }
 .notes form .btn { margin-top: 10px; }

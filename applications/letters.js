@@ -19,10 +19,43 @@ window.EVGOLetters = function (page) {
     ['place', 'Place of work', 'text', 'all'],
     ['joining', 'Joining date', 'date'], ['accept_by', 'Accept on or before', 'date'],
     ['ctc', 'CTC per year (₹)', 'money'], ['take_home', 'Take home per month (₹)', 'money'],
-    ['salary', 'How the CTC is made up (optional)', 'area', 'all', 'Basic: ₹…'],
+    ['salary', 'How the CTC is made up (optional)', 'area', 'all', 'Paste your salary table here'],
     ['duties', 'Work, one point per line', 'area', 'all'],
     ['terms', 'Terms and conditions, one per line', 'area', 'all'],
     ['signer', 'Signed by', 'text', '', 'Name'], ['signer_title', 'Designation of the signer', 'text', '', 'For example Director']];
+
+  // Lines up a pasted salary table: the name of each row, then its amounts in columns at least 2 spaces apart.
+  // The letter reads the columns from those spaces. Other text stays as it was typed.
+  var AMOUNT = '(?:(?:₹|Rs\\.?|INR) ?)?-?\\d[\\d,]*(?:\\.\\d+)?(?:/-)?';
+  var isAmount = new RegExp('^(?:' + AMOUNT + '|-)$', 'i'), lastAmount = new RegExp('^(.*\\S)\\s+(' + AMOUNT + ')$', 'i');
+  function tidy(text) {
+    var columns = 0;
+    var rows = text.replace(/\u00a0/g, ' ').split(/\r?\n/).map(function (raw) {
+      var t = raw.trim(), title = !/\t| {2,}/.test(t) && /^(.*?\S)\s+((?:per |each )?month(?:ly)?)\s+((?:per )?(?:year|annum)(?:ly)?|annual(?:ly)?)$/i.exec(t);
+      if (/^[-=_|+\s]{4,}$/.test(t)) return 'line';
+      var c = title ? title.slice(1) :
+        t.split(/ *\t */.test(t) ? / *\t */ : / {2,}/).map(function (x) { return x || '-'; });
+      if (c.length > 2 || title) columns = Math.max(columns, c.length - 1);
+      return c;
+    });
+    // Columns that came through with only one space between them
+    rows = rows.map(function (c) {
+      if (c === 'line' || c.length > 1) return c;
+      var name = c[0], found = [], m;
+      while (found.length < (columns || 2) && (m = lastAmount.exec(name))) { name = m[1]; found.unshift(m[2]); }
+      return [name].concat(found);
+    });
+    var table = rows.filter(function (c) { return c !== 'line' && c.length > 1 && isAmount.test(c[c.length - 1]); });
+    if (table.length < 2) return text;
+    var wide = [];
+    rows.forEach(function (c) { if (c !== 'line' && c.length > 1) c.forEach(function (x, i) { wide[i] = Math.max(wide[i] || 0, x.length); }); });
+    var full = wide.reduce(function (n, w) { return n + w + 4; }, -4);
+    return rows.map(function (c) {
+      if (c === 'line') return '-'.repeat(full);
+      if (c.length < 2) return c[0] === '-' ? '' : c[0];
+      return c.map(function (x, i) { return i ? '    ' + x.padStart(wide[i]) : x.padEnd(wide[0]); }).join('');
+    }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
 
   function sent(a, kind) { return a.letters.filter(function (l) { return l.kind === kind; }); }
   function number(v) { return Number(String(v).replace(/\D/g, '')) || 0; }
@@ -184,6 +217,12 @@ window.EVGOLetters = function (page) {
         if (x[2] === 'money') { i.inputMode = 'numeric'; i.addEventListener('change', function () { i.value = indian(i.value); }); }
         i.value = x[2] === 'money' ? indian(v[x[0]] || '') : v[x[0]] || '';
         if (x[4]) i.placeholder = x[4];
+        if (x[0] === 'salary') {
+          var fit = function () { i.value = tidy(i.value); i.rows = Math.max(4, Math.min(30, i.value.split('\n').length + 1)); };
+          i.className = 'table'; i.wrap = 'off'; i.maxLength = 6000; i.spellcheck = false; fit();
+          i.addEventListener('change', fit);
+          i.addEventListener('paste', function () { setTimeout(function () { fit(); page.drafts['offer' + a.id] = read(); }); });
+        }
         i.addEventListener('input', function () { page.drafts['offer' + a.id] = read(); say.textContent = ''; check(); });
         inputs[x[0]] = i;
         add(grid, add(el('label', x[3] || '', x[1]), i));

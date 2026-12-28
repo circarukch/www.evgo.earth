@@ -214,7 +214,7 @@ function readOffer(v: Record<string, unknown>, draft: boolean): Offer | string {
   const o = {
     role: line(v.role, 100), type: line(v.type, 60), place: line(v.place, 160), joining: line(v.joining, 10), accept_by: line(v.accept_by, 10),
     ctc: Math.round(Number(v.ctc) || 0), take_home: Math.round(Number(v.take_home) || 0),
-    salary: str(v.salary, 1000), duties: str(v.duties, 3000), terms: str(v.terms, 8000), signer: line(v.signer, 80), signer_title: line(v.signer_title, 80),
+    salary: str(v.salary, 6001), duties: str(v.duties, 3000), terms: str(v.terms, 8000), signer: line(v.signer, 80), signer_title: line(v.signer_title, 80),
   };
   if (!o.role) return "Please enter the position.";
   if (!o.place) return "Please enter the place of work.";
@@ -224,6 +224,7 @@ function readOffer(v: Record<string, unknown>, draft: boolean): Offer | string {
   if (!(o.ctc >= 12_000 && o.ctc <= 99_999_999)) return "Please enter the CTC for a full year in rupees.";
   if (!(o.take_home >= 1_000)) return "Please enter the monthly take home in rupees.";
   if (o.take_home * 12 > o.ctc) return "Twelve months of take home is more than the yearly CTC. Please check both amounts.";
+  if (o.salary.length > 6000) return "The salary details are too long for the letter. Please shorten them.";
   if (!o.terms) return "Please enter the terms and conditions.";
   if (draft) return { ...o, signer: o.signer || "[Name]", signer_title: o.signer_title || "[Title]" };
   if (!o.signer || !o.signer_title) return "Please enter who signs the letter, and their title.";
@@ -256,11 +257,14 @@ async function makeOffer(a: Application, o: Offer, sent: string | null): Promise
   write(`Dear ${a.full_name},`, "r", 10.5, INK); gap();
   write(`Thank you for your interest in EVGO. We are pleased to offer you the position of ${o.role} at EVGO Private Limited, on the terms below.`, "r", 10.5, INK); gap();
 
+  // A salary table has its columns 2 or more spaces apart (applications/letters.js lines them up)
+  const table = o.salary.split(/\r?\n/).filter((t) => !/^[-=_\s]{4,}$/.test(t) || !t.trim()).map((t) => t.trim().split(/ {2,}/));
+  const columns = Math.max(...table.map((c) => c.length)) - 1, isTable = columns > 0 && table.filter((c) => c.length > 1).length > 1;
   const rows: [string, string][] = [
     ["Position", o.role], ["Employment", o.type], ["Place of work", o.place], ["Joining date", day(o.joining)],
     ["CTC (cost to company)", `${rupees(o.ctc)} per year\nRupees ${words(o.ctc)} only`],
     ["Take home", `${rupees(o.take_home)} per month, approximately, after deductions`],
-    ["Salary details", o.salary],
+    ["Salary details", isTable ? "" : o.salary],
   ];
   for (const [k, v] of rows) {
     if (!v) continue;
@@ -269,6 +273,27 @@ async function makeOffer(a: Application, o: Offer, sent: string | null): Promise
     style("r", 10.5, GREY, "").text(k, L, y); doc.y = y;
     write(v, /^(CTC|Take)/.test(k) ? "b" : "r", 10.5, INK, L + 140, W - 140); gap(4);
     doc.moveTo(L, doc.y).lineTo(L + W, doc.y).lineWidth(0.6).stroke("#e3e8f0");
+  }
+
+  if (isTable) {
+    const cw = Math.min(110, 300 / columns), name = W - columns * cw - 16;
+    const heightOf = (c: string[]) => c[0] ? Math.max(style("r", 10, INK, c[0]).heightOfString(c[0], { width: c.length > 1 ? name : W - 16, lineGap: -2.8 }), 13) + 2 : 5;
+    const title = table[0].length === 1 ? table.shift()![0] : "Salary details";
+    room(Math.min(36 + table.reduce((h, c) => h + heightOf(c), 0), BOTTOM - 60)); // on one page when it fits
+    heading(title);
+    for (const c of table) {
+      const h = heightOf(c), top = /^\D*$/.test(c.slice(1).join("")) && c.length > 1; // the row with the names of the columns
+      const f = top || c.length === 1 || /^(gross|total|net|take.?home|ctc|cost to company)/i.test(c[0]) ? "b" : "r";
+      room(h);
+      const y = doc.y;
+      if (!c[0]) { doc.y = y + h; continue; }
+      if (top) doc.rect(L, y, W, h).fill("#e8f6f2");
+      else if (c.length > 1) doc.moveTo(L, y + h).lineTo(L + W, y + h).lineWidth(0.5).stroke("#e3e8f0");
+      doc.y = y + 1; write(c[0], f, 10, c.length === 1 ? TEAL : top ? NAVY : INK, L + 8, c.length > 1 ? name : W - 16);
+      c.slice(1).forEach((t, i) => { style(f, 10, top ? NAVY : INK, t).text(t, L + 8 + name + i * cw, y + 1, { width: cw, align: "right", lineBreak: false }); });
+      doc.y = y + h;
+    }
+    gap(4);
   }
 
   const list = (title: string, body: string, mark: (i: number) => string) => {
