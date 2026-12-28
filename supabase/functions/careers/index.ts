@@ -145,19 +145,22 @@ async function sheet(o: { title: string; content: unknown; warning: string; ref:
     doc.end();
     return done;
   };
-  return { doc, style, write, room, finish };
+  // The applicant's photo in a circle
+  const face = (photo: Uint8Array, x: number, y: number, size: number) => {
+    const r = size / 2;
+    doc.save().circle(x + r, y + r, r).clip().image(Buffer.from(photo), x, y, { width: size, height: size }).restore();
+    doc.circle(x + r, y + r, r).lineWidth(1.2).stroke("#12a08a");
+  };
+  return { doc, style, write, room, face, finish };
 }
 
 async function makePdf(a: Application, photo?: Uint8Array): Promise<Buffer> {
-  const { doc, style, write, room, finish } = await sheet({
+  const { doc, style, write, room, face, finish } = await sheet({
     title: `EVGO job application #${a.id}: ${a.full_name}`, content: a, warning: "HIGHLY CONFIDENTIAL | Do not share with others.",
     ref: `Application #${a.id} | Received ${ist(a.created_at)}`, footer: `Highly confidential | Application #${a.id}`,
   });
   const X = photo ? L + 98 : L, XW = W - (X - L);
-  if (photo) {
-    doc.save().circle(L + 40, 140, 40).clip().image(Buffer.from(photo), L, 100, { width: 80, height: 80 }).restore();
-    doc.circle(L + 40, 140, 40).lineWidth(1.2).stroke("#12a08a");
-  }
+  if (photo) face(photo, L, 100, 80);
   write(a.full_name, "b", 21, NAVY, X, XW);
   write(a.position, "b", 11.5, TEAL, X, XW);
   write(`${a.phone}   |   ${a.email}`, "r", 10.5, INK, X, XW);
@@ -244,16 +247,19 @@ function words(n: number): string {
 }
 const offerName = (a: Application) => pdfName(a).replace("Application", "Job-Offer");
 
-async function makeOffer(a: Application, o: Offer, sent: string | null): Promise<Buffer> {
-  const { doc, style, write, room, finish } = await sheet({
+async function makeOffer(a: Application, o: Offer, sent: string | null, photo?: Uint8Array): Promise<Buffer> {
+  const { doc, style, write, room, face, finish } = await sheet({
     title: `EVGO job offer: ${a.full_name}`, content: [a.full_name, a.city, o], warning: sent ? "PRIVATE AND CONFIDENTIAL" : "DRAFT | Not yet sent",
     ref: `Ref: EVGO-OFFER-${a.id} | ${day(sent || new Date().toISOString())}`, footer: sent ? "Private and confidential" : "DRAFT",
   });
   const gap = (n = 7) => { doc.y += n; };
   const heading = (t: string) => { room(60); gap(9); write(t, "b", 12, TEAL); gap(3); };
-  write("Job offer", "b", 20, NAVY); gap();
-  write(a.full_name, "b", 11, INK);
-  write([a.city, a.phone, a.email].filter(Boolean).join("   |   "), "r", 10.5, GREY); gap(9);
+  const nameW = photo ? W - 100 : W; // the photo is at the top right
+  if (photo) face(photo, L + W - 80, 98, 80);
+  write("Job offer", "b", 20, NAVY, L, nameW); gap();
+  write(a.full_name, "b", 11, INK, L, nameW);
+  write([a.city, a.phone, a.email].filter(Boolean).join("   |   "), "r", 10.5, GREY, L, nameW); gap(9);
+  if (photo) doc.y = Math.max(doc.y, 184);
   write(`Dear ${a.full_name},`, "r", 10.5, INK); gap();
   write(`Thank you for your interest in EVGO. We are pleased to offer you the position of ${o.role} at EVGO Private Limited, on the terms below.`, "r", 10.5, INK); gap();
 
@@ -380,12 +386,17 @@ Deno.serve(async (req) => {
     if (action === "ask") return await askApplicant(a);
     if (action === "closed") return await tellClosed(a, mine);
     if (action === "offerpdf" || action === "offer") return await offerJob(a, mine, action === "offer");
-    const pic = a.files.find((f) => f.kind === "Photo");
     try {
-      const file = pic && (await mine.storage.from(BUCKET).download(pic.path)).data;
-      const pdf = await makePdf(a, file ? new Uint8Array(await file.arrayBuffer()) : undefined);
+      const pdf = await makePdf(a, await photoFile(mine, photoPath(a)));
       return new Response(new Uint8Array(pdf), { headers: { ...cors, "Content-Type": "application/pdf" } });
     } catch (e) { console.error("pdf failed", e); return bad("The PDF could not be made. Please try again.", 500); }
+  }
+
+  function photoPath(a: Application) { return a.files.find((f) => f.kind === "Photo")?.path; }
+  // deno-lint-ignore no-explicit-any
+  async function photoFile(mine: any, path?: string): Promise<Uint8Array | undefined> {
+    const file = path && (await mine.storage.from(BUCKET).download(path)).data;
+    return file ? new Uint8Array(await file.arrayBuffer()) : undefined;
   }
 
   // Records a letter, then emails it. If the email fails the record goes too, so it can be sent again.
@@ -432,10 +443,12 @@ Deno.serve(async (req) => {
     const o = readOffer(input, !sendIt && !sent && !final);
     if (typeof o === "string") return bad(o);
     // The letter keeps the name and contact details it was sent with, also if the applicant corrects them later
-    const person = { ...a, ...(sent ? input.person as Partial<Application> : {}) };
+    const was = (sent ? input.person || {} : {}) as Partial<Application> & { photo?: string }, person = { ...a, ...was };
+    // A letter that was sent without a photo stays without one. If its photo was replaced since, the new one is used.
+    const photo = sent && !was.photo ? undefined : await photoFile(mine, was.photo) || await photoFile(mine, photoPath(a));
     if (!sendIt) {
       try {
-        return new Response(new Uint8Array(await makeOffer(person, o, final ? new Date().toISOString() : sent)), { headers: { ...cors, "Content-Type": "application/pdf" } });
+        return new Response(new Uint8Array(await makeOffer(person, o, final ? new Date().toISOString() : sent, photo)), { headers: { ...cors, "Content-Type": "application/pdf" } });
       } catch (e) { console.error("offer pdf failed", e); return bad("The letter could not be made. Please try again.", 500); }
     }
     if (o.accept_by < new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)) return bad("The date to accept by has passed. Please choose a later date.");
@@ -452,10 +465,10 @@ Regards,
 ${o.signer}
 ${o.signer_title}`;
     const { full_name, city, phone, email } = a;
-    return await post(a, mine, "offer", { ...o, person: { full_name, city, phone, email } }, async (sentAt) => ({
+    return await post(a, mine, "offer", { ...o, person: { full_name, city, phone, email, photo: photo && photoPath(a) } }, async (sentAt) => ({
       bcc: to, subject: `${revised ? "Revised job offer" : "Job offer"} from EVGO: ${o.role}`, html: letterHtml(text),
       text: `${text}\n\nEVGO Private Limited, Vijayawada | www.evgo.earth`,
-      attachments: [{ filename: offerName(a), content: await makeOffer(a, o, sentAt), contentType: "application/pdf" }],
+      attachments: [{ filename: offerName(a), content: await makeOffer(a, o, sentAt, photo), contentType: "application/pdf" }],
     }));
   }
 
